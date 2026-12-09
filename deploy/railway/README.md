@@ -1,0 +1,42 @@
+# Railway.com Infrastructure as Code (`deploy/railway/`)
+
+`duckparq` uses Railway's native Infrastructure as Code ([`deploy/railway/railway.ts`](railway.ts)) via the `railway/iac` TypeScript SDK rather than legacy single-service `railway.toml`.
+
+## Provisioned Resources
+
+1. **`duckparq-storage`** (`bucket`): Railway Storage Bucket (Tigris S3-compatible) for Hive-partitioned Parquet files.
+2. **`duckparq-data`** (`volume`): 5 GB persistent volume mounted at `/app/data` for embedded DuckDB.
+3. **`duckparq`** (`service`): Built from root `Dockerfile`, single replica, `/api/v1/health` healthcheck, wired to `duckparq-storage` via `ref(...)`.
+4. **`otel-collector`** (`service`): Built from `collector/Dockerfile`, forwarding OTLP/Datadog/DogStatsD to `duckparq` over Railway private networking.
+
+## Usage
+
+```bash
+# Authenticate and link (or create) a Railway project
+railway login
+railway init
+
+# Preview infrastructure diff
+make deploy:railway:plan
+# or: railway config plan --file deploy/railway/railway.ts
+
+# Provision / update services, volume, and bucket
+make deploy:railway
+# or: railway config apply --file deploy/railway/railway.ts
+```
+
+## Connecting Other Railway Services in the Same Project
+
+Point your side-project apps at the collector over Railway's private network:
+
+```env
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.railway.internal:4318
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+DD_TRACE_AGENT_URL=http://otel-collector.railway.internal:8126
+```
+
+## Local Validation
+
+```bash
+cd deploy/railway && bun install && bun run check
+```

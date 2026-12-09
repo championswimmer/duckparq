@@ -3,8 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -17,7 +21,17 @@ import (
 )
 
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "probe local /api/v1/health endpoint and exit")
+	flag.Parse()
+
 	cfg := config.LoadFromEnv()
+	if *healthcheck {
+		if err := runHealthcheck(cfg.HTTPAddr); err != nil {
+			log.Printf("healthcheck failed: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -83,4 +97,27 @@ func main() {
 	if err := buffer.Flush(shutdownCtx); err != nil {
 		log.Printf("final buffer flush error: %v", err)
 	}
+}
+
+func runHealthcheck(httpAddr string) error {
+	host, port, err := net.SplitHostPort(httpAddr)
+	if err != nil {
+		return fmt.Errorf("invalid http addr %q: %w", httpAddr, err)
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+
+	client := &http.Client{Timeout: 2 * time.Second}
+	url := fmt.Sprintf("http://%s/api/v1/health", net.JoinHostPort(host, port))
+	resp, err := client.Get(url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("unexpected status %d from %s", resp.StatusCode, url)
+	}
+	return nil
 }

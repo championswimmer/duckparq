@@ -35,3 +35,23 @@ jobs:
         run: |
           bun run typecheck
           bun run build
+
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: azure/setup-kubectl@v4
+      - name: Validate Docker Compose configs
+        run: |
+          docker compose config --quiet
+          docker compose --profile local-s3 -f docker-compose.yml -f deploy/compose/docker-compose.local-s3.yml config --quiet
+      - name: Validate Railway IaC
+        run: |
+          cd deploy/railway
+          bun install --frozen-lockfile
+          bun run check
+      - name: Validate Kubernetes Kustomize overlays
+        run: |
+          kubectl kustomize deploy/k8s/overlays/external-s3 >/dev/null
+          kubectl kustomize deploy/k8s/overlays/local-minio >/dev/null

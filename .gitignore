@@ -22,6 +22,12 @@ web/node_modules/
 web/dist/
 web/.vite/
 
+# Railway IaC
+deploy/railway/node_modules/
+
+# Kubernetes local secrets
+deploy/k8s/**/secret.local.yaml
+
 # OS & Editors
 .DS_Store
 Thumbs.db

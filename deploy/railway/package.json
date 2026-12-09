@@ -1,0 +1,14 @@
+{
+  "name": "duckparq-railway-iac",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "validate": "bun run validate.ts",
+    "check": "bun run typecheck && bun run validate"
+  },
+  "devDependencies": {
+    "railway": "^3.21.0",
+    "typescript": "^5.8.3"
+  }
+}

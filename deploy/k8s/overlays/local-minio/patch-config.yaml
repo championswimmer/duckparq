@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: duckparq-config
+  namespace: duckparq
+data:
+  DUCKPARQ_S3_ENDPOINT: "http://minio.duckparq.svc.cluster.local:9000"
+  DUCKPARQ_S3_BUCKET: "duckparq"
+  DUCKPARQ_S3_REGION: "us-east-1"
+  DUCKPARQ_S3_PREFIX: "telemetry"
+  DUCKPARQ_S3_FORCE_PATH_STYLE: "true"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: duckparq
+  namespace: duckparq
+spec:
+  template:
+    spec:
+      containers:
+        - name: duckparq
+          envFrom:
+            - configMapRef:
+                name: duckparq-config
+            - secretRef:
+                name: minio-credentials

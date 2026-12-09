@@ -1,4 +1,13 @@
-.PHONY: build run test ui-install ui-dev ui-build compose-up compose-down check
+K8S_OVERLAY ?= external-s3
+
+.PHONY: build run test ui-install ui-dev ui-build \
+	compose-up compose-dev compose-down \
+	k8s-apply-external k8s-apply-local \
+	railway-plan railway-apply \
+	deploy\:compose deploy\:compose\:dev deploy\:compose\:down \
+	deploy\:k8s deploy\:k8s\:local \
+	deploy\:railway deploy\:railway\:plan \
+	infra-check check
 
 build:
 	go build -o bin/duckparq ./cmd/duckparq
@@ -19,10 +28,45 @@ ui-dev:
 ui-build:
 	cd web && bun run typecheck && bun run build
 
-compose-up:
+deploy\:compose:
 	docker compose up --build -d
 
-compose-down:
-	docker compose down
+deploy\:compose\:dev:
+	docker compose --profile local-s3 -f docker-compose.yml -f deploy/compose/docker-compose.local-s3.yml up --build -d
 
-check: test ui-build
+deploy\:compose\:down:
+	docker compose --profile local-s3 down
+
+deploy\:k8s:
+	kubectl apply -k deploy/k8s/overlays/$(K8S_OVERLAY)
+
+deploy\:k8s\:local:
+	kubectl apply -k deploy/k8s/overlays/local-minio
+
+deploy\:railway\:plan:
+	railway config plan --file deploy/railway/railway.ts
+
+deploy\:railway:
+	railway config apply --file deploy/railway/railway.ts
+
+# Legacy aliases
+compose-up: deploy\:compose
+compose-dev: deploy\:compose\:dev
+compose-down: deploy\:compose\:down
+k8s-apply-external: deploy\:k8s
+k8s-apply-local: deploy\:k8s\:local
+railway-plan: deploy\:railway\:plan
+railway-apply: deploy\:railway
+
+infra-check:
+	docker compose config --quiet
+	docker compose --profile local-s3 -f docker-compose.yml -f deploy/compose/docker-compose.local-s3.yml config --quiet
+	cd deploy/railway && bun run check
+	@if command -v kubectl >/dev/null 2>&1; then \
+		kubectl kustomize deploy/k8s/overlays/external-s3 >/dev/null && \
+		kubectl kustomize deploy/k8s/overlays/local-minio >/dev/null; \
+	else \
+		echo "kubectl not installed; skipping kustomize render check"; \
+	fi
+
+check: test ui-build infra-check

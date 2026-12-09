@@ -16,6 +16,7 @@ Pipeline: `OTel Collector (+ DD compat) -> Go Server (In-Memory Buffer -> DuckDB
 - `internal/server/` — HTTP mux, CORS, static SPA serving
 - `collector/` — OpenTelemetry Collector Contrib config (OTLP + Datadog + DogStatsD) & Dockerfile
 - `web/` — React + TypeScript + Vite + Tailwind CSS v4 + uPlot frontend
+- `deploy/` — Deployment configs for Docker Compose (`deploy/compose/`), Kubernetes Kustomize (`deploy/k8s/`), and Railway.com IaC (`deploy/railway/railway.ts`)
 - `docs/` — Architecture notes
 - `.agents/skills/` — Task-specific agent runbooks
 
@@ -44,4 +45,4 @@ Activate the relevant skill before making deep changes in its area:
 - `otel-datadog-ingest`: Collector config, Datadog/StatsD compatibility, and `internal/ingest/`
 - `duckdb-parquet-storage`: In-memory flush, DuckDB schema, Parquet export, and S3/Tigris/R2 integration
 - `frontend-charts`: `web/` React + Tailwind + uPlot components and Vite API proxy
-- `railway-deploy`: Multi-stage `Dockerfile`, `railway.toml`, `docker-compose.yml`, and Tigris/R2 env wiring
+- `railway-deploy`: Multi-stage `Dockerfile`, `deploy/railway/railway.ts` IaC, `docker-compose.yml`, `deploy/k8s/`, and S3/Tigris/R2 env wiring

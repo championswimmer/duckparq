@@ -1,0 +1,20 @@
+# Optional Ingress skeleton for exposing the duckparq UI & Query API.
+# Update `host` and `ingressClassName` for your cluster (nginx, traefik, caddy, etc.).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: duckparq
+  namespace: duckparq
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: duckparq.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: duckparq
+                port:
+                  number: 8080

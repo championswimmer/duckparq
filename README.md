@@ -57,9 +57,19 @@ make ui-install
 make ui-dev
 ```
 
-Or run the full stack (duckparq + OTel Collector + MinIO):
+Or run via Docker Compose, Kubernetes, or Railway IaC (see [deploy/README.md](deploy/README.md)):
 ```bash
-make compose-up
+# Provider-agnostic Docker Compose (uses S3 settings from .env)
+make deploy:compose
+
+# Local Docker Compose with MinIO S3 included
+make deploy:compose:dev
+
+# Kubernetes (Kustomize)
+make deploy:k8s            # external S3 (or K8S_OVERLAY=local-minio)
+
+# Railway.com Infrastructure as Code (deploy/railway/railway.ts)
+make deploy:railway:plan && make deploy:railway
 ```
 
 ### Verify
