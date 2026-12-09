@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, Database, FileText, GitBranch, LineChart } from "lucide-react";
+import { Activity, FileText, GitBranch, LineChart } from "lucide-react";
 import { Overview } from "./pages/Overview";
 import { Traces } from "./pages/Traces";
 import { Metrics } from "./pages/Metrics";
@@ -45,9 +45,7 @@ export function App() {
       <header className="border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-400/15 text-amber-300">
-              <Database className="h-4 w-4" />
-            </div>
+            <img src="/favicon.svg" alt="duckparq logo" className="h-8 w-8" />
             <div>
               <span className="text-base font-semibold tracking-tight">duckparq</span>
               <span className="ml-2 rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-400">

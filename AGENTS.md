@@ -18,6 +18,7 @@ Pipeline: `OTel Collector (+ DD compat) -> Go Server (In-Memory Buffer -> DuckDB
 - `web/` — React + TypeScript + Vite + Tailwind CSS v4 + uPlot frontend
 - `deploy/` — Deployment configs for Docker Compose (`deploy/compose/`), Kubernetes Kustomize (`deploy/k8s/`), and Railway.com IaC (`deploy/railway/railway.ts`)
 - `docs/` — Architecture notes
+- `assets/` — Brand logos (SVG + PNG) and visual identity guidelines
 - `.agents/skills/` — Task-specific agent runbooks
 
 ## Key Invariants
