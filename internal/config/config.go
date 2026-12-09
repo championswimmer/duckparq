@@ -2,17 +2,21 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 )
 
 // Config holds runtime configuration for the duckparq server, ingest buffer,
-// embedded DuckDB instance, and S3-compatible Parquet object storage.
+// embedded DuckDB instance, authentication store, and S3-compatible Parquet object storage.
 type Config struct {
 	HTTPAddr             string
 	StaticDir            string
 	DuckDBPath           string
+	AuthDBPath           string
+	AdminPassword        string
+	SessionTTL           time.Duration
 	FlushInterval        time.Duration
 	FlushMaxBatch        int
 	ParquetFlushInterval time.Duration
@@ -43,10 +47,28 @@ func LoadFromEnv() Config {
 		}
 	}
 
+	duckDBPath := firstEnvDefault("./data/duckparq.duckdb", "DUCKPARQ_DB_PATH")
+	authDBPath := firstEnv("DUCKPARQ_AUTH_DB_PATH")
+	if authDBPath == "" {
+		if duckDBPath == ":memory:" {
+			authDBPath = ":memory:"
+		} else {
+			authDBPath = filepath.Join(filepath.Dir(duckDBPath), "duckparq_auth.db")
+		}
+	}
+
+	adminPassword := os.Getenv("DUCKPARQ_ADMIN_PASSWORD")
+	if strings.TrimSpace(adminPassword) == "" {
+		adminPassword = ""
+	}
+
 	return Config{
 		HTTPAddr:             httpAddr,
 		StaticDir:            firstEnvDefault("./web/dist", "DUCKPARQ_STATIC_DIR"),
-		DuckDBPath:           firstEnvDefault("./data/duckparq.duckdb", "DUCKPARQ_DB_PATH"),
+		DuckDBPath:           duckDBPath,
+		AuthDBPath:           authDBPath,
+		AdminPassword:        adminPassword,
+		SessionTTL:           envDuration("DUCKPARQ_SESSION_TTL", 7*24*time.Hour),
 		FlushInterval:        envDuration("DUCKPARQ_FLUSH_INTERVAL", 5*time.Second),
 		FlushMaxBatch:        envInt("DUCKPARQ_FLUSH_MAX_BATCH", 5000),
 		ParquetFlushInterval: envDuration("DUCKPARQ_PARQUET_FLUSH_INTERVAL", 5*time.Minute),

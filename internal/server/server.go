@@ -6,26 +6,33 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/championswimmer/duckparq/internal/auth"
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/query"
 )
 
-// NewHandler wires OTLP ingestion routes, Query API routes, CORS middleware,
-// and static React SPA serving into a single http.Handler.
-func NewHandler(otlp *ingest.OTLPHandler, api *query.API, staticDir string) http.Handler {
+// NewHandler wires OTLP ingestion routes, Auth routes, Query API routes,
+// CORS middleware, and static React SPA serving into a single http.Handler.
+func NewHandler(otlp *ingest.OTLPHandler, api *query.API, authHandler *auth.Handler, staticDir string) http.Handler {
 	mux := http.NewServeMux()
 
-	// OTLP HTTP ingestion
+	// OTLP HTTP ingestion (unauthenticated for collector/agent compatibility)
 	mux.HandleFunc("POST /v1/traces", otlp.HandleTraces)
 	mux.HandleFunc("POST /v1/metrics", otlp.HandleMetrics)
 	mux.HandleFunc("POST /v1/logs", otlp.HandleLogs)
 
-	// Query REST API
+	// Healthcheck & Auth endpoints
 	mux.HandleFunc("GET /api/v1/health", api.HandleHealth)
-	mux.HandleFunc("GET /api/v1/services", api.HandleServices)
-	mux.HandleFunc("GET /api/v1/traces", api.HandleTraces)
-	mux.HandleFunc("GET /api/v1/metrics", api.HandleMetrics)
-	mux.HandleFunc("GET /api/v1/logs", api.HandleLogs)
+	mux.HandleFunc("GET /api/v1/auth/status", authHandler.HandleStatus)
+	mux.HandleFunc("POST /api/v1/auth/setup", authHandler.HandleSetup)
+	mux.HandleFunc("POST /api/v1/auth/login", authHandler.HandleLogin)
+	mux.HandleFunc("POST /api/v1/auth/logout", authHandler.HandleLogout)
+
+	// Protected Query REST API
+	mux.HandleFunc("GET /api/v1/services", authHandler.RequireAuth(api.HandleServices))
+	mux.HandleFunc("GET /api/v1/traces", authHandler.RequireAuth(api.HandleTraces))
+	mux.HandleFunc("GET /api/v1/metrics", authHandler.RequireAuth(api.HandleMetrics))
+	mux.HandleFunc("GET /api/v1/logs", authHandler.RequireAuth(api.HandleLogs))
 
 	// Static SPA or fallback status page
 	mux.Handle("/", spaHandler(staticDir))
