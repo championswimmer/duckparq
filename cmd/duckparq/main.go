@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/championswimmer/duckparq/internal/auth"
 	"github.com/championswimmer/duckparq/internal/config"
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/query"
@@ -69,9 +70,37 @@ func main() {
 		}
 	}()
 
+	authStore, err := auth.NewSQLiteStore(cfg.AuthDBPath)
+	if err != nil {
+		log.Fatalf("error initializing auth store (%s): %v", cfg.AuthDBPath, err)
+	}
+	defer func() {
+		if err := authStore.Close(); err != nil {
+			log.Printf("error closing auth store: %v", err)
+		}
+	}()
+
+	authService := auth.NewService(authStore, cfg.SessionTTL)
+	bootstrapped, err := authService.BootstrapFromEnv(ctx, cfg.AdminPassword)
+	if err != nil {
+		log.Fatalf("error bootstrapping admin auth: %v", err)
+	}
+	if bootstrapped {
+		log.Println("WARNING: DUCKPARQ_ADMIN_PASSWORD is set in plaintext in the environment. This is less secure than Trust-on-First-Use; consider unsetting DUCKPARQ_ADMIN_PASSWORD now that the salted hash is stored in the auth DB.")
+	} else {
+		initialized, err := authService.IsInitialized(ctx)
+		if err != nil {
+			log.Fatalf("error checking auth initialization state: %v", err)
+		}
+		if !initialized {
+			log.Println("admin onboarding is pending: open the duckparq web UI to set the admin password")
+		}
+	}
+
 	otlpHandler := ingest.NewOTLPHandler(buffer)
 	queryAPI := query.NewAPI(engine, s3Enabled)
-	handler := server.NewHandler(otlpHandler, queryAPI, cfg.StaticDir)
+	authHandler := auth.NewHandler(authService)
+	handler := server.NewHandler(otlpHandler, queryAPI, authHandler, cfg.StaticDir)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

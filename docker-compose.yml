@@ -11,6 +11,8 @@ services:
       DUCKPARQ_HTTP_ADDR: ":8080"
       DUCKPARQ_STATIC_DIR: "/app/web/dist"
       DUCKPARQ_DB_PATH: "/app/data/duckparq.duckdb"
+      # Trust on First Use is recommended when left unset (set password via UI on first visit)
+      DUCKPARQ_ADMIN_PASSWORD: "${DUCKPARQ_ADMIN_PASSWORD:-}"
       DUCKPARQ_FLUSH_INTERVAL: "${DUCKPARQ_FLUSH_INTERVAL:-5s}"
       DUCKPARQ_FLUSH_MAX_BATCH: "${DUCKPARQ_FLUSH_MAX_BATCH:-5000}"
       DUCKPARQ_PARQUET_FLUSH_INTERVAL: "${DUCKPARQ_PARQUET_FLUSH_INTERVAL:-5m}"

@@ -85,6 +85,20 @@ make deploy:railway:plan && make deploy:railway
 make check
 ```
 
+## Authentication & First-Time Onboarding
+
+`duckparq` uses a single-admin authentication model tailored for individual developers and small self-hosted deployments. Under the hood, the embedded auth database uses a `users` + `sessions` schema so multi-user support can be added in the future without breaking migrations.
+
+There are two ways to initialize the admin password:
+
+### 1. Trust on First Use (Recommended)
+Leave `DUCKPARQ_ADMIN_PASSWORD` unset. On your first visit to the web UI, you will be prompted to set your admin password directly. That password is immediately salted and hashed with **Argon2id** and stored in the embedded auth database (`duckparq_auth.db`), ensuring no plaintext secret ever sits in environment variables, `.env` files, or deployment configs.
+
+### 2. Environment Variable (`DUCKPARQ_ADMIN_PASSWORD`)
+For headless or automated deployments, you can optionally pre-configure the initial admin password by setting `DUCKPARQ_ADMIN_PASSWORD`.
+
+> **Security Warning:** Pre-configuring `DUCKPARQ_ADMIN_PASSWORD` is **insecure compared to Trust on First Use**. Anyone with access to the host environment, container configuration, CI/CD logs, or cloud platform dashboard (e.g., Railway, Kubernetes Secrets, Docker inspect) can read the plaintext password from the environment variable. If you must bootstrap via `DUCKPARQ_ADMIN_PASSWORD`, prefer Trust on First Use instead or unset `DUCKPARQ_ADMIN_PASSWORD` after initial startup once the salted Argon2id hash has been persisted to `duckparq_auth.db`.
+
 ## Environment Variables
 
 | Variable | Default | Description |
@@ -92,6 +106,9 @@ make check
 | `DUCKPARQ_HTTP_ADDR` | `:8080` | HTTP listen address for ingest, API, and static UI |
 | `DUCKPARQ_STATIC_DIR` | `./web/dist` | Directory containing built React assets |
 | `DUCKPARQ_DB_PATH` | `./data/duckparq.duckdb` | Local DuckDB file path |
+| `DUCKPARQ_AUTH_DB_PATH` | `<dir(DUCKPARQ_DB_PATH)>/duckparq_auth.db` | Embedded SQLite path for salted password hashes and sessions |
+| `DUCKPARQ_ADMIN_PASSWORD` | `""` | Optional initial admin password (insecure plaintext env var; leave unset for recommended Trust-on-First-Use UI setup) |
+| `DUCKPARQ_SESSION_TTL` | `168h` (`7d`) | Admin session cookie lifetime |
 | `DUCKPARQ_FLUSH_INTERVAL` | `5s` | In-memory buffer flush cadence to DuckDB |
 | `DUCKPARQ_FLUSH_MAX_BATCH` | `5000` | Max records buffered before immediate flush |
 | `DUCKPARQ_PARQUET_FLUSH_INTERVAL` | `5m` | Cadence for exporting DuckDB rows to Parquet/S3 |
