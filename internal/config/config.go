@@ -1,0 +1,106 @@
+package config
+
+import (
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config holds runtime configuration for the duckparq server, ingest buffer,
+// embedded DuckDB instance, and S3-compatible Parquet object storage.
+type Config struct {
+	HTTPAddr             string
+	StaticDir            string
+	DuckDBPath           string
+	FlushInterval        time.Duration
+	FlushMaxBatch        int
+	ParquetFlushInterval time.Duration
+	S3                   S3Config
+}
+
+// S3Config configures an S3-compatible object store (Tigris, R2, S3, or MinIO).
+type S3Config struct {
+	Endpoint        string
+	Bucket          string
+	Region          string
+	AccessKeyID     string
+	SecretAccessKey string
+	Prefix          string
+	ForcePathStyle  bool
+}
+
+// LoadFromEnv constructs Config from environment variables with sensible defaults.
+// For S3 settings, it checks DUCKPARQ_S3_* first, then falls back to AWS_* and
+// Railway Storage Bucket variables (ENDPOINT, BUCKET, ACCESS_KEY_ID, etc.).
+func LoadFromEnv() Config {
+	httpAddr := firstEnv("DUCKPARQ_HTTP_ADDR")
+	if httpAddr == "" {
+		if port := firstEnv("PORT"); port != "" {
+			httpAddr = ":" + strings.TrimPrefix(port, ":")
+		} else {
+			httpAddr = ":8080"
+		}
+	}
+
+	return Config{
+		HTTPAddr:             httpAddr,
+		StaticDir:            firstEnvDefault("./web/dist", "DUCKPARQ_STATIC_DIR"),
+		DuckDBPath:           firstEnvDefault("./data/duckparq.duckdb", "DUCKPARQ_DB_PATH"),
+		FlushInterval:        envDuration("DUCKPARQ_FLUSH_INTERVAL", 5*time.Second),
+		FlushMaxBatch:        envInt("DUCKPARQ_FLUSH_MAX_BATCH", 5000),
+		ParquetFlushInterval: envDuration("DUCKPARQ_PARQUET_FLUSH_INTERVAL", 5*time.Minute),
+		S3: S3Config{
+			Endpoint:        firstEnv("DUCKPARQ_S3_ENDPOINT", "AWS_ENDPOINT_URL", "ENDPOINT"),
+			Bucket:          firstEnv("DUCKPARQ_S3_BUCKET", "AWS_S3_BUCKET", "BUCKET"),
+			Region:          firstEnvDefault("auto", "DUCKPARQ_S3_REGION", "AWS_REGION", "AWS_DEFAULT_REGION", "REGION"),
+			AccessKeyID:     firstEnv("DUCKPARQ_S3_ACCESS_KEY_ID", "AWS_ACCESS_KEY_ID", "ACCESS_KEY_ID"),
+			SecretAccessKey: firstEnv("DUCKPARQ_S3_SECRET_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY", "SECRET_ACCESS_KEY"),
+			Prefix:          firstEnvDefault("telemetry", "DUCKPARQ_S3_PREFIX"),
+			ForcePathStyle:  envBool("DUCKPARQ_S3_FORCE_PATH_STYLE", false),
+		},
+	}
+}
+
+func firstEnv(keys ...string) string {
+	for _, k := range keys {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func firstEnvDefault(def string, keys ...string) string {
+	if v := firstEnv(keys...); v != "" {
+		return v
+	}
+	return def
+}
+
+func envDuration(key string, def time.Duration) time.Duration {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			return d
+		}
+	}
+	return def
+}
+
+func envInt(key string, def int) int {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return def
+}
+
+func envBool(key string, def bool) bool {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			return b
+		}
+	}
+	return def
+}

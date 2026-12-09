@@ -1,0 +1,31 @@
+# Go binaries & build artifacts
+/duckparq
+/bin/
+*.exe
+*.test
+*.out
+coverage.txt
+
+# DuckDB & local data
+*.duckdb
+*.duckdb.wal
+*.duckdb.tmp
+/data/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Frontend
+web/node_modules/
+web/dist/
+web/.vite/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
