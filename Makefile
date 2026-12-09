@@ -44,10 +44,10 @@ deploy\:k8s\:local:
 	kubectl apply -k deploy/k8s/overlays/local-minio
 
 deploy\:railway\:plan:
-	railway config plan --file deploy/railway/railway.ts
+	env _=railway railway config plan --file deploy/railway/railway.ts
 
 deploy\:railway:
-	railway config apply --file deploy/railway/railway.ts
+	env _=railway railway config apply --file deploy/railway/railway.ts $(RAILWAY_APPLY_FLAGS)
 
 # Legacy aliases
 compose-up: deploy\:compose

@@ -21,7 +21,8 @@ export default defineRailway((ctx) => {
   // 2. Persistent block volume for hot embedded DuckDB storage.
   //    Single-replica stateful mount prevents concurrent DuckDB writer conflicts.
   const dataVolume = volume("duckparq-data", {
-    sizeMB: 5120,
+    sizeMB: 5000,
+    region: "europe-west4-drams3a",
   });
 
   // 3. Main duckparq Go server + embedded DuckDB + React/uPlot UI
@@ -88,7 +89,6 @@ export default defineRailway((ctx) => {
     resources: [storage, dataVolume, duckparq, collector],
     variables: {
       managed: true,
-      ignore: ["RAILWAY_*", "PORT"],
     },
   });
 });

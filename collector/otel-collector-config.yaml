@@ -49,7 +49,9 @@ service:
       processors: [memory_limiter, batch]
       exporters: [otlphttp/duckparq]
 
+    # Note: datadogreceiver supports traces and metrics only; Datadog logs are
+    # handled via the dedicated Datadog logs translator/sidecar route.
     logs:
-      receivers: [otlp, datadog]
+      receivers: [otlp]
       processors: [memory_limiter, batch]
       exporters: [otlphttp/duckparq]

@@ -30,7 +30,6 @@ ENV DUCKPARQ_STATIC_DIR=/app/web/dist
 ENV DUCKPARQ_DB_PATH=/app/data/duckparq.duckdb
 
 EXPOSE 8080
-VOLUME ["/app/data"]
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 CMD ["/app/duckparq", "-healthcheck"]
 
