@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/duckparq-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/logo/duckparq-logo-light.svg" />
+    <img alt="duckparq" src="assets/logo/duckparq-logo-light.svg" width="340" />
+  </picture>
+</p>
+
 # duckparq
 
 A small, self-contained observability and analytics tool designed for individual developers and small deployments (2–3 side projects on Railway, Fly, or a single VPS). A lightweight alternative to SigNoz and Datadog without the operational sprawl of ClickHouse, Kafka, or ZooKeeper.
