@@ -6,7 +6,7 @@ K8S_OVERLAY ?= external-s3
 	railway-plan railway-apply \
 	deploy\:compose deploy\:compose\:dev deploy\:compose\:down \
 	deploy\:k8s deploy\:k8s\:local \
-	deploy\:railway deploy\:railway\:plan \
+	deploy\:railway deploy\:railway\:plan deploy\:site \
 	infra-check check
 
 build:
@@ -48,6 +48,9 @@ deploy\:railway\:plan:
 
 deploy\:railway:
 	env _=railway railway config apply --file deploy/railway/railway.ts $(RAILWAY_APPLY_FLAGS)
+
+deploy\:site:
+	railway up ./site --path-as-root --website --service duckparq-site --environment production
 
 # Legacy aliases
 compose-up: deploy\:compose

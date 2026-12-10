@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>duckparq — Lightweight Observability for Side Projects</title>
+    <meta
+      name="description"
+      content="Datadog-style observability for individual developers and side projects, backed by embedded DuckDB and Parquet on S3 without ClickHouse, Kafka, or ZooKeeper."
+    />
+    <meta name="theme-color" content="#262D3A" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <div class="header-actions">
+          <span class="badge">Early Preview</span>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main>
+        <section class="hero">
+          <p class="eyebrow">Observability for side projects</p>
+          <h1>Datadog-style observability, without the ClickHouse hassle.</h1>
+          <p class="hero-subtitle">
+            <strong>duckparq</strong> is a small, self-contained telemetry tool
+            built for individual developers running 2–3 side projects on
+            Railway, Fly, or a single VPS. Get traces, metrics, and logs backed
+            by embedded DuckDB and Parquet on S3 — without operating ClickHouse,
+            Kafka, or ZooKeeper.
+          </p>
+          <div class="hero-actions">
+            <a
+              href="https://github.com/championswimmer/duckparq"
+              class="btn-primary"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              View on GitHub
+            </a>
+            <span class="coming-soon-note">More docs &amp; details coming soon</span>
+          </div>
+        </section>
+
+        <section class="features" aria-label="Key capabilities">
+          <article class="feature-card">
+            <span class="feature-index">01 // ZERO CLUSTER OPS</span>
+            <h2>No ClickHouse or Kafka</h2>
+            <p>
+              A single Go binary with an in-memory buffer and embedded DuckDB for
+              fast hot queries. Zero external database clusters to babysit.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-index">02 // DROP-IN INGEST</span>
+            <h2>OTel &amp; Datadog Ready</h2>
+            <p>
+              Ingests OTLP (gRPC &amp; HTTP), Datadog traces (8126), and
+              DogStatsD metrics (8125) straight from your existing services.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-index">03 // COLD STORAGE</span>
+            <h2>Parquet on Object Storage</h2>
+            <p>
+              Archives Hive-partitioned Parquet straight to Tigris, Cloudflare
+              R2, AWS S3, or MinIO so long-term retention costs pennies.
+            </p>
+          </article>
+        </section>
+
+        <div class="pipeline" aria-label="Telemetry pipeline">
+          <span class="pipeline-label">Pipeline</span>
+          <span>OTel / Datadog</span>
+          <span class="pipeline-arrow" aria-hidden="true">-&gt;</span>
+          <span>Go + DuckDB (hot)</span>
+          <span class="pipeline-arrow" aria-hidden="true">-&gt;</span>
+          <span>Parquet on S3 (cold)</span>
+          <span class="pipeline-arrow" aria-hidden="true">-&gt;</span>
+          <span>uPlot UI</span>
+        </div>
+      </main>
+
+      <footer class="site-footer">
+        <span>Early landing page — docs, benchmarks, and deployment guides coming soon.</span>
+        <div class="footer-links">
+          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

@@ -85,8 +85,24 @@ export default defineRailway((ctx) => {
     },
   });
 
+  // 5. Static landing page served from Railway's edge as a Website service.
+  //    Initially created via `railway up ./site --path-as-root --website --service duckparq-site`
+  //    and wired to GitHub `site/` with edge CDN enabled for future deploys.
+  const site = service("duckparq-site", {
+    source: github(REPO, {
+      branch: "main",
+      rootDirectory: "site",
+    }),
+    build: {
+      builder: "RAILPACK",
+    },
+    cdn: {
+      enabled: true,
+    },
+  });
+
   return project(ctx.projectName ?? "duckparq", {
-    resources: [storage, dataVolume, duckparq, collector],
+    resources: [storage, dataVolume, duckparq, collector, site],
     variables: {
       managed: true,
     },
