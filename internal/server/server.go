@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/championswimmer/duckparq/internal/auth"
@@ -11,9 +12,28 @@ import (
 	"github.com/championswimmer/duckparq/internal/query"
 )
 
+const (
+	corsAllowMethods = "GET, POST, DELETE, OPTIONS"
+	corsAllowHeaders = "Content-Type, Content-Encoding, Authorization, X-API-Key, DD-API-KEY, traceparent, tracestate, baggage"
+	corsMaxAge       = "86400"
+)
+
+// Options configures optional HTTP server middleware and routing behavior.
+type Options struct {
+	StaticDir          string
+	CORSAllowedOrigins []string
+}
+
 // NewHandler wires OTLP ingestion routes, Auth routes, Query API routes,
 // CORS middleware, and static React SPA serving into a single http.Handler.
 func NewHandler(otlp *ingest.OTLPHandler, api *query.API, authHandler *auth.Handler, staticDir string) http.Handler {
+	return NewHandlerWithOptions(otlp, api, authHandler, Options{
+		StaticDir: staticDir,
+	})
+}
+
+// NewHandlerWithOptions builds the root HTTP handler with explicit Options.
+func NewHandlerWithOptions(otlp *ingest.OTLPHandler, api *query.API, authHandler *auth.Handler, opts Options) http.Handler {
 	mux := http.NewServeMux()
 
 	// OTLP HTTP ingestion (protected by ingest API key middleware when configured)
@@ -33,15 +53,16 @@ func NewHandler(otlp *ingest.OTLPHandler, api *query.API, authHandler *auth.Hand
 	mux.HandleFunc("POST /api/v1/auth/ingest-keys/{id}/revoke", authHandler.RequireAuth(authHandler.HandleRevokeIngestKey))
 
 	// Protected Query REST API
+	mux.HandleFunc("GET /api/v1/stats", authHandler.RequireAuth(api.HandleStats))
 	mux.HandleFunc("GET /api/v1/services", authHandler.RequireAuth(api.HandleServices))
 	mux.HandleFunc("GET /api/v1/traces", authHandler.RequireAuth(api.HandleTraces))
 	mux.HandleFunc("GET /api/v1/metrics", authHandler.RequireAuth(api.HandleMetrics))
 	mux.HandleFunc("GET /api/v1/logs", authHandler.RequireAuth(api.HandleLogs))
 
 	// Static SPA or fallback status page
-	mux.Handle("/", spaHandler(staticDir))
+	mux.Handle("/", spaHandler(opts.StaticDir))
 
-	return withCORS(mux)
+	return withCORS(mux, opts.CORSAllowedOrigins)
 }
 
 func spaHandler(staticDir string) http.Handler {
@@ -68,15 +89,41 @@ func spaHandler(staticDir string) http.Handler {
 	})
 }
 
-func withCORS(next http.Handler) http.Handler {
+func withCORS(next http.Handler, allowedOrigins []string) http.Handler {
+	allowAll := len(allowedOrigins) == 0 || slices.Contains(allowedOrigins, "*")
+	normalized := make([]string, 0, len(allowedOrigins))
+	for _, o := range allowedOrigins {
+		trimmed := strings.TrimRight(strings.TrimSpace(o), "/")
+		if trimmed != "" {
+			normalized = append(normalized, trimmed)
+		}
+	}
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
+		if allowAll {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		} else {
+			w.Header().Add("Vary", "Origin")
+			if origin := strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/"); origin != "" && isOriginAllowed(origin, normalized) {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+			}
+		}
+		w.Header().Set("Access-Control-Allow-Methods", corsAllowMethods)
+		w.Header().Set("Access-Control-Allow-Headers", corsAllowHeaders)
+		w.Header().Set("Access-Control-Max-Age", corsMaxAge)
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func isOriginAllowed(origin string, allowed []string) bool {
+	for _, candidate := range allowed {
+		if strings.EqualFold(origin, candidate) {
+			return true
+		}
+	}
+	return false
 }

@@ -6,13 +6,20 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/storage"
 )
+
+// IngestStatsProvider supplies live ingest buffer and flush counters.
+type IngestStatsProvider interface {
+	Stats() ingest.Stats
+}
 
 // API exposes read-only REST endpoints for the React + uPlot dashboard.
 type API struct {
 	engine    storage.Engine
 	s3Enabled bool
+	stats     IngestStatsProvider
 }
 
 // NewAPI creates a Query API backed by the storage Engine.
@@ -23,13 +30,35 @@ func NewAPI(engine storage.Engine, s3Enabled bool) *API {
 	}
 }
 
+// SetIngestStats attaches an IngestStatsProvider exposed on /api/v1/health and /api/v1/stats.
+func (a *API) SetIngestStats(provider IngestStatsProvider) {
+	a.stats = provider
+}
+
 func (a *API) HandleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"status":    "ok",
 		"service":   "duckparq",
 		"s3Enabled": a.s3Enabled,
 		"timestamp": time.Now().UTC(),
-	})
+	}
+	if a.stats != nil {
+		payload["ingest"] = a.stats.Stats()
+	}
+	writeJSON(w, http.StatusOK, payload)
+}
+
+func (a *API) HandleStats(w http.ResponseWriter, r *http.Request) {
+	payload := map[string]any{
+		"status":    "ok",
+		"service":   "duckparq",
+		"s3Enabled": a.s3Enabled,
+		"timestamp": time.Now().UTC(),
+	}
+	if a.stats != nil {
+		payload["ingest"] = a.stats.Stats()
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (a *API) HandleServices(w http.ResponseWriter, r *http.Request) {

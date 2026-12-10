@@ -2,7 +2,9 @@ package ingest
 
 import (
 	"bytes"
+	"compress/flate"
 	"compress/gzip"
+	"compress/zlib"
 	"context"
 	"encoding/hex"
 	"net/http"
@@ -13,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/klauspost/compress/zstd"
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
@@ -774,4 +777,424 @@ func TestHandleOTLPConcurrent(t *testing.T) {
 	if len(flusher.spans) != workers {
 		t.Fatalf("got %d spans, want %d", len(flusher.spans), workers)
 	}
+}
+
+func zlibCompress(t *testing.T, data []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zlib.NewWriter(&buf)
+	if _, err := zw.Write(data); err != nil {
+		t.Fatalf("zlib write: %v", err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("zlib close: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func rawDeflateCompress(t *testing.T, data []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	fw, err := flate.NewWriter(&buf, flate.DefaultCompression)
+	if err != nil {
+		t.Fatalf("flate.NewWriter: %v", err)
+	}
+	if _, err := fw.Write(data); err != nil {
+		t.Fatalf("flate write: %v", err)
+	}
+	if err := fw.Close(); err != nil {
+		t.Fatalf("flate close: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func zstdCompress(t *testing.T, data []byte) []byte {
+	t.Helper()
+	enc, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatalf("zstd.NewWriter: %v", err)
+	}
+	defer enc.Close()
+	return enc.EncodeAll(data, nil)
+}
+
+func TestHandleOTLPFidelityTracesMetricsLogs(t *testing.T) {
+	traceID := []byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10}
+	spanID := []byte{0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18}
+	linkedTraceID := []byte{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99}
+	linkedSpanID := []byte{0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28}
+
+	startNs := uint64(1700000000_000_000_000)
+	eventNs := uint64(1700000000_020_000_000)
+	endNs := uint64(1700000000_050_000_000)
+
+	t.Run("trace status_message, trace_state, scope, events, links", func(t *testing.T) {
+		h, buf, flusher := newTestHandlerAndFlusher()
+		reqMsg := &coltracepb.ExportTraceServiceRequest{
+			ResourceSpans: []*tracepb.ResourceSpans{{
+				Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{strAttr("service.name", "payments")}},
+				ScopeSpans: []*tracepb.ScopeSpans{{
+					Scope: &commonpb.InstrumentationScope{Name: "otelhttp", Version: "0.52.0"},
+					Spans: []*tracepb.Span{{
+						TraceId:           traceID,
+						SpanId:            spanID,
+						TraceState:        "rojo=00f067aa0ba902b7",
+						Name:              "POST /charge",
+						Kind:              tracepb.Span_SPAN_KIND_SERVER,
+						StartTimeUnixNano: startNs,
+						EndTimeUnixNano:   endNs,
+						Status: &tracepb.Status{
+							Code:    tracepb.Status_STATUS_CODE_ERROR,
+							Message: "card declined",
+						},
+						Events: []*tracepb.Span_Event{{
+							TimeUnixNano: eventNs,
+							Name:         "exception",
+							Attributes: []*commonpb.KeyValue{
+								strAttr("exception.type", "PaymentError"),
+								strAttr("exception.message", "insufficient funds"),
+								strAttr("exception.stacktrace", "goroutine 1 ..."),
+							},
+						}},
+						Links: []*tracepb.Span_Link{{
+							TraceId:    linkedTraceID,
+							SpanId:     linkedSpanID,
+							TraceState: "congo=t61rcWkgMzE",
+							Attributes: []*commonpb.KeyValue{strAttr("link.kind", "follows_from")},
+						}},
+					}},
+				}},
+			}},
+		}
+
+		payload := encodeOTLPRequest(t, reqMsg, wireCases[0])
+		req := httptest.NewRequest(http.MethodPost, "/v1/traces", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/x-protobuf")
+		rec := httptest.NewRecorder()
+		h.HandleTraces(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		if err := buf.Flush(context.Background()); err != nil {
+			t.Fatalf("flush: %v", err)
+		}
+		if len(flusher.spans) != 1 {
+			t.Fatalf("got %d spans, want 1", len(flusher.spans))
+		}
+		sp := flusher.spans[0]
+		if sp.TraceState != "rojo=00f067aa0ba902b7" || sp.StatusMessage != "card declined" {
+			t.Fatalf("unexpected trace_state/status_message: %+v", sp)
+		}
+		if sp.ScopeName != "otelhttp" || sp.ScopeVersion != "0.52.0" {
+			t.Fatalf("unexpected scope: %s/%s", sp.ScopeName, sp.ScopeVersion)
+		}
+		if len(sp.Events) != 1 || sp.Events[0].Name != "exception" ||
+			sp.Events[0].Attributes["exception.type"] != "PaymentError" ||
+			sp.Events[0].Attributes["exception.stacktrace"] != "goroutine 1 ..." ||
+			!sp.Events[0].Timestamp.Equal(time.Unix(0, int64(eventNs)).UTC()) {
+			t.Fatalf("unexpected events: %+v", sp.Events)
+		}
+		if len(sp.Links) != 1 ||
+			sp.Links[0].TraceID != hex.EncodeToString(linkedTraceID) ||
+			sp.Links[0].SpanID != hex.EncodeToString(linkedSpanID) ||
+			sp.Links[0].TraceState != "congo=t61rcWkgMzE" ||
+			sp.Links[0].Attributes["link.kind"] != "follows_from" {
+			t.Fatalf("unexpected links: %+v", sp.Links)
+		}
+	})
+
+	t.Run("metrics temporality, monotonic, start_time, histogram buckets, exp histogram, scope", func(t *testing.T) {
+		h, buf, flusher := newTestHandlerAndFlusher()
+		sumVal := 45.0
+		minVal := 2.0
+		maxVal := 25.0
+		reqMsg := &colmetricspb.ExportMetricsServiceRequest{
+			ResourceMetrics: []*metricspb.ResourceMetrics{{
+				Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{strAttr("service.name", "worker")}},
+				ScopeMetrics: []*metricspb.ScopeMetrics{{
+					Scope: &commonpb.InstrumentationScope{Name: "runtime-meter", Version: "1.2.3"},
+					Metrics: []*metricspb.Metric{
+						{
+							Name: "http.requests.total",
+							Data: &metricspb.Metric_Sum{
+								Sum: &metricspb.Sum{
+									AggregationTemporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE,
+									IsMonotonic:            true,
+									DataPoints: []*metricspb.NumberDataPoint{{
+										StartTimeUnixNano: startNs,
+										TimeUnixNano:      endNs,
+										Value:             &metricspb.NumberDataPoint_AsInt{AsInt: 99},
+									}},
+								},
+							},
+						},
+						{
+							Name: "http.server.duration",
+							Data: &metricspb.Metric_Histogram{
+								Histogram: &metricspb.Histogram{
+									AggregationTemporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA,
+									DataPoints: []*metricspb.HistogramDataPoint{{
+										StartTimeUnixNano: startNs,
+										TimeUnixNano:      endNs,
+										Count:             4,
+										Sum:               &sumVal,
+										Min:               &minVal,
+										Max:               &maxVal,
+										ExplicitBounds:    []float64{5, 10, 25},
+										BucketCounts:      []uint64{1, 1, 2, 0},
+									}},
+								},
+							},
+						},
+						{
+							Name: "rpc.client.duration",
+							Data: &metricspb.Metric_ExponentialHistogram{
+								ExponentialHistogram: &metricspb.ExponentialHistogram{
+									AggregationTemporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE,
+									DataPoints: []*metricspb.ExponentialHistogramDataPoint{{
+										StartTimeUnixNano: startNs,
+										TimeUnixNano:      endNs,
+										Count:             5,
+										Sum:               &sumVal,
+										Scale:             2,
+										ZeroCount:         1,
+										ZeroThreshold:     0.001,
+										Positive:          &metricspb.ExponentialHistogramDataPoint_Buckets{Offset: -1, BucketCounts: []uint64{2, 2}},
+										Negative:          &metricspb.ExponentialHistogramDataPoint_Buckets{Offset: 0, BucketCounts: []uint64{0}},
+									}},
+								},
+							},
+						},
+					},
+				}},
+			}},
+		}
+
+		payload := encodeOTLPRequest(t, reqMsg, wireCases[0])
+		req := httptest.NewRequest(http.MethodPost, "/v1/metrics", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/x-protobuf")
+		rec := httptest.NewRecorder()
+		h.HandleMetrics(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		if err := buf.Flush(context.Background()); err != nil {
+			t.Fatalf("flush: %v", err)
+		}
+		if len(flusher.metrics) != 3 {
+			t.Fatalf("got %d metrics, want 3", len(flusher.metrics))
+		}
+
+		sumPt := flusher.metrics[0]
+		if sumPt.AggregationTemporality != "CUMULATIVE" || !sumPt.IsMonotonic || sumPt.StartTime == nil || !sumPt.StartTime.Equal(time.Unix(0, int64(startNs)).UTC()) {
+			t.Fatalf("unexpected sum fidelity: %+v", sumPt)
+		}
+		if sumPt.ScopeName != "runtime-meter" || sumPt.ScopeVersion != "1.2.3" {
+			t.Fatalf("unexpected metric scope: %+v", sumPt)
+		}
+
+		histPt := flusher.metrics[1]
+		if histPt.AggregationTemporality != "DELTA" || histPt.Histogram == nil {
+			t.Fatalf("unexpected histogram metadata: %+v", histPt)
+		}
+		if histPt.Histogram.Count != 4 || *histPt.Histogram.Sum != 45 || *histPt.Histogram.Min != 2 || *histPt.Histogram.Max != 25 ||
+			!reflect.DeepEqual(histPt.Histogram.ExplicitBounds, []float64{5, 10, 25}) ||
+			!reflect.DeepEqual(histPt.Histogram.BucketCounts, []uint64{1, 1, 2, 0}) {
+			t.Fatalf("unexpected histogram buckets: %+v", histPt.Histogram)
+		}
+
+		expPt := flusher.metrics[2]
+		if expPt.AggregationTemporality != "CUMULATIVE" || expPt.Histogram == nil {
+			t.Fatalf("unexpected exp histogram metadata: %+v", expPt)
+		}
+		if expPt.Histogram.Scale != 2 || expPt.Histogram.ZeroCount != 1 || expPt.Histogram.ZeroThreshold != 0.001 ||
+			expPt.Histogram.Positive == nil || expPt.Histogram.Positive.Offset != -1 ||
+			!reflect.DeepEqual(expPt.Histogram.Positive.BucketCounts, []uint64{2, 2}) {
+			t.Fatalf("unexpected exp histogram data: %+v", expPt.Histogram)
+		}
+	})
+
+	t.Run("logs severity_number, observed_timestamp, event_name, scope, zero timestamp fallback", func(t *testing.T) {
+		h, buf, flusher := newTestHandlerAndFlusher()
+		before := time.Now().UTC().Add(-time.Second)
+		reqMsg := &collogspb.ExportLogsServiceRequest{
+			ResourceLogs: []*logspb.ResourceLogs{{
+				Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{strAttr("service.name", "auth")}},
+				ScopeLogs: []*logspb.ScopeLogs{{
+					Scope: &commonpb.InstrumentationScope{Name: "slog-bridge", Version: "0.2.0"},
+					LogRecords: []*logspb.LogRecord{
+						{
+							TimeUnixNano:         startNs,
+							ObservedTimeUnixNano: endNs,
+							SeverityNumber:       logspb.SeverityNumber_SEVERITY_NUMBER_WARN3,
+							SeverityText:         "WARN",
+							EventName:            "auth.token.refresh",
+							Body:                 &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: "refreshed"}},
+						},
+						{
+							// Both TimeUnixNano and ObservedTimeUnixNano zero -> fallback to ingest receive time
+							SeverityNumber: logspb.SeverityNumber_SEVERITY_NUMBER_INFO,
+							Body:           &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: "no-ts"}},
+						},
+					},
+				}},
+			}},
+		}
+
+		payload := encodeOTLPRequest(t, reqMsg, wireCases[0])
+		req := httptest.NewRequest(http.MethodPost, "/v1/logs", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/x-protobuf")
+		rec := httptest.NewRecorder()
+		h.HandleLogs(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		if err := buf.Flush(context.Background()); err != nil {
+			t.Fatalf("flush: %v", err)
+		}
+		if len(flusher.logs) != 2 {
+			t.Fatalf("got %d logs, want 2", len(flusher.logs))
+		}
+
+		l0 := flusher.logs[0]
+		if l0.SeverityNumber != int32(logspb.SeverityNumber_SEVERITY_NUMBER_WARN3) ||
+			l0.EventName != "auth.token.refresh" ||
+			l0.ScopeName != "slog-bridge" || l0.ScopeVersion != "0.2.0" {
+			t.Fatalf("unexpected l0 fields: %+v", l0)
+		}
+		if l0.ObservedTimestamp == nil || !l0.ObservedTimestamp.Equal(time.Unix(0, int64(endNs)).UTC()) {
+			t.Fatalf("unexpected l0.ObservedTimestamp: %v", l0.ObservedTimestamp)
+		}
+
+		l1 := flusher.logs[1]
+		if l1.Timestamp.IsZero() || l1.Timestamp.Before(before) {
+			t.Fatalf("expected ingest fallback timestamp >= %v, got %v", before, l1.Timestamp)
+		}
+		if l1.ObservedTimestamp != nil {
+			t.Fatalf("expected nil ObservedTimestamp when unset, got %v", l1.ObservedTimestamp)
+		}
+	})
+}
+
+func TestHandleOTLPDeflateZstdAndBackpressure(t *testing.T) {
+	t.Run("deflate (zlib and raw) and zstd encodings succeed", func(t *testing.T) {
+		rawJSON := []byte(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"comp-svc"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"1700000000000000000","severityText":"INFO","body":{"stringValue":"compressed-ok"}}]}]}]}`)
+
+		cases := []struct {
+			name     string
+			encoding string
+			payload  []byte
+		}{
+			{name: "deflate-zlib", encoding: "deflate", payload: zlibCompress(t, rawJSON)},
+			{name: "deflate-raw", encoding: "deflate", payload: rawDeflateCompress(t, rawJSON)},
+			{name: "zstd", encoding: "zstd", payload: zstdCompress(t, rawJSON)},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				h, buf, flusher := newTestHandlerAndFlusher()
+				req := httptest.NewRequest(http.MethodPost, "/v1/logs", bytes.NewReader(tc.payload))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Content-Encoding", tc.encoding)
+				rec := httptest.NewRecorder()
+				h.HandleLogs(rec, req)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+				}
+				if err := buf.Flush(context.Background()); err != nil {
+					t.Fatalf("flush: %v", err)
+				}
+				if len(flusher.logs) != 1 || flusher.logs[0].Body != "compressed-ok" {
+					t.Fatalf("unexpected logs: %+v", flusher.logs)
+				}
+			})
+		}
+	})
+
+	t.Run("corrupt deflate/zstd return 400 and decompression bombs return 413", func(t *testing.T) {
+		flusher := &captureFlusher{}
+		buf := NewBuffer(100, time.Minute, flusher)
+		h := &OTLPHandler{buffer: buf, maxBodyBytes: 256}
+
+		for _, enc := range []string{"deflate", "zstd"} {
+			reqBad := httptest.NewRequest(http.MethodPost, "/v1/logs", strings.NewReader("not-valid-compressed"))
+			reqBad.Header.Set("Content-Type", "application/json")
+			reqBad.Header.Set("Content-Encoding", enc)
+			recBad := httptest.NewRecorder()
+			h.HandleLogs(recBad, reqBad)
+			if recBad.Code != http.StatusBadRequest {
+				t.Fatalf("corrupt %s status = %d, want 400", enc, recBad.Code)
+			}
+		}
+
+		deflateBomb := zlibCompress(t, bytes.Repeat([]byte(" "), 2048))
+		if len(deflateBomb) >= 256 {
+			t.Fatalf("expected compressed deflate bomb < 256 bytes, got %d", len(deflateBomb))
+		}
+		reqDefBomb := httptest.NewRequest(http.MethodPost, "/v1/logs", bytes.NewReader(deflateBomb))
+		reqDefBomb.Header.Set("Content-Type", "application/json")
+		reqDefBomb.Header.Set("Content-Encoding", "deflate")
+		recDefBomb := httptest.NewRecorder()
+		h.HandleLogs(recDefBomb, reqDefBomb)
+		if recDefBomb.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("deflate bomb status = %d, want 413", recDefBomb.Code)
+		}
+
+		zstdBomb := zstdCompress(t, bytes.Repeat([]byte(" "), 2048))
+		if len(zstdBomb) >= 256 {
+			t.Fatalf("expected compressed zstd bomb < 256 bytes, got %d", len(zstdBomb))
+		}
+		reqZstdBomb := httptest.NewRequest(http.MethodPost, "/v1/logs", bytes.NewReader(zstdBomb))
+		reqZstdBomb.Header.Set("Content-Type", "application/json")
+		reqZstdBomb.Header.Set("Content-Encoding", "zstd")
+		recZstdBomb := httptest.NewRecorder()
+		h.HandleLogs(recZstdBomb, reqZstdBomb)
+		if recZstdBomb.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("zstd bomb status = %d, want 413", recZstdBomb.Code)
+		}
+	})
+
+	t.Run("full buffer returns 429 with Retry-After while empty valid batch still returns 200", func(t *testing.T) {
+		flusher := &captureFlusher{}
+		buf := NewBufferWithMaxRecords(100, 1, 3*time.Second, flusher)
+		h := NewOTLPHandler(buf)
+
+		oneTrace := encodeOTLPRequest(t, &coltracepb.ExportTraceServiceRequest{
+			ResourceSpans: []*tracepb.ResourceSpans{{
+				ScopeSpans: []*tracepb.ScopeSpans{{
+					Spans: []*tracepb.Span{{TraceId: []byte{1}, SpanId: []byte{2}, Name: "s1"}},
+				}},
+			}},
+		}, wireCases[0])
+
+		// First trace fills buffer (1/1)
+		req1 := httptest.NewRequest(http.MethodPost, "/v1/traces", bytes.NewReader(oneTrace))
+		req1.Header.Set("Content-Type", "application/x-protobuf")
+		rec1 := httptest.NewRecorder()
+		h.HandleTraces(rec1, req1)
+		if rec1.Code != http.StatusOK {
+			t.Fatalf("first trace status = %d, want 200", rec1.Code)
+		}
+
+		// Second trace exceeds buffer -> 429 with Retry-After
+		req2 := httptest.NewRequest(http.MethodPost, "/v1/traces", bytes.NewReader(oneTrace))
+		req2.Header.Set("Content-Type", "application/x-protobuf")
+		rec2 := httptest.NewRecorder()
+		h.HandleTraces(rec2, req2)
+		if rec2.Code != http.StatusTooManyRequests {
+			t.Fatalf("full buffer status = %d, want 429", rec2.Code)
+		}
+		if rec2.Header().Get("Retry-After") != "3" {
+			t.Fatalf("Retry-After = %q, want 3", rec2.Header().Get("Retry-After"))
+		}
+
+		// Empty valid batch still returns 200
+		emptyReq := httptest.NewRequest(http.MethodPost, "/v1/traces", strings.NewReader("{}"))
+		emptyReq.Header.Set("Content-Type", "application/json")
+		emptyRec := httptest.NewRecorder()
+		h.HandleTraces(emptyRec, emptyReq)
+		if emptyRec.Code != http.StatusOK {
+			t.Fatalf("empty batch on full buffer status = %d, want 200", emptyRec.Code)
+		}
+	})
 }

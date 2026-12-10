@@ -28,6 +28,7 @@ func newTestServerDeps(t *testing.T) (http.Handler, *ingest.Buffer, *auth.Servic
 	buf := ingest.NewBuffer(100, time.Second, engine)
 	otlp := ingest.NewOTLPHandler(buf)
 	api := query.NewAPI(engine, false)
+	api.SetIngestStats(buf)
 
 	authStore, err := auth.NewSQLiteStore(":memory:")
 	if err != nil {
@@ -496,4 +497,327 @@ func TestServerIngestAPIKeyAuth(t *testing.T) {
 	assertOTLP401("X-API-Key", created.Token)
 	assertOTLP401("", "")
 	assertHealth200()
+}
+
+func TestServerBrowserCORSPreflightAndAllowedOrigins(t *testing.T) {
+	t.Run("default wildcard CORS allows browser OTel JS SDK headers on preflight", func(t *testing.T) {
+		h, _ := newTestServer(t)
+
+		req := httptest.NewRequest(http.MethodOptions, "/v1/traces", nil)
+		req.Header.Set("Origin", "https://web.example.com")
+		req.Header.Set("Access-Control-Request-Method", "POST")
+		req.Header.Set("Access-Control-Request-Headers", "Content-Encoding, Authorization, traceparent")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("OPTIONS /v1/traces = %d, want 204", rec.Code)
+		}
+		if rec.Header().Get("Access-Control-Allow-Origin") != "*" {
+			t.Fatalf("Allow-Origin = %q, want *", rec.Header().Get("Access-Control-Allow-Origin"))
+		}
+		allowHeaders := rec.Header().Get("Access-Control-Allow-Headers")
+		for _, want := range []string{"Content-Type", "Content-Encoding", "Authorization", "X-API-Key", "DD-API-KEY", "traceparent", "tracestate", "baggage"} {
+			if !strings.Contains(allowHeaders, want) {
+				t.Fatalf("Allow-Headers %q missing %q", allowHeaders, want)
+			}
+		}
+	})
+
+	t.Run("configured DUCKPARQ_CORS_ALLOWED_ORIGINS restricts origins", func(t *testing.T) {
+		engine := storage.NewMemoryStubEngine()
+		buf := ingest.NewBuffer(100, time.Second, engine)
+		otlp := ingest.NewOTLPHandler(buf)
+		api := query.NewAPI(engine, false)
+		authStore, err := auth.NewSQLiteStore(":memory:")
+		if err != nil {
+			t.Fatalf("NewSQLiteStore: %v", err)
+		}
+		t.Cleanup(func() { _ = authStore.Close() })
+		authSvc := auth.NewService(authStore, time.Hour)
+		h := NewHandlerWithOptions(otlp, api, auth.NewHandler(authSvc), Options{
+			CORSAllowedOrigins: []string{"https://allowed.example.com", "http://localhost:5173"},
+		})
+
+		reqAllowed := httptest.NewRequest(http.MethodOptions, "/v1/traces", nil)
+		reqAllowed.Header.Set("Origin", "https://allowed.example.com")
+		recAllowed := httptest.NewRecorder()
+		h.ServeHTTP(recAllowed, reqAllowed)
+		if recAllowed.Code != http.StatusNoContent {
+			t.Fatalf("allowed OPTIONS = %d, want 204", recAllowed.Code)
+		}
+		if recAllowed.Header().Get("Access-Control-Allow-Origin") != "https://allowed.example.com" {
+			t.Fatalf("Allow-Origin = %q, want https://allowed.example.com", recAllowed.Header().Get("Access-Control-Allow-Origin"))
+		}
+		if recAllowed.Header().Get("Vary") != "Origin" {
+			t.Fatalf("Vary = %q, want Origin", recAllowed.Header().Get("Vary"))
+		}
+
+		reqBlocked := httptest.NewRequest(http.MethodOptions, "/v1/traces", nil)
+		reqBlocked.Header.Set("Origin", "https://evil.example.com")
+		recBlocked := httptest.NewRecorder()
+		h.ServeHTTP(recBlocked, reqBlocked)
+		if recBlocked.Code != http.StatusNoContent {
+			t.Fatalf("blocked OPTIONS = %d, want 204", recBlocked.Code)
+		}
+		if got := recBlocked.Header().Get("Access-Control-Allow-Origin"); got != "" {
+			t.Fatalf("expected empty Allow-Origin for disallowed origin, got %q", got)
+		}
+	})
+}
+
+func TestServerBufferBackpressure429AndStatsEndpoints(t *testing.T) {
+	engine := storage.NewMemoryStubEngine()
+	buf := ingest.NewBufferWithMaxRecords(100, 1, 2*time.Second, engine)
+	otlp := ingest.NewOTLPHandler(buf)
+	api := query.NewAPI(engine, false)
+	api.SetIngestStats(buf)
+
+	authStore, err := auth.NewSQLiteStore(":memory:")
+	if err != nil {
+		t.Fatalf("NewSQLiteStore: %v", err)
+	}
+	t.Cleanup(func() { _ = authStore.Close() })
+	authSvc := auth.NewService(authStore, time.Hour)
+	h := NewHandler(otlp, api, auth.NewHandler(authSvc), "")
+
+	traceJSON := `{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"api"}}]},"scopeSpans":[{"spans":[{"traceId":"0102030405060708090a0b0c0d0e0f10","spanId":"0102030405060708","name":"op"}]}]}]}`
+
+	req1 := httptest.NewRequest(http.MethodPost, "/v1/traces", strings.NewReader(traceJSON))
+	req1.Header.Set("Content-Type", "application/json")
+	rec1 := httptest.NewRecorder()
+	h.ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("first POST /v1/traces = %d, want 200", rec1.Code)
+	}
+
+	req2 := httptest.NewRequest(http.MethodPost, "/v1/traces", strings.NewReader(traceJSON))
+	req2.Header.Set("Content-Type", "application/json")
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusTooManyRequests {
+		t.Fatalf("second POST /v1/traces = %d, want 429", rec2.Code)
+	}
+	if rec2.Header().Get("Retry-After") != "2" {
+		t.Fatalf("Retry-After = %q, want 2", rec2.Header().Get("Retry-After"))
+	}
+
+	// /api/v1/health exposes ingest counters
+	hReq := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	hRec := httptest.NewRecorder()
+	h.ServeHTTP(hRec, hReq)
+	if hRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/health = %d, want 200", hRec.Code)
+	}
+	var healthBody map[string]any
+	if err := json.Unmarshal(hRec.Body.Bytes(), &healthBody); err != nil {
+		t.Fatalf("unmarshal health: %v", err)
+	}
+	ingestStats, ok := healthBody["ingest"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected ingest object on /api/v1/health, got %+v", healthBody)
+	}
+	if ingestStats["accepted_spans"] != float64(1) || ingestStats["dropped_records"] != float64(1) {
+		t.Fatalf("unexpected health ingest stats: %+v", ingestStats)
+	}
+
+	// /api/v1/stats requires auth and returns ingest stats once authenticated
+	unauthStats := httptest.NewRecorder()
+	h.ServeHTTP(unauthStats, httptest.NewRequest(http.MethodGet, "/api/v1/stats", nil))
+	if unauthStats.Code != http.StatusUnauthorized {
+		t.Fatalf("unauth GET /api/v1/stats = %d, want 401", unauthStats.Code)
+	}
+
+	setupRec := httptest.NewRecorder()
+	h.ServeHTTP(setupRec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/setup", strings.NewReader(`{"password":"stats-admin-password"}`)))
+	cookie := setupRec.Result().Cookies()[0]
+
+	statsReq := httptest.NewRequest(http.MethodGet, "/api/v1/stats", nil)
+	statsReq.AddCookie(cookie)
+	statsRec := httptest.NewRecorder()
+	h.ServeHTTP(statsRec, statsReq)
+	if statsRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/stats = %d, want 200", statsRec.Code)
+	}
+	var statsBody map[string]any
+	if err := json.Unmarshal(statsRec.Body.Bytes(), &statsBody); err != nil {
+		t.Fatalf("unmarshal stats: %v", err)
+	}
+	if statsObj, ok := statsBody["ingest"].(map[string]any); !ok || statsObj["max_records"] != float64(1) {
+		t.Fatalf("unexpected /api/v1/stats body: %+v", statsBody)
+	}
+}
+
+func TestServerDuckDBFullFidelityEndToEnd(t *testing.T) {
+	engine, err := storage.NewDuckDBEngine(":memory:")
+	if err != nil {
+		t.Fatalf("NewDuckDBEngine: %v", err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	buf := ingest.NewBuffer(100, time.Second, engine)
+	otlp := ingest.NewOTLPHandler(buf)
+	api := query.NewAPI(engine, false)
+	api.SetIngestStats(buf)
+
+	authStore, err := auth.NewSQLiteStore(":memory:")
+	if err != nil {
+		t.Fatalf("NewSQLiteStore: %v", err)
+	}
+	t.Cleanup(func() { _ = authStore.Close() })
+	authSvc := auth.NewService(authStore, time.Hour)
+	h := NewHandler(otlp, api, auth.NewHandler(authSvc), "")
+
+	// Ingest trace with exception event, status_message, and link
+	traceJSON := `{
+		"resourceSpans": [{
+			"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "billing"}}]},
+			"scopeSpans": [{
+				"scope": {"name": "tracer-js", "version": "1.0.0"},
+				"spans": [{
+					"traceId": "AQIDBAUGBwgJCgsMDQ4PEA==",
+					"spanId": "ERITFBUWFxg=",
+					"traceState": "rojo=1",
+					"name": "charge",
+					"kind": 2,
+					"startTimeUnixNano": "1700000000000000000",
+					"endTimeUnixNano": "1700000000050000000",
+					"status": {"code": 2, "message": "upstream timeout"},
+					"events": [{
+						"timeUnixNano": "1700000000025000000",
+						"name": "exception",
+						"attributes": [
+							{"key": "exception.type", "value": {"stringValue": "TimeoutError"}},
+							{"key": "exception.message", "value": {"stringValue": "deadline exceeded"}}
+						]
+					}],
+					"links": [{
+						"traceId": "qrvM3e7/ABEiM0RVZneImQ==",
+						"spanId": "ISIjJCUmJyg=",
+						"attributes": [{"key": "kind", "value": {"stringValue": "retry"}}]
+					}]
+				}]
+			}]
+		}]
+	}`
+	traceReq := httptest.NewRequest(http.MethodPost, "/v1/traces", strings.NewReader(traceJSON))
+	traceReq.Header.Set("Content-Type", "application/json")
+	traceRec := httptest.NewRecorder()
+	h.ServeHTTP(traceRec, traceReq)
+	if traceRec.Code != http.StatusOK {
+		t.Fatalf("POST /v1/traces = %d: %s", traceRec.Code, traceRec.Body.String())
+	}
+
+	// Ingest histogram + cumulative sum
+	metricJSON := `{
+		"resourceMetrics": [{
+			"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "billing"}}]},
+			"scopeMetrics": [{
+				"scope": {"name": "meter-js", "version": "1.0.0"},
+				"metrics": [{
+					"name": "charge.latency",
+					"unit": "ms",
+					"histogram": {
+						"aggregationTemporality": 2,
+						"dataPoints": [{
+							"startTimeUnixNano": "1700000000000000000",
+							"timeUnixNano": "1700000000050000000",
+							"count": "3",
+							"sum": 45,
+							"min": 5,
+							"max": 25,
+							"explicitBounds": [10, 50],
+							"bucketCounts": ["1", "2", "0"]
+						}]
+					}
+				}]
+			}]
+		}]
+	}`
+	metricReq := httptest.NewRequest(http.MethodPost, "/v1/metrics", strings.NewReader(metricJSON))
+	metricReq.Header.Set("Content-Type", "application/json")
+	metricRec := httptest.NewRecorder()
+	h.ServeHTTP(metricRec, metricReq)
+	if metricRec.Code != http.StatusOK {
+		t.Fatalf("POST /v1/metrics = %d: %s", metricRec.Code, metricRec.Body.String())
+	}
+
+	// Ingest log with severity_number and observed_timestamp
+	logJSON := `{
+		"resourceLogs": [{
+			"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "billing"}}]},
+			"scopeLogs": [{
+				"logRecords": [{
+					"timeUnixNano": "1700000000000000000",
+					"observedTimeUnixNano": "1700000000010000000",
+					"severityNumber": 17,
+					"severityText": "ERROR",
+					"eventName": "billing.failed",
+					"body": {"stringValue": "charge failed"},
+					"traceId": "AQIDBAUGBwgJCgsMDQ4PEA==",
+					"spanId": "ERITFBUWFxg="
+				}]
+			}]
+		}]
+	}`
+	logReq := httptest.NewRequest(http.MethodPost, "/v1/logs", strings.NewReader(logJSON))
+	logReq.Header.Set("Content-Type", "application/json")
+	logRec := httptest.NewRecorder()
+	h.ServeHTTP(logRec, logReq)
+	if logRec.Code != http.StatusOK {
+		t.Fatalf("POST /v1/logs = %d: %s", logRec.Code, logRec.Body.String())
+	}
+
+	if err := buf.Flush(t.Context()); err != nil {
+		t.Fatalf("buf.Flush: %v", err)
+	}
+
+	setupRec := httptest.NewRecorder()
+	h.ServeHTTP(setupRec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/setup", strings.NewReader(`{"password":"duckdb-e2e-password"}`)))
+	cookie := setupRec.Result().Cookies()[0]
+
+	getJSON := func(path string) map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d", path, rec.Code)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("unmarshal %s: %v", path, err)
+		}
+		return out
+	}
+
+	tracesOut := getJSON("/api/v1/traces?service=billing")
+	spansSlice := tracesOut["spans"].([]any)
+	sp := spansSlice[0].(map[string]any)
+	if sp["status_message"] != "upstream timeout" || sp["trace_state"] != "rojo=1" || sp["scope_name"] != "tracer-js" {
+		t.Fatalf("unexpected trace API payload: %+v", sp)
+	}
+	if events := sp["events"].([]any); len(events) != 1 || events[0].(map[string]any)["name"] != "exception" {
+		t.Fatalf("unexpected trace events API payload: %+v", sp["events"])
+	}
+	if links := sp["links"].([]any); len(links) != 1 || links[0].(map[string]any)["trace_id"] != "aabbccddeeff00112233445566778899" {
+		t.Fatalf("unexpected trace links API payload: %+v", sp["links"])
+	}
+
+	metricsOut := getJSON("/api/v1/metrics?service=billing")
+	mp := metricsOut["metrics"].([]any)[0].(map[string]any)
+	if mp["aggregation_temporality"] != "CUMULATIVE" {
+		t.Fatalf("unexpected metric temporality: %+v", mp)
+	}
+	hist := mp["histogram"].(map[string]any)
+	if hist["count"] != float64(3) || len(hist["explicit_bounds"].([]any)) != 2 || len(hist["bucket_counts"].([]any)) != 3 {
+		t.Fatalf("unexpected metric histogram API payload: %+v", hist)
+	}
+
+	logsOut := getJSON("/api/v1/logs?service=billing")
+	lg := logsOut["logs"].([]any)[0].(map[string]any)
+	if lg["severity_number"] != float64(17) || lg["event_name"] != "billing.failed" || lg["observed_timestamp"] == nil {
+		t.Fatalf("unexpected log API payload: %+v", lg)
+	}
 }

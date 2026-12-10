@@ -2,13 +2,36 @@ package ingest
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 )
+
+// DefaultBufferMaxRecords is the default upper bound on buffered records before
+// backpressure rejects incoming batches with ErrBufferFull.
+const DefaultBufferMaxRecords = 100000
+
+// ErrBufferFull indicates that accepting a batch would exceed the buffer's
+// configured maximum record capacity.
+var ErrBufferFull = errors.New("ingest buffer capacity exceeded")
 
 // Flusher persists a batch of buffered telemetry records (e.g., into DuckDB).
 type Flusher interface {
 	FlushBatch(ctx context.Context, batch Batch) error
+}
+
+// Stats captures atomic ingest and flush counters for observability.
+type Stats struct {
+	AcceptedSpans   uint64     `json:"accepted_spans"`
+	AcceptedMetrics uint64     `json:"accepted_metrics"`
+	AcceptedLogs    uint64     `json:"accepted_logs"`
+	DroppedRecords  uint64     `json:"dropped_records"`
+	FlushErrors     uint64     `json:"flush_errors"`
+	BufferedRecords int        `json:"buffered_records"`
+	MaxRecords      int        `json:"max_records"`
+	LastIngestAt    *time.Time `json:"last_ingest_at,omitempty"`
 }
 
 // Buffer is a thread-safe in-memory staging buffer that absorbs telemetry
@@ -19,61 +42,112 @@ type Buffer struct {
 	metrics       []MetricPoint
 	logs          []LogRecord
 	maxBatch      int
+	maxRecords    int
 	flushInterval time.Duration
 	flusher       Flusher
 	notifyFlush   chan struct{}
+
+	acceptedSpans      atomic.Uint64
+	acceptedMetrics    atomic.Uint64
+	acceptedLogs       atomic.Uint64
+	droppedRecords     atomic.Uint64
+	flushErrors        atomic.Uint64
+	lastIngestUnixNano atomic.Int64
 }
 
-// NewBuffer constructs a Buffer that flushes to flusher.
+// NewBuffer constructs a Buffer that flushes to flusher with DefaultBufferMaxRecords capacity.
 func NewBuffer(maxBatch int, flushInterval time.Duration, flusher Flusher) *Buffer {
+	return NewBufferWithMaxRecords(maxBatch, DefaultBufferMaxRecords, flushInterval, flusher)
+}
+
+// NewBufferWithMaxRecords constructs a Buffer with an explicit maximum record capacity.
+func NewBufferWithMaxRecords(maxBatch, maxRecords int, flushInterval time.Duration, flusher Flusher) *Buffer {
 	if maxBatch <= 0 {
 		maxBatch = 5000
+	}
+	if maxRecords <= 0 {
+		maxRecords = DefaultBufferMaxRecords
 	}
 	if flushInterval <= 0 {
 		flushInterval = 5 * time.Second
 	}
 	return &Buffer{
 		maxBatch:      maxBatch,
+		maxRecords:    maxRecords,
 		flushInterval: flushInterval,
 		flusher:       flusher,
 		notifyFlush:   make(chan struct{}, 1),
 	}
 }
 
-// AddSpans appends spans to the buffer and triggers a flush if the batch limit is reached.
+// AddSpans appends spans to the buffer if capacity permits.
 func (b *Buffer) AddSpans(spans ...Span) {
-	b.mu.Lock()
-	b.spans = append(b.spans, spans...)
-	shouldTrigger := b.totalLocked() >= b.maxBatch
-	b.mu.Unlock()
-
-	if shouldTrigger {
-		b.triggerAsyncFlush()
-	}
+	_ = b.TryAddSpans(spans...)
 }
 
-// AddMetrics appends metric points to the buffer.
+// AddMetrics appends metric points to the buffer if capacity permits.
 func (b *Buffer) AddMetrics(metrics ...MetricPoint) {
-	b.mu.Lock()
-	b.metrics = append(b.metrics, metrics...)
-	shouldTrigger := b.totalLocked() >= b.maxBatch
-	b.mu.Unlock()
-
-	if shouldTrigger {
-		b.triggerAsyncFlush()
-	}
+	_ = b.TryAddMetrics(metrics...)
 }
 
-// AddLogs appends log records to the buffer.
+// AddLogs appends log records to the buffer if capacity permits.
 func (b *Buffer) AddLogs(logs ...LogRecord) {
+	_ = b.TryAddLogs(logs...)
+}
+
+// TryAddSpans appends spans to the buffer, returning ErrBufferFull if capacity would be exceeded.
+func (b *Buffer) TryAddSpans(spans ...Span) error {
+	return b.tryAdd(SignalTraces, len(spans), func() {
+		b.spans = append(b.spans, spans...)
+		b.acceptedSpans.Add(uint64(len(spans)))
+	})
+}
+
+// TryAddMetrics appends metric points to the buffer, returning ErrBufferFull if capacity would be exceeded.
+func (b *Buffer) TryAddMetrics(metrics ...MetricPoint) error {
+	return b.tryAdd(SignalMetrics, len(metrics), func() {
+		b.metrics = append(b.metrics, metrics...)
+		b.acceptedMetrics.Add(uint64(len(metrics)))
+	})
+}
+
+// TryAddLogs appends log records to the buffer, returning ErrBufferFull if capacity would be exceeded.
+func (b *Buffer) TryAddLogs(logs ...LogRecord) error {
+	return b.tryAdd(SignalLogs, len(logs), func() {
+		b.logs = append(b.logs, logs...)
+		b.acceptedLogs.Add(uint64(len(logs)))
+	})
+}
+
+func (b *Buffer) tryAdd(signal Signal, incoming int, appendLocked func()) error {
+	if incoming == 0 {
+		return nil
+	}
+
 	b.mu.Lock()
-	b.logs = append(b.logs, logs...)
+	current := b.totalLocked()
+	if b.maxRecords > 0 && current+incoming > b.maxRecords {
+		b.mu.Unlock()
+		b.droppedRecords.Add(uint64(incoming))
+		slog.Warn("ingest buffer full, rejecting incoming batch",
+			"signal", signal,
+			"incoming", incoming,
+			"buffered", current,
+			"max_records", b.maxRecords,
+		)
+		b.triggerAsyncFlush()
+		return ErrBufferFull
+	}
+
+	appendLocked()
+	b.lastIngestUnixNano.Store(time.Now().UTC().UnixNano())
 	shouldTrigger := b.totalLocked() >= b.maxBatch
 	b.mu.Unlock()
 
 	if shouldTrigger {
 		b.triggerAsyncFlush()
 	}
+	return nil
 }
 
 // Len returns the total number of currently buffered records.
@@ -81,6 +155,29 @@ func (b *Buffer) Len() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.totalLocked()
+}
+
+// Stats returns a point-in-time snapshot of atomic ingest and flush counters.
+func (b *Buffer) Stats() Stats {
+	s := Stats{
+		AcceptedSpans:   b.acceptedSpans.Load(),
+		AcceptedMetrics: b.acceptedMetrics.Load(),
+		AcceptedLogs:    b.acceptedLogs.Load(),
+		DroppedRecords:  b.droppedRecords.Load(),
+		FlushErrors:     b.flushErrors.Load(),
+		BufferedRecords: b.Len(),
+		MaxRecords:      b.maxRecords,
+	}
+	if ns := b.lastIngestUnixNano.Load(); ns > 0 {
+		t := time.Unix(0, ns).UTC()
+		s.LastIngestAt = &t
+	}
+	return s
+}
+
+// FlushInterval returns the configured periodic flush interval.
+func (b *Buffer) FlushInterval() time.Duration {
+	return b.flushInterval
 }
 
 // Start runs the periodic flush loop until ctx is cancelled, then performs a final flush.
@@ -103,7 +200,7 @@ func (b *Buffer) Start(ctx context.Context) error {
 }
 
 // Flush drains all currently buffered records and forwards them to the Flusher.
-// If the Flusher returns an error, the drained records are re-queued.
+// If the Flusher returns an error, the drained records are re-queued up to maxRecords.
 func (b *Buffer) Flush(ctx context.Context) error {
 	batch := b.drain()
 	if batch.Total() == 0 || b.flusher == nil {
@@ -111,6 +208,11 @@ func (b *Buffer) Flush(ctx context.Context) error {
 	}
 
 	if err := b.flusher.FlushBatch(ctx, batch); err != nil {
+		b.flushErrors.Add(1)
+		slog.Warn("ingest buffer flush failed, requeueing batch",
+			"error", err,
+			"records", batch.Total(),
+		)
 		b.requeue(batch)
 		return err
 	}
@@ -138,9 +240,42 @@ func (b *Buffer) drain() Batch {
 func (b *Buffer) requeue(batch Batch) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+
 	b.spans = append(batch.Spans, b.spans...)
 	b.metrics = append(batch.Metrics, b.metrics...)
 	b.logs = append(batch.Logs, b.logs...)
+
+	if b.maxRecords <= 0 {
+		return
+	}
+	excess := b.totalLocked() - b.maxRecords
+	if excess <= 0 {
+		return
+	}
+
+	// Drop oldest re-queued records first so the buffer never grows past maxRecords.
+	var dropped int
+	if drop := min(excess, len(b.spans)); drop > 0 {
+		b.spans = b.spans[drop:]
+		excess -= drop
+		dropped += drop
+	}
+	if drop := min(excess, len(b.metrics)); drop > 0 {
+		b.metrics = b.metrics[drop:]
+		excess -= drop
+		dropped += drop
+	}
+	if drop := min(excess, len(b.logs)); drop > 0 {
+		b.logs = b.logs[drop:]
+		dropped += drop
+	}
+	if dropped > 0 {
+		b.droppedRecords.Add(uint64(dropped))
+		slog.Warn("ingest buffer exceeded max_records during requeue, dropped oldest records",
+			"dropped", dropped,
+			"max_records", b.maxRecords,
+		)
+	}
 }
 
 func (b *Buffer) totalLocked() int {

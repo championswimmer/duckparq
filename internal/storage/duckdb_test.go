@@ -425,3 +425,290 @@ func TestDuckDBEngineErrorsAndAtomicRollback(t *testing.T) {
 		t.Fatalf("QuerySpans after Close() = %v, want errEngineClosed", err)
 	}
 }
+
+func TestDuckDBEngineFullFidelityAndParquetRoundTrip(t *testing.T) {
+	ctx := t.Context()
+	engine := newTestDuckDB(t, ":memory:")
+	tmpDir := t.TempDir()
+
+	start := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	eventTS := start.Add(5 * time.Millisecond)
+	end := start.Add(25 * time.Millisecond)
+	obsTS := start.Add(30 * time.Millisecond)
+	sum := 120.0
+	minV := 5.0
+	maxV := 60.0
+
+	err := engine.FlushBatch(ctx, ingest.Batch{
+		Spans: []ingest.Span{{
+			TraceID:       "t-fid",
+			SpanID:        "s-fid",
+			TraceState:    "rojo=1",
+			ServiceName:   "checkout",
+			Name:          "POST /pay",
+			Kind:          "SERVER",
+			StartTime:     start,
+			EndTime:       end,
+			DurationMs:    25,
+			StatusCode:    "ERROR",
+			StatusMessage: "gateway timeout",
+			ScopeName:     "otelhttp",
+			ScopeVersion:  "0.50.0",
+			Attributes:    map[string]string{"http.status_code": "504"},
+			Events: []ingest.SpanEvent{{
+				Timestamp:  eventTS,
+				Name:       "exception",
+				Attributes: map[string]string{"exception.type": "TimeoutError", "exception.message": "timed out"},
+			}},
+			Links: []ingest.SpanLink{{
+				TraceID:    "t-linked",
+				SpanID:     "s-linked",
+				TraceState: "congo=2",
+				Attributes: map[string]string{"reason": "retry"},
+			}},
+		}},
+		Metrics: []ingest.MetricPoint{
+			{
+				Name:                   "http.duration",
+				ServiceName:            "checkout",
+				Type:                   "histogram",
+				Timestamp:              end,
+				StartTime:              &start,
+				Value:                  30,
+				Unit:                   "ms",
+				AggregationTemporality: "DELTA",
+				ScopeName:              "http-meter",
+				ScopeVersion:           "1.0.0",
+				Histogram: &ingest.HistogramData{
+					Count:          4,
+					Sum:            &sum,
+					Min:            &minV,
+					Max:            &maxV,
+					ExplicitBounds: []float64{10, 50},
+					BucketCounts:   []uint64{1, 2, 1},
+				},
+			},
+			{
+				Name:                   "http.requests",
+				ServiceName:            "checkout",
+				Type:                   "sum",
+				Timestamp:              end,
+				StartTime:              &start,
+				Value:                  42,
+				Unit:                   "1",
+				AggregationTemporality: "CUMULATIVE",
+				IsMonotonic:            true,
+				ScopeName:              "http-meter",
+				ScopeVersion:           "1.0.0",
+			},
+		},
+		Logs: []ingest.LogRecord{{
+			Timestamp:         start,
+			ObservedTimestamp: &obsTS,
+			ServiceName:       "checkout",
+			Severity:          "ERROR",
+			SeverityNumber:    17,
+			Body:              "payment failed",
+			TraceID:           "t-fid",
+			SpanID:            "s-fid",
+			EventName:         "payment.error",
+			ScopeName:         "zap-otel",
+			ScopeVersion:      "0.4.0",
+			Attributes:        map[string]string{"attempt": "2"},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("FlushBatch(): %v", err)
+	}
+
+	spans, err := engine.QuerySpans(ctx, QueryParams{})
+	if err != nil || len(spans) != 1 {
+		t.Fatalf("QuerySpans = (%+v, %v)", spans, err)
+	}
+	sp := spans[0]
+	if sp.TraceState != "rojo=1" || sp.StatusMessage != "gateway timeout" || sp.ScopeName != "otelhttp" || sp.ScopeVersion != "0.50.0" {
+		t.Fatalf("span fidelity mismatch: %+v", sp)
+	}
+	if len(sp.Events) != 1 || sp.Events[0].Name != "exception" || !sp.Events[0].Timestamp.Equal(eventTS) || sp.Events[0].Attributes["exception.type"] != "TimeoutError" {
+		t.Fatalf("span events mismatch: %+v", sp.Events)
+	}
+	if len(sp.Links) != 1 || sp.Links[0].TraceID != "t-linked" || sp.Links[0].SpanID != "s-linked" || sp.Links[0].TraceState != "congo=2" {
+		t.Fatalf("span links mismatch: %+v", sp.Links)
+	}
+
+	metrics, err := engine.QueryMetrics(ctx, QueryParams{})
+	if err != nil || len(metrics) != 2 {
+		t.Fatalf("QueryMetrics = (%+v, %v)", metrics, err)
+	}
+	var gotHist, gotSum *ingest.MetricPoint
+	for i := range metrics {
+		switch metrics[i].Type {
+		case "histogram":
+			gotHist = &metrics[i]
+		case "sum":
+			gotSum = &metrics[i]
+		}
+	}
+	if gotHist == nil || gotHist.Histogram == nil || gotHist.StartTime == nil || !gotHist.StartTime.Equal(start) ||
+		gotHist.AggregationTemporality != "DELTA" ||
+		!reflect.DeepEqual(gotHist.Histogram.ExplicitBounds, []float64{10, 50}) ||
+		!reflect.DeepEqual(gotHist.Histogram.BucketCounts, []uint64{1, 2, 1}) ||
+		gotHist.Histogram.Count != 4 || *gotHist.Histogram.Sum != 120 || *gotHist.Histogram.Min != 5 || *gotHist.Histogram.Max != 60 {
+		t.Fatalf("histogram fidelity mismatch: %+v", gotHist)
+	}
+	if gotSum == nil || !gotSum.IsMonotonic || gotSum.AggregationTemporality != "CUMULATIVE" || gotSum.StartTime == nil || !gotSum.StartTime.Equal(start) {
+		t.Fatalf("sum fidelity mismatch: %+v", gotSum)
+	}
+
+	logs, err := engine.QueryLogs(ctx, QueryParams{})
+	if err != nil || len(logs) != 1 {
+		t.Fatalf("QueryLogs = (%+v, %v)", logs, err)
+	}
+	lg := logs[0]
+	if lg.SeverityNumber != 17 || lg.EventName != "payment.error" || lg.ScopeName != "zap-otel" || lg.ScopeVersion != "0.4.0" ||
+		lg.ObservedTimestamp == nil || !lg.ObservedTimestamp.Equal(obsTS) {
+		t.Fatalf("log fidelity mismatch: %+v", lg)
+	}
+
+	// Verify Parquet export includes new columns
+	reader := openRawDuckDB(t, ":memory:")
+	tracesPQ := filepath.Join(tmpDir, "traces.parquet")
+	if _, err := engine.ExportParquet(ctx, ingest.SignalTraces, tracesPQ); err != nil {
+		t.Fatalf("ExportParquet(traces): %v", err)
+	}
+	var statusMsgPQ, eventsPQ, linksPQ string
+	if err := reader.QueryRowContext(ctx, "SELECT status_message, events, links FROM read_parquet(?)", tracesPQ).Scan(&statusMsgPQ, &eventsPQ, &linksPQ); err != nil {
+		t.Fatalf("read_parquet(traces): %v", err)
+	}
+	if statusMsgPQ != "gateway timeout" || !strings.Contains(eventsPQ, "TimeoutError") || !strings.Contains(linksPQ, "t-linked") {
+		t.Fatalf("unexpected parquet trace columns: status=%q events=%q links=%q", statusMsgPQ, eventsPQ, linksPQ)
+	}
+
+	metricsPQ := filepath.Join(tmpDir, "metrics.parquet")
+	if _, err := engine.ExportParquet(ctx, ingest.SignalMetrics, metricsPQ); err != nil {
+		t.Fatalf("ExportParquet(metrics): %v", err)
+	}
+	var histPQ string
+	if err := reader.QueryRowContext(ctx, "SELECT histogram FROM read_parquet(?) WHERE type = 'histogram'", metricsPQ).Scan(&histPQ); err != nil {
+		t.Fatalf("read_parquet(metrics): %v", err)
+	}
+	if !strings.Contains(histPQ, `"explicit_bounds":[10,50]`) || !strings.Contains(histPQ, `"bucket_counts":[1,2,1]`) {
+		t.Fatalf("unexpected parquet histogram column: %q", histPQ)
+	}
+
+	logsPQ := filepath.Join(tmpDir, "logs.parquet")
+	if _, err := engine.ExportParquet(ctx, ingest.SignalLogs, logsPQ); err != nil {
+		t.Fatalf("ExportParquet(logs): %v", err)
+	}
+	var sevNumPQ int32
+	var eventNamePQ string
+	if err := reader.QueryRowContext(ctx, "SELECT severity_number, event_name FROM read_parquet(?)", logsPQ).Scan(&sevNumPQ, &eventNamePQ); err != nil {
+		t.Fatalf("read_parquet(logs): %v", err)
+	}
+	if sevNumPQ != 17 || eventNamePQ != "payment.error" {
+		t.Fatalf("unexpected parquet log columns: sev=%d event=%q", sevNumPQ, eventNamePQ)
+	}
+}
+
+func TestDuckDBEngineLegacySchemaMigration(t *testing.T) {
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "legacy.duckdb")
+
+	// Create a pre-migration database using the original 12/8/8-column schema and seed rows.
+	rawDB := openRawDuckDB(t, dbPath)
+	const legacySchema = `
+CREATE TABLE spans (
+	ingest_seq BIGINT NOT NULL,
+	trace_id VARCHAR NOT NULL,
+	span_id VARCHAR NOT NULL,
+	parent_span_id VARCHAR NOT NULL,
+	service_name VARCHAR NOT NULL,
+	name VARCHAR NOT NULL,
+	kind VARCHAR NOT NULL,
+	start_time TIMESTAMP NOT NULL,
+	end_time TIMESTAMP NOT NULL,
+	duration_ms DOUBLE NOT NULL,
+	status_code VARCHAR NOT NULL,
+	attributes VARCHAR NOT NULL
+);
+CREATE TABLE metrics (
+	ingest_seq BIGINT NOT NULL,
+	name VARCHAR NOT NULL,
+	service_name VARCHAR NOT NULL,
+	type VARCHAR NOT NULL,
+	timestamp TIMESTAMP NOT NULL,
+	value DOUBLE NOT NULL,
+	unit VARCHAR NOT NULL,
+	attributes VARCHAR NOT NULL
+);
+CREATE TABLE logs (
+	ingest_seq BIGINT NOT NULL,
+	timestamp TIMESTAMP NOT NULL,
+	service_name VARCHAR NOT NULL,
+	severity VARCHAR NOT NULL,
+	body VARCHAR NOT NULL,
+	trace_id VARCHAR NOT NULL,
+	span_id VARCHAR NOT NULL,
+	attributes VARCHAR NOT NULL
+);
+INSERT INTO spans VALUES (1, 'old-t', 'old-s', '', 'legacy-svc', 'legacy-op', 'SERVER', TIMESTAMP '2026-12-01 00:00:00', TIMESTAMP '2026-12-01 00:00:01', 1000, 'OK', '{"k":"v"}');
+INSERT INTO metrics VALUES (2, 'legacy.metric', 'legacy-svc', 'gauge', TIMESTAMP '2026-12-01 00:00:00', 7.5, '1', '{}');
+INSERT INTO logs VALUES (3, TIMESTAMP '2026-12-01 00:00:00', 'legacy-svc', 'INFO', 'legacy log', 'old-t', 'old-s', '{}');`
+	if _, err := rawDB.ExecContext(ctx, legacySchema); err != nil {
+		t.Fatalf("seed legacy db: %v", err)
+	}
+	if err := rawDB.Close(); err != nil {
+		t.Fatalf("close legacy db: %v", err)
+	}
+
+	// Opening with NewDuckDBEngine must run idempotent ALTER TABLE migrations without losing old rows.
+	engine := newTestDuckDB(t, dbPath)
+
+	spans, err := engine.QuerySpans(ctx, QueryParams{})
+	if err != nil || len(spans) != 1 || spans[0].TraceID != "old-t" || spans[0].Attributes["k"] != "v" {
+		t.Fatalf("legacy span lost or corrupted after migration: (%+v, %v)", spans, err)
+	}
+	metrics, err := engine.QueryMetrics(ctx, QueryParams{})
+	if err != nil || len(metrics) != 1 || metrics[0].Name != "legacy.metric" || metrics[0].Value != 7.5 {
+		t.Fatalf("legacy metric lost or corrupted after migration: (%+v, %v)", metrics, err)
+	}
+	logs, err := engine.QueryLogs(ctx, QueryParams{})
+	if err != nil || len(logs) != 1 || logs[0].Body != "legacy log" {
+		t.Fatalf("legacy log lost or corrupted after migration: (%+v, %v)", logs, err)
+	}
+
+	// Appending new full-fidelity records into the migrated table must succeed.
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	if err := engine.FlushBatch(ctx, ingest.Batch{
+		Spans: []ingest.Span{{
+			TraceID: "new-t", SpanID: "new-s", ServiceName: "legacy-svc", Name: "new-op",
+			StartTime: now, EndTime: now.Add(time.Millisecond), DurationMs: 1,
+			StatusMessage: "migrated-ok",
+			Events:        []ingest.SpanEvent{{Timestamp: now, Name: "ev"}},
+		}},
+		Metrics: []ingest.MetricPoint{{
+			Name: "new.hist", ServiceName: "legacy-svc", Type: "histogram", Timestamp: now, Value: 2,
+			Histogram: &ingest.HistogramData{Count: 1, ExplicitBounds: []float64{5}, BucketCounts: []uint64{1, 0}},
+		}},
+		Logs: []ingest.LogRecord{{
+			Timestamp: now, ServiceName: "legacy-svc", Severity: "WARN", SeverityNumber: 13, Body: "new log", EventName: "ev.warn",
+		}},
+	}); err != nil {
+		t.Fatalf("FlushBatch after migration: %v", err)
+	}
+
+	spans, err = engine.QuerySpans(ctx, QueryParams{})
+	if err != nil || len(spans) != 2 || spans[0].StatusMessage != "migrated-ok" || len(spans[0].Events) != 1 {
+		t.Fatalf("post-migration QuerySpans mismatch: (%+v, %v)", spans, err)
+	}
+
+	// Reopening a second time must remain idempotent.
+	if err := engine.Close(); err != nil {
+		t.Fatalf("Close(): %v", err)
+	}
+	engine2 := newTestDuckDB(t, dbPath)
+	spans2, err := engine2.QuerySpans(ctx, QueryParams{})
+	if err != nil || len(spans2) != 2 {
+		t.Fatalf("second reopen QuerySpans = (%+v, %v)", spans2, err)
+	}
+}

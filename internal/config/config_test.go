@@ -2,6 +2,7 @@ package config
 
 import (
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -19,6 +20,8 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	t.Setenv("DUCKPARQ_S3_BUCKET", "")
 	t.Setenv("AWS_S3_BUCKET", "")
 	t.Setenv("BUCKET", "")
+	t.Setenv("DUCKPARQ_BUFFER_MAX_RECORDS", "")
+	t.Setenv("DUCKPARQ_CORS_ALLOWED_ORIGINS", "")
 
 	cfg := LoadFromEnv()
 	if cfg.HTTPAddr != ":8080" {
@@ -45,8 +48,28 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	if cfg.FlushMaxBatch != 5000 {
 		t.Fatalf("expected 5000 max batch, got %d", cfg.FlushMaxBatch)
 	}
+	if cfg.BufferMaxRecords != 100000 {
+		t.Fatalf("expected 100000 buffer max records, got %d", cfg.BufferMaxRecords)
+	}
+	if !reflect.DeepEqual(cfg.CORSAllowedOrigins, []string{"*"}) {
+		t.Fatalf("expected default CORSAllowedOrigins [*], got %v", cfg.CORSAllowedOrigins)
+	}
 	if cfg.S3.Region != "auto" {
 		t.Fatalf("expected default region auto, got %q", cfg.S3.Region)
+	}
+}
+
+func TestLoadFromEnvBufferAndCORS(t *testing.T) {
+	t.Setenv("DUCKPARQ_BUFFER_MAX_RECORDS", "25000")
+	t.Setenv("DUCKPARQ_CORS_ALLOWED_ORIGINS", " https://app.example.com/ , http://localhost:5173, https://app.example.com ")
+
+	cfg := LoadFromEnv()
+	if cfg.BufferMaxRecords != 25000 {
+		t.Fatalf("BufferMaxRecords = %d, want 25000", cfg.BufferMaxRecords)
+	}
+	wantOrigins := []string{"https://app.example.com", "http://localhost:5173"}
+	if !reflect.DeepEqual(cfg.CORSAllowedOrigins, wantOrigins) {
+		t.Fatalf("CORSAllowedOrigins = %v, want %v", cfg.CORSAllowedOrigins, wantOrigins)
 	}
 }
 
