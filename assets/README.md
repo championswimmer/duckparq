@@ -1,11 +1,9 @@
 # duckparq Brand Assets
 
-The `duckparq` visual identity combines four ideas in a flat, high-contrast badge designed to remain legible down to `64×64` and `32×32` icons:
+The `duckparq` visual identity combines two motifs in a minimal, flat, 3-color muted-pastel system designed to remain crisp from `32×32` favicons up to full wordmark lockups:
 
-- **DuckDB**: Bold geometric yellow duck silhouette (`#FFE600`) with rounded-pill orange bill (`#FF6900`).
-- **Apache Parquet**: Staggered diagonal columnar bars (`#50ABF1`, `#7DD3FC`, `#2E86DE`) forming the pond surface.
-- **Datadog**: Friendly mascot housed in a crisp rounded-square badge framed in purple (`#7C3AED` / `#632CA6`) with clean horizontal and stacked wordmark lockups (`duckparq`).
-- **"Duck in a Park"**: Rolling green hills and a minimal 2-lobe park tree framing the duck floating on the Parquet pond.
+- **DuckDB**: Unified geometric duck silhouette (`#E5D4A0`) with a negative-space eye cutout (`#262D3A`).
+- **Apache Parquet**: Two staggered rows of slanted columnar bars (`#7697B2`) supporting the duck waterline inside a borderless rounded-square badge (`#262D3A`).
 
 ## Logo Variants
 
@@ -19,16 +17,13 @@ The `duckparq` visual identity combines four ideas in a flat, high-contrast badg
 
 ## Color Palette
 
-| Token | Hex | Role | Inspiration |
-| :--- | :--- | :--- | :--- |
-| Duck Yellow | `#FFE600` | Hero duck silhouette | DuckDB |
-| DuckLabs Orange | `#FF6900` | Duck bill | DuckDB / DuckLabs |
-| Wing Amber | `#F59E0B` | Wing accent | DuckDB |
-| Parquet Sky Blue | `#50ABF1` | Columnar pond bars (`#7DD3FC` / `#2E86DE` accents) | Apache Parquet |
-| Datadog Purple | `#632CA6` | Light-mode `parq` wordmark | Datadog |
-| Violet Ring / Dark Accent | `#7C3AED` / `#A78BFA` | Badge border (`#7C3AED`) & dark-mode `parq` wordmark (`#A78BFA`) | Datadog |
-| Park Meadow Green | `#22C55E` | Rolling park hills & tree crown (`#16A34A` / `#15803D` / `#0F4C2E`) | "Duck in a park" |
-| Deep Park Slate | `#19122B` | Badge interior, eye, & light-mode `duck` wordmark (`#0F172A` pond base) | DuckDB / Datadog |
+All brand assets strictly use **3 flat colors** with zero gradients:
+
+| Token | Hex | Role |
+| :--- | :--- | :--- |
+| Muted Slate | `#262D3A` | Borderless badge background, negative-space eye cutout, and light-mode `duck` wordmark |
+| Muted Pastel Butter | `#E5D4A0` | Unified duck silhouette and dark-mode `duck` wordmark |
+| Muted Pastel Mist Blue | `#7697B2` | Slanted Parquet columnar bars and `parq` wordmark (light & dark modes) |
 
 ## Brand Guidelines
 
@@ -37,11 +32,10 @@ The `duckparq` visual identity combines four ideas in a flat, high-contrast badg
 - **Background Usage**:
   - Use `duckparq-logo-light` / `duckparq-stacked-light` on white and light neutral surfaces.
   - Use `duckparq-logo-dark` / `duckparq-stacked-dark` on dark charcoal/slate surfaces.
-  - `duckparq-icon` uses a `#19122B` interior with a `#7C3AED` border so it maintains clear edge separation on both light and dark backgrounds.
+  - `duckparq-icon` uses a borderless `#262D3A` rounded-square badge that reads cleanly on light backgrounds and pairs naturally with dark UI headers.
 - **Don'ts**:
-  - Do not stretch, squash, rotate, or alter the aspect ratio.
-  - Do not apply drop shadows, glows, bevels, or gradients.
-  - Do not recolor elements outside the brand palette or change the proportions between the icon and wordmark.
+  - Do not use more than the 3 brand colors together, and never add internal gradients, drop shadows, glows, or bevels.
+  - Do not stretch, squash, rotate, or alter the aspect ratio or icon-to-wordmark proportions.
   - Do not enclose lockups inside arbitrary boxes or extra borders.
 
 ## Regenerating PNGs
