@@ -12,29 +12,13 @@ A small, self-contained observability and analytics tool designed for individual
 
 ## Architecture
 
-```
-  Apps (OTel SDKs / Datadog Agents / DogStatsD)
-         │
-         ▼
-  ┌────────────────────────────────────────────────────────┐
-  │ 1. OTel Collector + Datadog Receiver / Sidecar         │
-  │    OTLP (4317/4318) · DD APM/Metrics/Logs (8126/8125)  │
-  └──────────────────────────┬─────────────────────────────┘
-                             │ OTLP / HTTP
-                             ▼
-  ┌────────────────────────────────────────────────────────┐
-  │ 2. duckparq Go Server                                  │
-  │    In-Memory Buffer ──flush──▶ Embedded DuckDB (hot)   │
-  │                                  │                     │
-  │    Query REST API ◀──────────────┼───▶ Parquet Export  │
-  └──────────┬───────────────────────┴──────────┬──────────┘
-             │                                  │
-             ▼                                  ▼
-  ┌─────────────────────┐          ┌───────────────────────┐
-  │ 5. React + uPlot UI │          │ 3 & 4. Parquet on S3  │
-  │    Fast Canvas Charts│         │ Tigris / R2 / S3/MinIO│
-  └─────────────────────┘          └───────────────────────┘
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/architecture/duckparq-architecture-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/architecture/duckparq-architecture-light.png" />
+    <img alt="duckparq system architecture" src="assets/architecture/duckparq-architecture-light.png" width="100%" />
+  </picture>
+</p>
 
 ## Five Core Components
 
