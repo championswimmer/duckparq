@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	corsAllowMethods = "GET, POST, DELETE, OPTIONS"
+	corsAllowMethods = "GET, POST, PUT, DELETE, OPTIONS"
 	corsAllowHeaders = "Content-Type, Content-Encoding, Authorization, X-API-Key, DD-API-KEY, traceparent, tracestate, baggage"
 	corsMaxAge       = "86400"
 )
@@ -22,6 +22,7 @@ const (
 type Options struct {
 	StaticDir          string
 	CORSAllowedOrigins []string
+	Datadog            *ingest.DatadogHandler
 }
 
 // NewHandler wires OTLP ingestion routes, Auth routes, Query API routes,
@@ -40,6 +41,23 @@ func NewHandlerWithOptions(otlp *ingest.OTLPHandler, api *query.API, authHandler
 	mux.HandleFunc("POST /v1/traces", authHandler.RequireIngestAuth(otlp.HandleTraces))
 	mux.HandleFunc("POST /v1/metrics", authHandler.RequireIngestAuth(otlp.HandleMetrics))
 	mux.HandleFunc("POST /v1/logs", authHandler.RequireIngestAuth(otlp.HandleLogs))
+
+	// Datadog Agent API key validation & native Datadog HTTP intake
+	mux.HandleFunc("GET /api/v1/validate", authHandler.RequireIngestAuth(authHandler.HandleValidate))
+	if opts.Datadog != nil {
+		mux.HandleFunc("POST /api/v2/logs", authHandler.RequireIngestAuth(opts.Datadog.HandleLogs))
+		mux.HandleFunc("POST /v1/input", authHandler.RequireIngestAuth(opts.Datadog.HandleLogs))
+		mux.HandleFunc("POST /v1/input/{apiKey}", authHandler.RequireIngestAuth(opts.Datadog.HandleLogs))
+		mux.HandleFunc("POST /api/v2/series", authHandler.RequireIngestAuth(opts.Datadog.HandleSeriesV2))
+		mux.HandleFunc("POST /api/v1/series", authHandler.RequireIngestAuth(opts.Datadog.HandleSeriesV1))
+		mux.HandleFunc("POST /api/v1/distribution_points", authHandler.RequireIngestAuth(opts.Datadog.HandleDistributionPoints))
+		mux.HandleFunc("POST /api/v1/sketches", authHandler.RequireIngestAuth(opts.Datadog.HandleSketches))
+		mux.HandleFunc("GET /info", authHandler.RequireIngestAuth(opts.Datadog.HandleInfo))
+		mux.HandleFunc("POST /v0.4/traces", authHandler.RequireIngestAuth(opts.Datadog.HandleTraces))
+		mux.HandleFunc("PUT /v0.4/traces", authHandler.RequireIngestAuth(opts.Datadog.HandleTraces))
+		mux.HandleFunc("POST /v0.3/traces", authHandler.RequireIngestAuth(opts.Datadog.HandleTraces))
+		mux.HandleFunc("PUT /v0.3/traces", authHandler.RequireIngestAuth(opts.Datadog.HandleTraces))
+	}
 
 	// Healthcheck & Auth endpoints
 	mux.HandleFunc("GET /api/v1/health", api.HandleHealth)

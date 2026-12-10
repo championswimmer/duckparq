@@ -185,8 +185,9 @@ func (h *Handler) RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// RequireIngestAuth protects OTLP ingest endpoints using Authorization: Bearer <token>
-// or X-API-Key: <token> when ingest authentication is active.
+// RequireIngestAuth protects ingest endpoints using Authorization: Bearer <token>,
+// X-API-Key: <token>, DD-API-KEY: <token>, dd-api-key query param, or {apiKey} path param
+// when ingest authentication is active.
 func (h *Handler) RequireIngestAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token := extractIngestToken(r)
@@ -204,6 +205,13 @@ func (h *Handler) RequireIngestAuth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+// HandleValidate implements Datadog Agent API key validation (GET /api/v1/validate).
+// Wrap with RequireIngestAuth so valid keys return {"valid": true}.
+func (h *Handler) HandleValidate(w http.ResponseWriter, r *http.Request) {
+	setNoStore(w)
+	writeJSON(w, http.StatusOK, map[string]bool{"valid": true})
 }
 
 // HandleListIngestKeys returns SQLite-managed ingest API keys and active auth metadata.
@@ -292,6 +300,15 @@ func extractIngestToken(r *http.Request) string {
 	}
 	if apiKey := strings.TrimSpace(r.Header.Get("X-API-Key")); apiKey != "" {
 		return apiKey
+	}
+	if ddKey := strings.TrimSpace(r.Header.Get("DD-API-KEY")); ddKey != "" {
+		return ddKey
+	}
+	if qKey := strings.TrimSpace(r.URL.Query().Get("dd-api-key")); qKey != "" {
+		return qKey
+	}
+	if pathKey := strings.TrimSpace(r.PathValue("apiKey")); pathKey != "" {
+		return pathKey
 	}
 	return ""
 }

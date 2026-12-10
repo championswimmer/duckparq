@@ -133,12 +133,14 @@ func main() {
 	}
 
 	otlpHandler := ingest.NewOTLPHandler(buffer)
+	ddHandler := ingest.NewDatadogHandler(buffer)
 	queryAPI := query.NewAPI(engine, s3Enabled)
 	queryAPI.SetIngestStats(buffer)
 	authHandler := auth.NewHandler(authService)
 	handler := server.NewHandlerWithOptions(otlpHandler, queryAPI, authHandler, server.Options{
 		StaticDir:          cfg.StaticDir,
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
+		Datadog:            ddHandler,
 	})
 
 	srv := &http.Server{

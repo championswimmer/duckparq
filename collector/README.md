@@ -55,6 +55,17 @@ The `health_check` extension listens on `0.0.0.0:13133` (`GET /`). It is wired i
   - Setting `OTEL_COLLECTOR_BEARER_TOKEN` in the container environment automatically causes `collector/entrypoint.sh` to select `/etc/otelcol-contrib/config.public.yaml` (override anytime via `OTEL_COLLECTOR_CONFIG` or `--config=...`).
   - In Kubernetes, switch the volume `subPath` in `deploy/k8s/base/collector-deployment.yaml` to `otel-collector-config.public.yaml` and inject `OTEL_COLLECTOR_BEARER_TOKEN` from a Secret.
 
+## Native Datadog HTTP Intake (`duckparq` `:8080`)
+
+For external services/webapps that cannot reach the private collector UDP/TCP ports (`:8125`/`:8126`), `duckparq` also exposes native Datadog HTTP intake endpoints directly on the main HTTP server (`:8080` / HTTPS), authenticated via `DD-API-KEY` header, `dd-api-key` query param, or `/v1/input/{apiKey}`:
+
+- **Validation**: `GET /api/v1/validate`
+- **APM Traces**: `GET /info`, `POST /v0.4/traces`, `POST /v0.3/traces` (MsgPack + JSON, gzip/deflate)
+- **Metrics**: `POST /api/v2/series`, `POST /api/v1/series`, `POST /api/v1/distribution_points`, `POST /api/v1/sketches`
+- **Logs**: `POST /api/v2/logs`, `POST /v1/input`, `POST /v1/input/{apiKey}` (JSON, NDJSON, plain text, gzip/deflate)
+
+Point `DD_TRACE_AGENT_URL`, `DD_LOGS_CONFIG_LOGS_DD_URL`, or `DD_DD_URL` directly at `https://<your-duckparq-domain>` with `DD_API_KEY=<ingest-key>`.
+
 ## Future Sidecar / Translator Notes
 
-If an application relies on Datadog endpoints not covered by `datadogreceiver` (e.g., proprietary RUM, continuous profiler, or custom intake paths), a lightweight sidecar or Go HTTP translator in `internal/ingest/` can normalize those payloads into `duckparq`'s internal `Span`, `MetricPoint`, and `LogRecord` types.
+If an application relies on Datadog endpoints not covered by `datadogreceiver` or the native `duckparq` Datadog HTTP intake (e.g., proprietary RUM or continuous profiler), a lightweight sidecar or Go HTTP translator in `internal/ingest/` can normalize those payloads into `duckparq`'s internal `Span`, `MetricPoint`, and `LogRecord` types.
