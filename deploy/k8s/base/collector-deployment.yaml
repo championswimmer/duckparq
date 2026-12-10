@@ -45,6 +45,23 @@ spec:
             - name: dogstatsd
               containerPort: 8125
               protocol: UDP
+            - name: health
+              containerPort: 13133
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /
+              port: health
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: health
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
           volumeMounts:
             - name: collector-config
               mountPath: /etc/otelcol-contrib/config.yaml

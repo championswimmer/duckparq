@@ -1,9 +1,7 @@
-# Optional: enable bearertokenauth on the collector's public OTLP receiver when
-# exposing collector ports 4317/4318 externally (also add `bearertokenauth` to
-# `service.extensions` and `auth: { authenticator: bearertokenauth }` on `receivers.otlp.protocols.{grpc,http}`):
-# extensions:
-#   bearertokenauth:
-#     token: "${env:OTEL_COLLECTOR_BEARER_TOKEN}"
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+    path: /
 
 receivers:
   otlp:
@@ -13,7 +11,7 @@ receivers:
       http:
         endpoint: 0.0.0.0:4318
 
-  # Datadog APM traces, metrics, and logs compatibility
+  # Datadog APM traces and metrics compatibility
   datadog:
     endpoint: 0.0.0.0:8126
     read_timeout: 60s
@@ -24,12 +22,37 @@ receivers:
     aggregation_interval: 10s
     enable_metric_type: true
     is_monotonic_counter: true
+    timer_histogram_mapping:
+      - statsd_type: "timer"
+        observer_type: "histogram"
+      - statsd_type: "histogram"
+        observer_type: "histogram"
+      - statsd_type: "distribution"
+        observer_type: "histogram"
 
 processors:
   memory_limiter:
     check_interval: 1s
     limit_mib: 256
     spike_limit_mib: 64
+
+  # Promote Datadog standard tags (service, env, version) on metrics lacking
+  # resource service.name (e.g. DogStatsD) into OTel resource attributes.
+  transform/dogstatsd:
+    error_mode: ignore
+    metric_statements:
+      - context: datapoint
+        statements:
+          - set(datapoint.attributes["service.name"], datapoint.attributes["service"]) where resource.attributes["service.name"] == nil and datapoint.attributes["service"] != nil
+          - set(datapoint.attributes["deployment.environment.name"], datapoint.attributes["env"]) where resource.attributes["service.name"] == nil and resource.attributes["deployment.environment.name"] == nil and datapoint.attributes["env"] != nil
+          - set(datapoint.attributes["service.version"], datapoint.attributes["version"]) where resource.attributes["service.name"] == nil and resource.attributes["service.version"] == nil and datapoint.attributes["version"] != nil
+          - set(metric.unit, "ms") where metric.unit == "" and datapoint.attributes["metric_type"] == "timing"
+
+  groupbyattrs/dogstatsd:
+    keys:
+      - service.name
+      - deployment.environment.name
+      - service.version
 
   batch:
     timeout: 2s
@@ -38,18 +61,26 @@ processors:
 exporters:
   otlphttp/duckparq:
     endpoint: ${env:DUCKPARQ_ENDPOINT}
+    timeout: 15s
     compression: gzip
     headers:
       # Sends Authorization: Bearer <token> when DUCKPARQ_INGEST_TOKEN is set.
       # When unset/empty and duckparq has no ingest keys configured
       # (DUCKPARQ_INGEST_AUTH_REQUIRED=false), duckparq allows private-network ingest.
       Authorization: "Bearer ${env:DUCKPARQ_INGEST_TOKEN}"
-
-  # Useful during local debugging; remove or guard in production
-  debug:
-    verbosity: basic
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 5m
+    sending_queue:
+      enabled: true
+      num_consumers: 4
+      queue_size: 1000
 
 service:
+  extensions: [health_check]
+
   pipelines:
     traces:
       receivers: [otlp, datadog]
@@ -58,7 +89,7 @@ service:
 
     metrics:
       receivers: [otlp, datadog, statsd]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter, transform/dogstatsd, groupbyattrs/dogstatsd, batch]
       exporters: [otlphttp/duckparq]
 
     # Note: datadogreceiver supports traces and metrics only; Datadog logs are
