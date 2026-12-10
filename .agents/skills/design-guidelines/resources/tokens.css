@@ -1,0 +1,229 @@
+/* ==========================================================================
+   duckparq Canonical Design Tokens (Dark & Light)
+   Anchored to the 3 brand colors:
+     - Muted Slate:            #262D3A
+     - Muted Pastel Butter:    #E5D4A0
+     - Muted Pastel Mist Blue: #7697B2
+   ========================================================================== */
+
+:root {
+  --dp-font-sans: 'Inter', 'Ubuntu Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  --dp-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Immutable brand anchors */
+  --dp-brand-slate: #262D3A;
+  --dp-brand-butter: #E5D4A0;
+  --dp-brand-mist: #7697B2;
+}
+
+/* --------------------------------------------------------------------------
+   Dark Mode (Default)
+   -------------------------------------------------------------------------- */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --dp-bg-canvas: #1E2430;
+  --dp-bg-landing: #262D3A;
+  --dp-bg-surface: #262D3A;
+  --dp-bg-elevated: #2E3747;
+  --dp-bg-inset: #171C26;
+
+  /* Typography Ink */
+  --dp-text-heading: #E5D4A0;
+  --dp-text-primary: #F2EDE0;
+  --dp-text-secondary: #B6C5D4;
+  --dp-text-muted: #8AA4BC;
+
+  /* Borders & Focus */
+  --dp-border-subtle: rgba(118, 151, 178, 0.22);
+  --dp-border-default: rgba(118, 151, 178, 0.34);
+  --dp-border-strong: rgba(118, 151, 178, 0.55);
+  --dp-border-focus: #E5D4A0;
+  --dp-focus-ring: rgba(229, 212, 160, 0.24);
+
+  /* Brand & Accents */
+  --dp-wordmark-duck: #E5D4A0;
+  --dp-accent-primary: #E5D4A0;
+  --dp-accent-primary-ink: #E5D4A0;
+  --dp-accent-mist-ink: #92B3CE;
+  --dp-butter-soft: rgba(229, 212, 160, 0.12);
+  --dp-mist-soft: rgba(118, 151, 178, 0.14);
+
+  /* Interactive Controls */
+  --dp-cta-bg: #E5D4A0;
+  --dp-cta-hover: #D9C488;
+  --dp-cta-ink: #262D3A;
+  --dp-nav-active-bg: rgba(118, 151, 178, 0.16);
+  --dp-nav-active-ink: #E5D4A0;
+  --dp-nav-active-border: rgba(229, 212, 160, 0.32);
+
+  /* Semantic Status (Muted Pastel) */
+  --dp-status-ok: #88B89D;
+  --dp-status-ok-ink: #9BC7AE;
+  --dp-status-ok-bg: rgba(136, 184, 157, 0.12);
+  --dp-status-ok-border: rgba(136, 184, 157, 0.32);
+
+  --dp-status-warn-ink: #E5D4A0;
+  --dp-status-warn-bg: rgba(229, 212, 160, 0.11);
+  --dp-status-warn-border: rgba(229, 212, 160, 0.34);
+
+  --dp-status-err: #E08B86;
+  --dp-status-err-ink: #ECA4A0;
+  --dp-status-err-bg: rgba(224, 139, 134, 0.12);
+  --dp-status-err-border: rgba(224, 139, 134, 0.34);
+
+  /* uPlot Chart Chrome */
+  --dp-chart-axis: #8AA4BC;
+  --dp-chart-grid: rgba(118, 151, 178, 0.14);
+  --dp-chart-tick: rgba(118, 151, 178, 0.24);
+  --dp-chart-cursor: rgba(229, 212, 160, 0.45);
+  --dp-chart-select: rgba(118, 151, 178, 0.18);
+}
+
+/* --------------------------------------------------------------------------
+   Light Mode
+   -------------------------------------------------------------------------- */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --dp-bg-canvas: #F7F5EF;
+  --dp-bg-landing: #F7F5EF;
+  --dp-bg-surface: #FFFFFF;
+  --dp-bg-elevated: #EFECE3;
+  --dp-bg-inset: #F1F4F7;
+
+  /* Typography Ink */
+  --dp-text-heading: #262D3A;
+  --dp-text-primary: #262D3A;
+  --dp-text-secondary: #4A566B;
+  --dp-text-muted: #5C7085;
+
+  /* Borders & Focus */
+  --dp-border-subtle: rgba(38, 45, 58, 0.11);
+  --dp-border-default: rgba(38, 45, 58, 0.18);
+  --dp-border-strong: rgba(118, 151, 178, 0.65);
+  --dp-border-focus: #527694;
+  --dp-focus-ring: rgba(118, 151, 178, 0.28);
+
+  /* Brand & Accents */
+  --dp-wordmark-duck: #262D3A;
+  --dp-accent-primary: #A68635;
+  --dp-accent-primary-ink: #7A6226;
+  --dp-accent-mist-ink: #4B6E8A;
+  --dp-butter-soft: rgba(229, 212, 160, 0.34);
+  --dp-mist-soft: rgba(118, 151, 178, 0.14);
+
+  /* Interactive Controls */
+  --dp-cta-bg: #262D3A;
+  --dp-cta-hover: #343E50;
+  --dp-cta-ink: #E5D4A0;
+  --dp-nav-active-bg: rgba(229, 212, 160, 0.36);
+  --dp-nav-active-ink: #262D3A;
+  --dp-nav-active-border: rgba(166, 134, 53, 0.42);
+
+  /* Semantic Status (Muted Pastel) */
+  --dp-status-ok: #3D8361;
+  --dp-status-ok-ink: #2B6649;
+  --dp-status-ok-bg: rgba(61, 131, 97, 0.10);
+  --dp-status-ok-border: rgba(61, 131, 97, 0.28);
+
+  --dp-status-warn-ink: #735B20;
+  --dp-status-warn-bg: rgba(229, 212, 160, 0.34);
+  --dp-status-warn-border: rgba(166, 134, 53, 0.45);
+
+  --dp-status-err: #B54B45;
+  --dp-status-err-ink: #963833;
+  --dp-status-err-bg: rgba(181, 75, 69, 0.09);
+  --dp-status-err-border: rgba(181, 75, 69, 0.28);
+
+  /* uPlot Chart Chrome */
+  --dp-chart-axis: #5C7085;
+  --dp-chart-grid: rgba(38, 45, 58, 0.08);
+  --dp-chart-tick: rgba(38, 45, 58, 0.16);
+  --dp-chart-cursor: rgba(38, 45, 58, 0.35);
+  --dp-chart-select: rgba(118, 151, 178, 0.22);
+}
+
+/* ==========================================================================
+   Tailwind CSS v4 Bridge (copy into web/src/index.css)
+   NOTE: @theme inline is required so CSS vars resolve dynamically per theme.
+   --------------------------------------------------------------------------
+   @theme inline {
+     --font-sans: var(--dp-font-sans);
+     --font-mono: var(--dp-font-mono);
+
+     --color-dp-canvas: var(--dp-bg-canvas);
+     --color-dp-surface: var(--dp-bg-surface);
+     --color-dp-elevated: var(--dp-bg-elevated);
+     --color-dp-inset: var(--dp-bg-inset);
+
+     --color-dp-heading: var(--dp-text-heading);
+     --color-dp-primary: var(--dp-text-primary);
+     --color-dp-secondary: var(--dp-text-secondary);
+     --color-dp-muted: var(--dp-text-muted);
+
+     --color-dp-subtle: var(--dp-border-subtle);
+     --color-dp-default: var(--dp-border-default);
+     --color-dp-strong: var(--dp-border-strong);
+     --color-dp-focus: var(--dp-border-focus);
+     --color-dp-focus-ring: var(--dp-focus-ring);
+
+     --color-dp-slate: var(--dp-brand-slate);
+     --color-dp-butter: var(--dp-brand-butter);
+     --color-dp-mist: var(--dp-brand-mist);
+     --color-dp-wordmark-duck: var(--dp-wordmark-duck);
+
+     --color-dp-accent: var(--dp-accent-primary);
+     --color-dp-accent-ink: var(--dp-accent-primary-ink);
+     --color-dp-mist-ink: var(--dp-accent-mist-ink);
+     --color-dp-butter-soft: var(--dp-butter-soft);
+     --color-dp-mist-soft: var(--dp-mist-soft);
+
+     --color-dp-cta: var(--dp-cta-bg);
+     --color-dp-cta-hover: var(--dp-cta-hover);
+     --color-dp-cta-ink: var(--dp-cta-ink);
+
+     --color-dp-nav-active: var(--dp-nav-active-bg);
+     --color-dp-nav-active-ink: var(--dp-nav-active-ink);
+     --color-dp-nav-active-border: var(--dp-nav-active-border);
+
+     --color-dp-ok: var(--dp-status-ok);
+     --color-dp-ok-ink: var(--dp-status-ok-ink);
+     --color-dp-ok-bg: var(--dp-status-ok-bg);
+     --color-dp-ok-border: var(--dp-status-ok-border);
+
+     --color-dp-warn-ink: var(--dp-status-warn-ink);
+     --color-dp-warn-bg: var(--dp-status-warn-bg);
+     --color-dp-warn-border: var(--dp-status-warn-border);
+
+     --color-dp-err: var(--dp-status-err);
+     --color-dp-err-ink: var(--dp-status-err-ink);
+     --color-dp-err-bg: var(--dp-status-err-bg);
+     --color-dp-err-border: var(--dp-status-err-border);
+   }
+   ========================================================================== */
+
+/* ==========================================================================
+   uPlot Theme Overrides
+   --------------------------------------------------------------------------
+   .uplot .u-legend {
+     margin-top: 8px;
+     font-family: var(--dp-font-mono);
+     font-size: 11.5px;
+     color: var(--dp-text-secondary);
+   }
+   .uplot .u-legend .u-value {
+     color: var(--dp-text-primary);
+     font-variant-numeric: tabular-nums;
+   }
+   .uplot .u-select {
+     background: var(--dp-chart-select);
+   }
+   .uplot .u-cursor-x,
+   .uplot .u-cursor-y {
+     border-color: var(--dp-chart-cursor);
+   }
+   ========================================================================== */

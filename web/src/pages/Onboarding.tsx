@@ -1,6 +1,8 @@
 import { type FormEvent, useState } from "react";
 import { AlertCircle, Check, Eye, EyeOff, Lock, ShieldCheck } from "lucide-react";
 import { AuthApiError, type AuthStatus, setupAdmin } from "../lib/auth";
+import { BrandMark } from "../components/BrandMark";
+import { ThemeToggle } from "../components/ThemeToggle";
 
 interface OnboardingProps {
   onAuthenticated: (status: AuthStatus) => void;
@@ -41,25 +43,29 @@ export function Onboarding({ onAuthenticated, onAlreadyInitialized }: Onboarding
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-950 px-4 py-12 text-zinc-100">
-      <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900/70 p-6 shadow-2xl sm:p-8">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <img src="/favicon.svg" alt="duckparq logo" className="h-9 w-9" />
+    <div className="relative flex min-h-screen items-center justify-center bg-dp-canvas px-4 py-12 text-dp-primary">
+      <div className="absolute top-4 right-4">
+        <ThemeToggle />
+      </div>
+
+      <div className="w-full max-w-md rounded-2xl border border-dp-subtle bg-dp-surface p-6 shadow-[0_1px_3px_rgba(38,45,58,0.06)] sm:p-8 dark:shadow-none">
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-2">
+            <BrandMark size="md" />
             <div>
-              <h1 className="text-lg font-semibold tracking-tight text-zinc-100">
+              <h1 className="text-lg font-semibold tracking-tight text-dp-heading">
                 Welcome to duckparq
               </h1>
-              <p className="text-xs text-zinc-400">Single-admin observability workspace</p>
+              <p className="text-xs text-dp-secondary">Single-admin observability workspace</p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
-            <ShieldCheck className="h-3 w-3 text-amber-400" />
-            First-Time Setup
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-dp-warn-border bg-dp-butter-soft px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-dp-warn-ink">
+            <ShieldCheck className="h-3 w-3" />
+            Setup
           </span>
         </div>
 
-        <p className="mt-4 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3.5 py-2.5 text-xs leading-relaxed text-zinc-400">
+        <p className="mt-4 rounded-xl border border-dp-subtle bg-dp-inset px-3.5 py-2.5 text-xs leading-relaxed text-dp-secondary">
           Trust-on-First-Use: set your admin password once to claim this instance. Your password is
           salted and hashed with Argon2id in the local database and is never stored in plaintext.
         </p>
@@ -67,20 +73,20 @@ export function Onboarding({ onAuthenticated, onAlreadyInitialized }: Onboarding
         {error && (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-200"
+            className="mt-4 flex items-start gap-2 rounded-lg border border-dp-err-border bg-dp-err-bg px-3 py-2.5 text-xs text-dp-err-ink"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-dp-err" />
             <span>{error}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <div>
-            <label htmlFor="setup-password" className="block text-xs font-medium text-zinc-300">
+            <label htmlFor="setup-password" className="block text-xs font-medium text-dp-secondary">
               New Admin Password
             </label>
             <div className="relative mt-1.5">
-              <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+              <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-dp-muted" />
               <input
                 id="setup-password"
                 type={showPassword ? "text" : "password"}
@@ -90,13 +96,13 @@ export function Onboarding({ onAuthenticated, onAlreadyInitialized }: Onboarding
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="At least 8 characters"
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-2 pr-10 pl-9 text-sm text-zinc-100 placeholder-zinc-600 focus:border-amber-400/70 focus:outline-none"
+                className="w-full rounded-lg border border-dp-default bg-dp-inset py-2 pr-10 pl-9 text-sm text-dp-primary placeholder:text-dp-muted transition duration-150 focus:border-dp-focus focus:ring-2 focus:ring-dp-focus-ring focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-1 text-zinc-500 transition hover:text-zinc-300"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-1 text-dp-muted transition duration-150 hover:text-dp-primary"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -106,12 +112,12 @@ export function Onboarding({ onAuthenticated, onAlreadyInitialized }: Onboarding
           <div>
             <label
               htmlFor="setup-confirm-password"
-              className="block text-xs font-medium text-zinc-300"
+              className="block text-xs font-medium text-dp-secondary"
             >
               Confirm Password
             </label>
             <div className="relative mt-1.5">
-              <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+              <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-dp-muted" />
               <input
                 id="setup-confirm-password"
                 type={showConfirm ? "text" : "password"}
@@ -120,13 +126,13 @@ export function Onboarding({ onAuthenticated, onAlreadyInitialized }: Onboarding
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Re-enter password"
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-2 pr-10 pl-9 text-sm text-zinc-100 placeholder-zinc-600 focus:border-amber-400/70 focus:outline-none"
+                className="w-full rounded-lg border border-dp-default bg-dp-inset py-2 pr-10 pl-9 text-sm text-dp-primary placeholder:text-dp-muted transition duration-150 focus:border-dp-focus focus:ring-2 focus:ring-dp-focus-ring focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setShowConfirm((prev) => !prev)}
                 aria-label={showConfirm ? "Hide confirm password" : "Show confirm password"}
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-1 text-zinc-500 transition hover:text-zinc-300"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-1 text-dp-muted transition duration-150 hover:text-dp-primary"
               >
                 {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -136,27 +142,23 @@ export function Onboarding({ onAuthenticated, onAlreadyInitialized }: Onboarding
           <ul className="space-y-1.5 text-xs">
             <li
               className={`flex items-center gap-2 ${
-                hasMinLength ? "text-emerald-400" : "text-zinc-500"
+                hasMinLength ? "text-dp-ok-ink" : "text-dp-muted"
               }`}
             >
-              <Check
-                className={`h-3.5 w-3.5 ${hasMinLength ? "text-emerald-400" : "text-zinc-600"}`}
-              />
+              <Check className={`h-3.5 w-3.5 ${hasMinLength ? "text-dp-ok" : "text-dp-muted"}`} />
               <span>At least 8 characters</span>
             </li>
             <li
               className={`flex items-center gap-2 ${
-                passwordsMatch ? "text-emerald-400" : "text-zinc-500"
+                passwordsMatch ? "text-dp-ok-ink" : "text-dp-muted"
               }`}
             >
-              <Check
-                className={`h-3.5 w-3.5 ${passwordsMatch ? "text-emerald-400" : "text-zinc-600"}`}
-              />
+              <Check className={`h-3.5 w-3.5 ${passwordsMatch ? "text-dp-ok" : "text-dp-muted"}`} />
               <span>Passwords match</span>
             </li>
             {exceedsMaxLength && (
-              <li className="flex items-center gap-2 text-rose-400">
-                <AlertCircle className="h-3.5 w-3.5 text-rose-400" />
+              <li className="flex items-center gap-2 text-dp-err-ink">
+                <AlertCircle className="h-3.5 w-3.5 text-dp-err" />
                 <span>Password must be 256 characters or fewer</span>
               </li>
             )}
@@ -165,7 +167,7 @@ export function Onboarding({ onAuthenticated, onAlreadyInitialized }: Onboarding
           <button
             type="submit"
             disabled={!canSubmit}
-            className="w-full rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
+            className="w-full rounded-lg bg-dp-cta px-4 py-2.5 text-sm font-semibold text-dp-cta-ink transition duration-150 hover:bg-dp-cta-hover disabled:cursor-not-allowed disabled:bg-dp-elevated disabled:text-dp-muted"
           >
             {submitting ? "Setting up..." : "Set Admin Password & Continue"}
           </button>

@@ -33,10 +33,39 @@ export function Overview() {
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink">
+            01 // Telemetry Overview
+          </p>
+          <h1 className="mt-1 text-xl font-semibold tracking-tight text-dp-heading">
+            Storage &amp; Ingest Summary
+          </h1>
+        </div>
+        <span className="rounded-full border border-dp-subtle bg-dp-surface px-2.5 py-1 font-mono text-[11px] text-dp-secondary">
+          Demo dataset · 30s bucket
+        </span>
+      </div>
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard label="Buffered / Hot Tier" value="DuckDB" hint="In-memory -> local .duckdb" />
-        <StatCard label="Cold Archive" value="Parquet / S3" hint="Tigris · R2 · S3 · MinIO" />
-        <StatCard label="Ingest Protocols" value="OTLP + DD" hint="4317/4318 · 8126 · 8125" />
+        <StatCard
+          label="Buffered / Hot Tier"
+          value="DuckDB"
+          hint="In-memory -> local .duckdb"
+          dotClass="bg-dp-accent"
+        />
+        <StatCard
+          label="Cold Archive"
+          value="Parquet / S3"
+          hint="Tigris · R2 · S3 · MinIO"
+          dotClass="bg-dp-mist"
+        />
+        <StatCard
+          label="Ingest Protocols"
+          value="OTLP + DD"
+          hint="4317/4318 · 8126 · 8125"
+          dotClass="bg-dp-ok"
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -46,8 +75,8 @@ export function Overview() {
           data={latencyData}
           unit="ms"
           series={[
-            { label: "p50", stroke: "#facc15", fill: "rgba(250, 204, 21, 0.08)" },
-            { label: "p95", stroke: "#f97316", fill: "rgba(249, 115, 22, 0.06)" },
+            { label: "p50", token: "butter" },
+            { label: "p95", token: "ochre" },
           ]}
         />
         <TimeSeriesChart
@@ -56,21 +85,57 @@ export function Overview() {
           data={throughputData}
           unit="/s"
           series={[
-            { label: "requests", stroke: "#38bdf8", fill: "rgba(56, 189, 248, 0.08)" },
-            { label: "errors", stroke: "#fb7185", fill: "rgba(251, 113, 133, 0.08)" },
+            { label: "requests", token: "mist" },
+            { label: "errors", token: "error" },
           ]}
         />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-dp-subtle bg-dp-surface px-4 py-3 font-mono text-xs text-dp-heading shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+        <span className="mr-1 text-[11px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink">
+          Pipeline
+        </span>
+        <span>OTel / Datadog</span>
+        <span aria-hidden="true" className="text-dp-mist-ink">
+          -&gt;
+        </span>
+        <span>Go + DuckDB (hot)</span>
+        <span aria-hidden="true" className="text-dp-mist-ink">
+          -&gt;
+        </span>
+        <span>Parquet on S3 (cold)</span>
+        <span aria-hidden="true" className="text-dp-mist-ink">
+          -&gt;
+        </span>
+        <span>uPlot UI</span>
       </div>
     </div>
   );
 }
 
-function StatCard({ label, value, hint }: { label: string; value: string; hint: string }) {
+function StatCard({
+  label,
+  value,
+  hint,
+  dotClass,
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  dotClass: string;
+}) {
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
-      <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">{label}</p>
-      <p className="mt-1 text-2xl font-semibold text-zinc-100">{value}</p>
-      <p className="mt-1 text-xs text-zinc-500">{hint}</p>
+    <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+      <div className="flex items-center justify-between gap-2">
+        <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted">
+          {label}
+        </p>
+        <span className={`h-2 w-2 rounded-full ${dotClass}`} aria-hidden="true" />
+      </div>
+      <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-dp-heading">
+        {value}
+      </p>
+      <p className="mt-1.5 font-mono text-xs text-dp-secondary">{hint}</p>
     </div>
   );
 }

@@ -46,4 +46,5 @@ Activate the relevant skill before making deep changes in its area:
 - `otel-datadog-ingest`: Collector config, Datadog/StatsD compatibility, and `internal/ingest/`
 - `duckdb-parquet-storage`: In-memory flush, DuckDB schema, Parquet export, and S3/Tigris/R2 integration
 - `frontend-charts`: `web/` React + Tailwind + uPlot components and Vite API proxy
+- `design-guidelines`: Brand visual identity, dark/light 3-color palette tokens, typography, and UI/uPlot guidelines for `site/` and `web/`
 - `railway-deploy`: Multi-stage `Dockerfile`, `deploy/railway/railway.ts` IaC, `docker-compose.yml`, `deploy/k8s/`, and S3/Tigris/R2 env wiring
