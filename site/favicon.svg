@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="duckparq icon">
+  <!-- Muted slate rounded-square badge -->
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="#262D3A" />
+
+  <!-- Unified geometric duck silhouette (muted pastel butter) -->
+  <circle cx="296" cy="176" r="52" fill="#E5D4A0" />
+  <rect x="332" y="168" width="66" height="28" rx="14" fill="#E5D4A0" />
+  <path d="M 260 210 C 252 238, 232 248, 202 246 C 172 244, 144 236, 122 224 C 122 266, 144 294, 180 304 L 338 304 C 366 286, 368 242, 336 218 L 328 214 Z" fill="#E5D4A0" />
+  <circle cx="312" cy="166" r="10.5" fill="#262D3A" />
+
+  <!-- Parquet columnar bars (muted pastel mist blue) -->
+  <polygon points="122,352 132,328 268,328 258,352" fill="#7697B2" />
+  <polygon points="282,352 292,328 394,328 384,352" fill="#7697B2" />
+  <polygon points="142,392 152,368 238,368 228,392" fill="#7697B2" />
+  <polygon points="252,392 262,368 374,368 364,392" fill="#7697B2" />
+</svg>

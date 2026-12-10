@@ -15,6 +15,7 @@ const expected = [
   "volume.duckparq-data",
   "service.duckparq",
   "service.otel-collector",
+  "service.duckparq-site",
 ];
 
 for (const addr of expected) {
