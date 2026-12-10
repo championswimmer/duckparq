@@ -14,6 +14,7 @@ import (
 
 	"github.com/duckdb/duckdb-go/v2"
 
+	"github.com/championswimmer/duckparq/internal/config"
 	"github.com/championswimmer/duckparq/internal/ingest"
 )
 
@@ -710,5 +711,374 @@ INSERT INTO logs VALUES (3, TIMESTAMP '2026-12-01 00:00:00', 'legacy-svc', 'INFO
 	spans2, err := engine2.QuerySpans(ctx, QueryParams{})
 	if err != nil || len(spans2) != 2 {
 		t.Fatalf("second reopen QuerySpans = (%+v, %v)", spans2, err)
+	}
+}
+
+func TestBuildS3SecretSQLAndEndpointTLS(t *testing.T) {
+	t.Run("https endpoint and vhost style", func(t *testing.T) {
+		sqlStr, err := BuildS3SecretSQL(config.S3Config{
+			Endpoint:        "https://t3.storageapi.dev/",
+			Bucket:          "my-bucket",
+			Region:          "auto",
+			AccessKeyID:     "tid_'key",
+			SecretAccessKey: "tsec_'val",
+			ForcePathStyle:  false,
+		})
+		if err != nil {
+			t.Fatalf("BuildS3SecretSQL: %v", err)
+		}
+		for _, want := range []string{
+			"CREATE OR REPLACE SECRET duckparq_s3",
+			"TYPE S3",
+			"KEY_ID 'tid_''key'",
+			"SECRET 'tsec_''val'",
+			"REGION 'auto'",
+			"ENDPOINT 't3.storageapi.dev'",
+			"USE_SSL true",
+			"URL_STYLE 'vhost'",
+		} {
+			if !strings.Contains(sqlStr, want) {
+				t.Fatalf("expected %q in SQL:\n%s", want, sqlStr)
+			}
+		}
+	})
+
+	t.Run("http minio endpoint and path style", func(t *testing.T) {
+		sqlStr, err := BuildS3SecretSQL(config.S3Config{
+			Endpoint:        "http://minio:9000",
+			Bucket:          "duckparq",
+			AccessKeyID:     "minioadmin",
+			SecretAccessKey: "minioadmin",
+			ForcePathStyle:  true,
+		})
+		if err != nil {
+			t.Fatalf("BuildS3SecretSQL: %v", err)
+		}
+		for _, want := range []string{
+			"REGION 'auto'",
+			"ENDPOINT 'minio:9000'",
+			"USE_SSL false",
+			"URL_STYLE 'path'",
+		} {
+			if !strings.Contains(sqlStr, want) {
+				t.Fatalf("expected %q in SQL:\n%s", want, sqlStr)
+			}
+		}
+	})
+
+	t.Run("aws s3 without custom endpoint", func(t *testing.T) {
+		sqlStr, err := BuildS3SecretSQL(config.S3Config{
+			Bucket:          "aws-bucket",
+			Region:          "us-east-1",
+			AccessKeyID:     "akia",
+			SecretAccessKey: "secret",
+		})
+		if err != nil {
+			t.Fatalf("BuildS3SecretSQL: %v", err)
+		}
+		if strings.Contains(sqlStr, "ENDPOINT") {
+			t.Fatalf("did not expect ENDPOINT for default AWS S3:\n%s", sqlStr)
+		}
+		if !strings.Contains(sqlStr, "REGION 'us-east-1'") || !strings.Contains(sqlStr, "URL_STYLE 'vhost'") {
+			t.Fatalf("unexpected AWS secret SQL:\n%s", sqlStr)
+		}
+	})
+}
+
+func TestBuildSignalQuerySQLAndHivePruning(t *testing.T) {
+	start := time.Date(2026, 12, 9, 23, 15, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 10, 1, 45, 0, 0, time.UTC)
+
+	hotSQL, hotArgs, err := buildSignalQuerySQL(ingest.SignalTraces, QueryParams{
+		Service: "orders",
+		TraceID: "tr-1",
+		Start:   start,
+		End:     end,
+		Limit:   50,
+	}, "")
+	if err != nil {
+		t.Fatalf("buildSignalQuerySQL(hot): %v", err)
+	}
+	if strings.Contains(hotSQL, "read_parquet") {
+		t.Fatalf("hot query should not invoke read_parquet:\n%s", hotSQL)
+	}
+	if !strings.Contains(hotSQL, "service_name = ?") || !strings.Contains(hotSQL, "trace_id = ?") || len(hotArgs) != 5 {
+		t.Fatalf("unexpected hot SQL/args: sql=%s args=%v", hotSQL, hotArgs)
+	}
+
+	fedSQL, fedArgs, err := buildSignalQuerySQL(ingest.SignalTraces, QueryParams{
+		Service: "orders",
+		TraceID: "tr-1",
+		Start:   start,
+		End:     end,
+		Limit:   50,
+	}, "s3://bucket/telemetry/traces/dt=*/hr=*/*.parquet")
+	if err != nil {
+		t.Fatalf("buildSignalQuerySQL(federated): %v", err)
+	}
+	for _, want := range []string{
+		"UNION BY NAME",
+		"read_parquet('s3://bucket/telemetry/traces/dt=*/hr=*/*.parquet', hive_partitioning=true, union_by_name=true, hive_types={'dt': 'VARCHAR', 'hr': 'VARCHAR'})",
+		"dt >= ?",
+		"(dt > ? OR hr >= ?)",
+		"dt <= ?",
+		"(dt < ? OR hr <= ?)",
+	} {
+		if !strings.Contains(fedSQL, want) {
+			t.Fatalf("expected %q in federated SQL:\n%s", want, fedSQL)
+		}
+	}
+	// Verify Hive partition bounds are UTC 2026-12-09 hr 23 -> 2026-12-10 hr 01.
+	foundStartDate, foundStartHr, foundEndDate, foundEndHr := false, false, false, false
+	for _, a := range fedArgs {
+		switch a {
+		case "2026-12-09":
+			foundStartDate = true
+		case "23":
+			foundStartHr = true
+		case "2026-12-10":
+			foundEndDate = true
+		case "01":
+			foundEndHr = true
+		}
+	}
+	if !foundStartDate || !foundStartHr || !foundEndDate || !foundEndHr {
+		t.Fatalf("missing expected hive partition args in %v", fedArgs)
+	}
+}
+
+func TestDuckDBEngineFederatedHotAndColdQueries(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, 12, 10, 1, 30, 0, 0, time.UTC)
+	coldRoot := t.TempDir()
+	prefix := "telemetry"
+	coldPrefixDir := filepath.Join(coldRoot, prefix)
+
+	engine, err := NewDuckDBEngineWithOptions(":memory:", DuckDBOptions{
+		HotRetention: time.Hour,
+		ColdRoot:     coldPrefixDir,
+		NowFunc:      func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewDuckDBEngineWithOptions: %v", err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+	if !engine.ColdQueryReady() {
+		t.Fatal("expected ColdQueryReady() true with ColdRoot set")
+	}
+
+	// 1. Queries spanning cold tier succeed cleanly when zero Parquet files exist yet.
+	if spans, err := engine.QuerySpans(ctx, QueryParams{Start: now.Add(-4 * time.Hour)}); err != nil || len(spans) != 0 {
+		t.Fatalf("cold query on empty store = (%+v, %v), want ([], nil)", spans, err)
+	}
+	if svcs, err := engine.Services(ctx); err != nil || len(svcs) != 0 {
+		t.Fatalf("Services on empty cold store = (%+v, %v), want ([], nil)", svcs, err)
+	}
+
+	// Seed cold Parquet partitions across UTC midnight boundary (2026-12-09 22:15Z, 23:45Z)
+	// plus an overlapping hot-retention row (2026-12-10 01:10Z) and a legacy pre-#16 Parquet file.
+	tsDay1H22 := time.Date(2026, 12, 9, 22, 15, 0, 0, time.UTC)
+	tsDay1H23 := time.Date(2026, 12, 9, 23, 45, 0, 0, time.UTC)
+	tsHotArchived := time.Date(2026, 12, 10, 1, 10, 0, 0, time.UTC)
+	tsHotOnly := time.Date(2026, 12, 10, 1, 25, 0, 0, time.UTC)
+
+	store := newFakeObjectStore()
+	flusher := NewParquetFlusherWithRetention(engine, store, prefix, time.Hour)
+
+	if err := engine.FlushBatch(ctx, ingest.Batch{
+		Spans: []ingest.Span{
+			{TraceID: "tr-23", SpanID: "sp-23", ServiceName: "cold-svc", Name: "midnight-before", StartTime: tsDay1H23, EndTime: tsDay1H23.Add(time.Millisecond), DurationMs: 1, StatusCode: "OK"},
+			{TraceID: "tr-hot-arch", SpanID: "sp-hot-arch", ServiceName: "shared-svc", Name: "overlap", StartTime: tsHotArchived, EndTime: tsHotArchived.Add(time.Millisecond), DurationMs: 2, StatusCode: "OK", StatusMessage: "all good"},
+		},
+		Metrics: []ingest.MetricPoint{
+			{Name: "cpu.load", ServiceName: "cold-svc", Type: "gauge", Timestamp: tsDay1H23, Value: 0.75},
+			{Name: "mem.used", ServiceName: "shared-svc", Type: "gauge", Timestamp: tsHotArchived, Value: 512},
+		},
+		Logs: []ingest.LogRecord{
+			{Timestamp: tsDay1H23, ServiceName: "cold-svc", Severity: "ERROR", Body: "cold error", TraceID: "tr-23"},
+			{Timestamp: tsHotArchived, ServiceName: "shared-svc", Severity: "WARN", Body: "hot archived warn", TraceID: "tr-hot-arch"},
+		},
+	}); err != nil {
+		t.Fatalf("FlushBatch: %v", err)
+	}
+
+	if err := flusher.FlushOnce(ctx, now); err != nil {
+		t.Fatalf("FlushOnce: %v", err)
+	}
+	for k, data := range store.objects {
+		dst := filepath.Join(coldRoot, filepath.FromSlash(k))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dst, err)
+		}
+		if err := os.WriteFile(dst, data, 0o600); err != nil {
+			t.Fatalf("write %s: %v", dst, err)
+		}
+	}
+
+	// Add an unexported hot-only span for a hot-only service.
+	if err := engine.FlushBatch(ctx, ingest.Batch{
+		Spans: []ingest.Span{
+			{TraceID: "tr-hot-only", SpanID: "sp-hot-only", ServiceName: "hot-svc", Name: "live", StartTime: tsHotOnly, EndTime: tsHotOnly.Add(time.Millisecond), DurationMs: 1},
+		},
+		Metrics: []ingest.MetricPoint{
+			{Name: "cpu.load", ServiceName: "hot-svc", Type: "gauge", Timestamp: tsHotOnly, Value: 0.25},
+		},
+		Logs: []ingest.LogRecord{
+			{Timestamp: tsHotOnly, ServiceName: "hot-svc", Severity: "INFO", Body: "live log", TraceID: "tr-hot-only"},
+		},
+	}); err != nil {
+		t.Fatalf("FlushBatch(hot-only): %v", err)
+	}
+
+	// Write a legacy 12/8/8-column Parquet file (pre-#16 schema) into dt=2026-12-09/hr=22
+	// to verify union_by_name=true reads old Parquet files alongside newer schema files.
+	legacyDB := openRawDuckDB(t, ":memory:")
+	legacyTracesPath := filepath.Join(coldPrefixDir, "traces", "dt=2026-12-09", "hr=22", "legacy.parquet")
+	legacyMetricsPath := filepath.Join(coldPrefixDir, "metrics", "dt=2026-12-09", "hr=22", "legacy.parquet")
+	legacyLogsPath := filepath.Join(coldPrefixDir, "logs", "dt=2026-12-09", "hr=22", "legacy.parquet")
+	for _, p := range []string{legacyTracesPath, legacyMetricsPath, legacyLogsPath} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir legacy: %v", err)
+		}
+	}
+	if _, err := legacyDB.ExecContext(ctx, `
+COPY (SELECT 'tr-legacy' AS trace_id, 'sp-legacy' AS span_id, '' AS parent_span_id, 'legacy-svc' AS service_name, 'old-schema' AS name, 'SERVER' AS kind, TIMESTAMP '2026-12-09 22:15:00' AS start_time, TIMESTAMP '2026-12-09 22:15:01' AS end_time, 1000.0 AS duration_ms, 'OK' AS status_code, '{}' AS attributes) TO '`+legacyTracesPath+`' (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT 'legacy.metric' AS name, 'legacy-svc' AS service_name, 'gauge' AS type, TIMESTAMP '2026-12-09 22:15:00' AS timestamp, 9.5 AS value, '1' AS unit, '{}' AS attributes) TO '`+legacyMetricsPath+`' (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT TIMESTAMP '2026-12-09 22:15:00' AS timestamp, 'legacy-svc' AS service_name, 'INFO' AS severity, 'legacy cold log' AS body, 'tr-legacy' AS trace_id, 'sp-legacy' AS span_id, '{}' AS attributes) TO '`+legacyLogsPath+`' (FORMAT PARQUET, COMPRESSION ZSTD);
+`); err != nil {
+		t.Fatalf("write legacy parquet files: %v", err)
+	}
+
+	// 2. Hot-only fast path (start inside HotRetention=1h): must NOT return cold-only rows.
+	hotOnlySpans, err := engine.QuerySpans(ctx, QueryParams{Start: now.Add(-30 * time.Minute), End: now})
+	if err != nil {
+		t.Fatalf("QuerySpans(hot window): %v", err)
+	}
+	if len(hotOnlySpans) != 2 || hotOnlySpans[0].SpanID != "sp-hot-only" || hotOnlySpans[1].SpanID != "sp-hot-arch" {
+		t.Fatalf("unexpected hot-window spans: %+v", hotOnlySpans)
+	}
+
+	// 3. Federated query across [22:00Z .. 01:30Z]: returns all 4 spans WITHOUT duplicating sp-hot-arch!
+	allSpans, err := engine.QuerySpans(ctx, QueryParams{Start: tsDay1H22.Add(-5 * time.Minute), End: now})
+	if err != nil {
+		t.Fatalf("QuerySpans(federated): %v", err)
+	}
+	if len(allSpans) != 4 {
+		t.Fatalf("expected 4 deduplicated spans across hot+cold+legacy, got %d: %+v", len(allSpans), allSpans)
+	}
+	wantIDs := []string{"sp-hot-only", "sp-hot-arch", "sp-23", "sp-legacy"}
+	for i, id := range wantIDs {
+		if allSpans[i].SpanID != id {
+			t.Fatalf("span[%d] = %q, want %q (all=%+v)", i, allSpans[i].SpanID, id, allSpans)
+		}
+	}
+
+	// 4. Signal-specific filters across hot + cold.
+	trFiltered, err := engine.QuerySpans(ctx, QueryParams{Start: tsDay1H22.Add(-time.Minute), TraceID: "tr-23"})
+	if err != nil || len(trFiltered) != 1 || trFiltered[0].SpanID != "sp-23" {
+		t.Fatalf("TraceID filter across cold = (%+v, %v)", trFiltered, err)
+	}
+	mFiltered, err := engine.QueryMetrics(ctx, QueryParams{Start: tsDay1H22.Add(-time.Minute), MetricName: "cpu.load"})
+	if err != nil || len(mFiltered) != 2 {
+		t.Fatalf("MetricName filter across hot+cold = (%+v, %v)", mFiltered, err)
+	}
+	lFiltered, err := engine.QueryLogs(ctx, QueryParams{Start: tsDay1H22.Add(-time.Minute), Severity: "error"})
+	if err != nil || len(lFiltered) != 1 || lFiltered[0].Body != "cold error" {
+		t.Fatalf("Severity filter across cold = (%+v, %v)", lFiltered, err)
+	}
+
+	// 5. Partition-pruned window [23:00Z .. 00:00Z] returns only hr=23 row.
+	prunedSpans, err := engine.QuerySpans(ctx, QueryParams{
+		Start: time.Date(2026, 12, 9, 23, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil || len(prunedSpans) != 1 || prunedSpans[0].SpanID != "sp-23" {
+		t.Fatalf("partition-pruned query = (%+v, %v)", prunedSpans, err)
+	}
+
+	// 6. Services discovery across hot + cold vs hot-window-only.
+	allServices, err := engine.Services(ctx)
+	if err != nil {
+		t.Fatalf("Services(): %v", err)
+	}
+	wantAllSvcs := []string{"cold-svc", "hot-svc", "legacy-svc", "shared-svc"}
+	if !reflect.DeepEqual(allServices, wantAllSvcs) {
+		t.Fatalf("Services() = %v, want %v", allServices, wantAllSvcs)
+	}
+	hotServices, err := engine.ServicesWithParams(ctx, QueryParams{Start: now.Add(-30 * time.Minute), End: now})
+	if err != nil {
+		t.Fatalf("ServicesWithParams(hot): %v", err)
+	}
+	wantHotSvcs := []string{"hot-svc", "shared-svc"}
+	if !reflect.DeepEqual(hotServices, wantHotSvcs) {
+		t.Fatalf("ServicesWithParams(hot) = %v, want %v", hotServices, wantHotSvcs)
+	}
+}
+
+func TestDuckDBEngineServicesWhenOnlyOneColdSignalHasFiles(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	coldRoot := t.TempDir()
+
+	engine, err := NewDuckDBEngineWithOptions(":memory:", DuckDBOptions{
+		HotRetention: time.Hour,
+		ColdRoot:     coldRoot,
+		NowFunc:      func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewDuckDBEngineWithOptions: %v", err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	// Only traces has a cold Parquet file; metrics and logs have zero cold files.
+	traceDir := filepath.Join(coldRoot, "traces", "dt=2026-12-09", "hr=05")
+	if err := os.MkdirAll(traceDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	raw := openRawDuckDB(t, ":memory:")
+	pqPath := filepath.Join(traceDir, "only-trace.parquet")
+	if _, err := raw.ExecContext(ctx, `COPY (SELECT 't1' AS trace_id, 's1' AS span_id, '' AS parent_span_id, 'traces-only-cold' AS service_name, 'op' AS name, 'SERVER' AS kind, TIMESTAMP '2026-12-09 05:00:00' AS start_time, TIMESTAMP '2026-12-09 05:00:01' AS end_time, 1000.0 AS duration_ms, 'OK' AS status_code, '{}' AS attributes) TO '`+pqPath+`' (FORMAT PARQUET)`); err != nil {
+		t.Fatalf("write cold trace parquet: %v", err)
+	}
+
+	svcs, err := engine.Services(ctx)
+	if err != nil {
+		t.Fatalf("Services(): %v", err)
+	}
+	if !reflect.DeepEqual(svcs, []string{"traces-only-cold"}) {
+		t.Fatalf("Services() = %v, want [traces-only-cold]", svcs)
+	}
+}
+
+func TestDuckDBEngineS3OfflineGracefulFallback(t *testing.T) {
+	ctx := t.Context()
+	engine, err := NewDuckDBEngineWithOptions(":memory:", DuckDBOptions{
+		HotRetention: time.Hour,
+		S3: config.S3Config{
+			Endpoint:        "http://127.0.0.1:9000",
+			Bucket:          "test-bucket",
+			Region:          "auto",
+			AccessKeyID:     "key",
+			SecretAccessKey: "secret",
+			Prefix:          "telemetry",
+			ForcePathStyle:  true,
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewDuckDBEngineWithOptions must not fail offline: %v", err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	now := time.Now().UTC()
+	if err := engine.InsertSpans(ctx, []ingest.Span{{
+		TraceID: "tr-local", SpanID: "sp-local", ServiceName: "local-svc", Name: "op",
+		StartTime: now, EndTime: now.Add(time.Millisecond), DurationMs: 1,
+	}}); err != nil {
+		t.Fatalf("InsertSpans: %v", err)
+	}
+
+	spans, err := engine.QuerySpans(ctx, QueryParams{Start: now.Add(-time.Minute)})
+	if err != nil || len(spans) != 1 || spans[0].SpanID != "sp-local" {
+		t.Fatalf("hot query failed under S3 config: (%+v, %v)", spans, err)
 	}
 }

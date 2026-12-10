@@ -9,19 +9,31 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/duckdb/duckdb-go/v2"
 
+	"github.com/championswimmer/duckparq/internal/config"
 	"github.com/championswimmer/duckparq/internal/ingest"
 )
 
 // QueryParams filters telemetry queries from the REST API.
 type QueryParams struct {
-	Service string
-	Limit   int
+	Service    string
+	Limit      int
+	Start      time.Time
+	End        time.Time
+	TraceID    string
+	MetricName string
+	Severity   string
+}
+
+// ServiceQueryer is an optional Engine extension supporting time-bounded service discovery.
+type ServiceQueryer interface {
+	ServicesWithParams(ctx context.Context, params QueryParams) ([]string, error)
 }
 
 // Engine defines the embedded DuckDB storage interface for hot telemetry data.
@@ -52,6 +64,8 @@ type ParquetBatch struct {
 type WindowedArchiver interface {
 	ListExportWindows(ctx context.Context, signal ingest.Signal, before time.Time) ([]time.Time, error)
 	ExportParquetWindow(ctx context.Context, signal ingest.Signal, windowStart, windowEnd time.Time, outPath string) (ParquetBatch, error)
+	MarkParquetBatchExported(ctx context.Context, batch ParquetBatch) error
+	PruneExportedBefore(ctx context.Context, signal ingest.Signal, before time.Time) (int64, error)
 	PruneParquetBatch(ctx context.Context, batch ParquetBatch) error
 }
 
@@ -91,12 +105,25 @@ func specForSignal(signal ingest.Signal) (signalSpec, error) {
 	return spec, nil
 }
 
+// DuckDBOptions configures hot retention and cold Parquet federation on DuckDBEngine.
+type DuckDBOptions struct {
+	S3           config.S3Config
+	HotRetention time.Duration
+	ColdRoot     string
+	NowFunc      func() time.Time
+}
+
 // DuckDBEngine implements Engine and WindowedArchiver backed by embedded DuckDB.
 type DuckDBEngine struct {
-	mu      sync.Mutex
-	db      *sql.DB
-	nextSeq int64
-	closed  bool
+	mu           sync.Mutex
+	db           *sql.DB
+	nextSeq      int64
+	closed       bool
+	hotRetention time.Duration
+	coldRoot     string
+	coldReady    bool
+	httpfsErr    error
+	nowFunc      func() time.Time
 }
 
 var errEngineClosed = errors.New("duckdb engine is closed")
@@ -104,6 +131,14 @@ var errEngineClosed = errors.New("duckdb engine is closed")
 // NewDuckDBEngine opens (or creates) an embedded DuckDB database at dbPath and
 // initializes the hot telemetry tables. Use ":memory:" for an in-memory DB.
 func NewDuckDBEngine(dbPath string) (*DuckDBEngine, error) {
+	return NewDuckDBEngineWithOptions(dbPath, DuckDBOptions{
+		HotRetention: 24 * time.Hour,
+	})
+}
+
+// NewDuckDBEngineWithOptions opens (or creates) an embedded DuckDB database at dbPath
+// with S3/cold Parquet federation and hot retention window settings.
+func NewDuckDBEngineWithOptions(dbPath string, opts DuckDBOptions) (*DuckDBEngine, error) {
 	dsn := strings.TrimSpace(dbPath)
 	if dsn == "" {
 		dsn = ":memory:"
@@ -123,7 +158,20 @@ func NewDuckDBEngine(dbPath string) (*DuckDBEngine, error) {
 	// Embedded DuckDB is single-writer; one pooled connection preserves :memory: state and serializes writes.
 	db.SetMaxOpenConns(1)
 
-	engine := &DuckDBEngine{db: db}
+	hotRetention := opts.HotRetention
+	if hotRetention < 0 {
+		hotRetention = 0
+	}
+	nowFunc := opts.NowFunc
+	if nowFunc == nil {
+		nowFunc = func() time.Time { return time.Now().UTC() }
+	}
+
+	engine := &DuckDBEngine{
+		db:           db,
+		hotRetention: hotRetention,
+		nowFunc:      nowFunc,
+	}
 	if err := engine.initSchema(context.Background()); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -132,7 +180,127 @@ func NewDuckDBEngine(dbPath string) (*DuckDBEngine, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := engine.initColdFederation(context.Background(), opts); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	return engine, nil
+}
+
+// ColdQueryReady reports whether cold Parquet federation (local root or S3 httpfs) is active.
+func (e *DuckDBEngine) ColdQueryReady() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.coldReady
+}
+
+// HTTPFSError returns any non-fatal error encountered while loading DuckDB's httpfs extension.
+func (e *DuckDBEngine) HTTPFSError() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.httpfsErr
+}
+
+func (e *DuckDBEngine) initColdFederation(ctx context.Context, opts DuckDBOptions) error {
+	if coldRoot := strings.TrimSpace(opts.ColdRoot); coldRoot != "" {
+		e.coldRoot = strings.TrimRight(filepath.ToSlash(coldRoot), "/")
+		e.coldReady = true
+		return nil
+	}
+	if err := ValidateS3Config(opts.S3); err != nil {
+		return nil
+	}
+
+	bucket := strings.TrimSpace(opts.S3.Bucket)
+	prefix := strings.Trim(strings.TrimSpace(opts.S3.Prefix), "/")
+	if prefix != "" {
+		e.coldRoot = fmt.Sprintf("s3://%s/%s", bucket, prefix)
+	} else {
+		e.coldRoot = fmt.Sprintf("s3://%s", bucket)
+	}
+
+	if _, err := e.db.ExecContext(ctx, "LOAD httpfs"); err != nil {
+		if _, installErr := e.db.ExecContext(ctx, "INSTALL httpfs; LOAD httpfs"); installErr != nil {
+			// Offline environments without cached httpfs gracefully stay hot-only instead of failing startup.
+			e.httpfsErr = installErr
+			e.coldReady = false
+			return nil
+		}
+	}
+
+	secretSQL, err := BuildS3SecretSQL(opts.S3)
+	if err != nil {
+		return fmt.Errorf("build duckdb s3 secret: %w", err)
+	}
+	if _, err := e.db.ExecContext(ctx, secretSQL); err != nil {
+		return fmt.Errorf("configure duckdb s3 secret: %w", err)
+	}
+	e.coldReady = true
+	return nil
+}
+
+// BuildS3SecretSQL generates the DuckDB CREATE OR REPLACE SECRET statement for an S3-compatible store.
+func BuildS3SecretSQL(cfg config.S3Config) (string, error) {
+	keyID, err := escapeDuckDBString(strings.TrimSpace(cfg.AccessKeyID))
+	if err != nil {
+		return "", fmt.Errorf("invalid s3 access key id: %w", err)
+	}
+	secret, err := escapeDuckDBString(strings.TrimSpace(cfg.SecretAccessKey))
+	if err != nil {
+		return "", fmt.Errorf("invalid s3 secret access key: %w", err)
+	}
+	regionVal := strings.TrimSpace(cfg.Region)
+	if regionVal == "" {
+		regionVal = "auto"
+	}
+	region, err := escapeDuckDBString(regionVal)
+	if err != nil {
+		return "", fmt.Errorf("invalid s3 region: %w", err)
+	}
+
+	urlStyle := "vhost"
+	if cfg.ForcePathStyle {
+		urlStyle = "path"
+	}
+
+	endpoint, useSSL := parseS3Endpoint(cfg.Endpoint)
+	var b strings.Builder
+	b.WriteString("CREATE OR REPLACE SECRET duckparq_s3 (\n")
+	b.WriteString("\tTYPE S3,\n")
+	fmt.Fprintf(&b, "\tKEY_ID '%s',\n", keyID)
+	fmt.Fprintf(&b, "\tSECRET '%s',\n", secret)
+	fmt.Fprintf(&b, "\tREGION '%s',\n", region)
+	if endpoint != "" {
+		escapedEndpoint, err := escapeDuckDBString(endpoint)
+		if err != nil {
+			return "", fmt.Errorf("invalid s3 endpoint: %w", err)
+		}
+		fmt.Fprintf(&b, "\tENDPOINT '%s',\n", escapedEndpoint)
+		fmt.Fprintf(&b, "\tUSE_SSL %t,\n", useSSL)
+	}
+	fmt.Fprintf(&b, "\tURL_STYLE '%s'\n", urlStyle)
+	b.WriteString(")")
+	return b.String(), nil
+}
+
+func parseS3Endpoint(raw string) (hostPort string, useSSL bool) {
+	ep := strings.TrimSpace(raw)
+	if ep == "" {
+		return "", true
+	}
+	lower := strings.ToLower(ep)
+	switch {
+	case strings.HasPrefix(lower, "http://"):
+		useSSL = false
+		ep = ep[len("http://"):]
+	case strings.HasPrefix(lower, "https://"):
+		useSSL = true
+		ep = ep[len("https://"):]
+	default:
+		useSSL = true
+	}
+	ep = strings.TrimRight(ep, "/")
+	return ep, useSSL
 }
 
 func isInMemoryDuckDB(dsn string) bool {
@@ -159,7 +327,8 @@ CREATE TABLE IF NOT EXISTS spans (
 	scope_name VARCHAR NOT NULL DEFAULT '',
 	scope_version VARCHAR NOT NULL DEFAULT '',
 	events VARCHAR NOT NULL DEFAULT '[]',
-	links VARCHAR NOT NULL DEFAULT '[]'
+	links VARCHAR NOT NULL DEFAULT '[]',
+	exported BOOLEAN NOT NULL DEFAULT FALSE
 );
 CREATE TABLE IF NOT EXISTS metrics (
 	ingest_seq BIGINT NOT NULL,
@@ -175,7 +344,8 @@ CREATE TABLE IF NOT EXISTS metrics (
 	is_monotonic BOOLEAN NOT NULL DEFAULT FALSE,
 	scope_name VARCHAR NOT NULL DEFAULT '',
 	scope_version VARCHAR NOT NULL DEFAULT '',
-	histogram VARCHAR NOT NULL DEFAULT ''
+	histogram VARCHAR NOT NULL DEFAULT '',
+	exported BOOLEAN NOT NULL DEFAULT FALSE
 );
 CREATE TABLE IF NOT EXISTS logs (
 	ingest_seq BIGINT NOT NULL,
@@ -190,7 +360,8 @@ CREATE TABLE IF NOT EXISTS logs (
 	severity_number INTEGER NOT NULL DEFAULT 0,
 	event_name VARCHAR NOT NULL DEFAULT '',
 	scope_name VARCHAR NOT NULL DEFAULT '',
-	scope_version VARCHAR NOT NULL DEFAULT ''
+	scope_version VARCHAR NOT NULL DEFAULT '',
+	exported BOOLEAN NOT NULL DEFAULT FALSE
 );`
 	if _, err := e.db.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("initialize duckdb schema: %w", err)
@@ -203,6 +374,7 @@ ALTER TABLE spans ADD COLUMN IF NOT EXISTS scope_name VARCHAR DEFAULT '';
 ALTER TABLE spans ADD COLUMN IF NOT EXISTS scope_version VARCHAR DEFAULT '';
 ALTER TABLE spans ADD COLUMN IF NOT EXISTS events VARCHAR DEFAULT '[]';
 ALTER TABLE spans ADD COLUMN IF NOT EXISTS links VARCHAR DEFAULT '[]';
+ALTER TABLE spans ADD COLUMN IF NOT EXISTS exported BOOLEAN DEFAULT FALSE;
 
 ALTER TABLE metrics ADD COLUMN IF NOT EXISTS start_time TIMESTAMP;
 ALTER TABLE metrics ADD COLUMN IF NOT EXISTS aggregation_temporality VARCHAR DEFAULT '';
@@ -210,12 +382,14 @@ ALTER TABLE metrics ADD COLUMN IF NOT EXISTS is_monotonic BOOLEAN DEFAULT FALSE;
 ALTER TABLE metrics ADD COLUMN IF NOT EXISTS scope_name VARCHAR DEFAULT '';
 ALTER TABLE metrics ADD COLUMN IF NOT EXISTS scope_version VARCHAR DEFAULT '';
 ALTER TABLE metrics ADD COLUMN IF NOT EXISTS histogram VARCHAR DEFAULT '';
+ALTER TABLE metrics ADD COLUMN IF NOT EXISTS exported BOOLEAN DEFAULT FALSE;
 
 ALTER TABLE logs ADD COLUMN IF NOT EXISTS observed_timestamp TIMESTAMP;
 ALTER TABLE logs ADD COLUMN IF NOT EXISTS severity_number INTEGER DEFAULT 0;
 ALTER TABLE logs ADD COLUMN IF NOT EXISTS event_name VARCHAR DEFAULT '';
 ALTER TABLE logs ADD COLUMN IF NOT EXISTS scope_name VARCHAR DEFAULT '';
-ALTER TABLE logs ADD COLUMN IF NOT EXISTS scope_version VARCHAR DEFAULT '';`
+ALTER TABLE logs ADD COLUMN IF NOT EXISTS scope_version VARCHAR DEFAULT '';
+ALTER TABLE logs ADD COLUMN IF NOT EXISTS exported BOOLEAN DEFAULT FALSE;`
 	if _, err := e.db.ExecContext(ctx, migrations); err != nil {
 		return fmt.Errorf("migrate duckdb schema: %w", err)
 	}
@@ -379,6 +553,7 @@ func (e *DuckDBEngine) appendSpansOnConn(conn *sql.Conn, spans []ingest.Span) er
 				s.ScopeVersion,
 				eventsJSON,
 				linksJSON,
+				false,
 			); err != nil {
 				return fmt.Errorf("append span row: %w", err)
 			}
@@ -417,6 +592,7 @@ func (e *DuckDBEngine) appendMetricsOnConn(conn *sql.Conn, metrics []ingest.Metr
 				m.ScopeName,
 				m.ScopeVersion,
 				histJSON,
+				false,
 			); err != nil {
 				return fmt.Errorf("append metric row: %w", err)
 			}
@@ -450,6 +626,7 @@ func (e *DuckDBEngine) appendLogsOnConn(conn *sql.Conn, logs []ingest.LogRecord)
 				l.EventName,
 				l.ScopeName,
 				l.ScopeVersion,
+				false,
 			); err != nil {
 				return fmt.Errorf("append log row: %w", err)
 			}
@@ -458,41 +635,143 @@ func (e *DuckDBEngine) appendLogsOnConn(conn *sql.Conn, logs []ingest.LogRecord)
 	})
 }
 
-// Services returns distinct non-empty service names across all hot signals, sorted ascending.
+// Services returns distinct non-empty service names across hot DuckDB and (when configured) cold Parquet, sorted ascending.
 func (e *DuckDBEngine) Services(ctx context.Context) ([]string, error) {
+	return e.ServicesWithParams(ctx, QueryParams{})
+}
+
+// ServicesWithParams returns distinct non-empty service names matching optional Start/End bounds,
+// serving hot-only when the requested window fits within HotRetention.
+func (e *DuckDBEngine) ServicesWithParams(ctx context.Context, params QueryParams) ([]string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
 		return nil, errEngineClosed
 	}
 
-	const q = `
-SELECT DISTINCT service_name FROM (
-	SELECT service_name FROM spans WHERE service_name <> ''
-	UNION
-	SELECT service_name FROM metrics WHERE service_name <> ''
-	UNION
-	SELECT service_name FROM logs WHERE service_name <> ''
-)
-ORDER BY service_name ASC`
-	rows, err := e.db.QueryContext(ctx, q)
+	seen := make(map[string]struct{})
+	if err := e.collectHotServicesLocked(ctx, params, seen); err != nil {
+		return nil, err
+	}
+
+	includeCold := e.coldReady && e.coldRoot != ""
+	if includeCold && !params.Start.IsZero() && e.hotRetention > 0 {
+		hotCutoff := e.nowFunc().UTC().Add(-e.hotRetention)
+		if !params.Start.UTC().Before(hotCutoff) {
+			includeCold = false
+		}
+	} else if includeCold && !params.End.IsZero() && e.hotRetention > 0 {
+		hotCutoff := e.nowFunc().UTC().Add(-e.hotRetention)
+		if !params.End.UTC().Before(hotCutoff) && params.Start.IsZero() {
+			// Start is unbounded, so time window extends before hot retention.
+			includeCold = true
+		}
+	}
+
+	if includeCold {
+		for _, sig := range allSignals {
+			if err := e.collectColdServicesForSignalLocked(ctx, sig, params, seen); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	services := make([]string, 0, len(seen))
+	for svc := range seen {
+		services = append(services, svc)
+	}
+	slices.Sort(services)
+	return services, nil
+}
+
+func (e *DuckDBEngine) collectHotServicesLocked(ctx context.Context, params QueryParams, seen map[string]struct{}) error {
+	var parts []string
+	var args []any
+	for _, sig := range allSignals {
+		spec := signalSpecs[sig]
+		conds := []string{"service_name <> ''"}
+		if !params.Start.IsZero() {
+			conds = append(conds, spec.tsCol+" >= ?")
+			args = append(args, params.Start.UTC().Truncate(time.Microsecond))
+		}
+		if !params.End.IsZero() {
+			conds = append(conds, spec.tsCol+" <= ?")
+			args = append(args, params.End.UTC().Truncate(time.Microsecond))
+		}
+		parts = append(parts, fmt.Sprintf("SELECT service_name FROM %s WHERE %s", spec.table, strings.Join(conds, " AND ")))
+	}
+
+	q := fmt.Sprintf("SELECT DISTINCT service_name FROM (%s)", strings.Join(parts, " UNION "))
+	rows, err := e.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, fmt.Errorf("query services: %w", err)
+		return fmt.Errorf("query hot services: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	services := make([]string, 0)
 	for rows.Next() {
 		var svc string
 		if err := rows.Scan(&svc); err != nil {
-			return nil, fmt.Errorf("scan service: %w", err)
+			return fmt.Errorf("scan hot service: %w", err)
 		}
-		services = append(services, svc)
+		seen[svc] = struct{}{}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate services: %w", err)
+		return fmt.Errorf("iterate hot services: %w", err)
 	}
-	return services, nil
+	return nil
+}
+
+func (e *DuckDBEngine) collectColdServicesForSignalLocked(ctx context.Context, signal ingest.Signal, params QueryParams, seen map[string]struct{}) error {
+	spec := signalSpecs[signal]
+	glob, err := escapeDuckDBString(e.coldParquetGlob(signal))
+	if err != nil {
+		return err
+	}
+
+	conds := []string{"service_name <> ''"}
+	var args []any
+	if !params.Start.IsZero() {
+		startUTC := params.Start.UTC().Truncate(time.Microsecond)
+		conds = append(conds, spec.tsCol+" >= ?")
+		args = append(args, startUTC)
+		startConds, startArgs := hiveStartPruneClauses(startUTC)
+		conds = append(conds, startConds...)
+		args = append(args, startArgs...)
+	}
+	if !params.End.IsZero() {
+		endUTC := params.End.UTC().Truncate(time.Microsecond)
+		conds = append(conds, spec.tsCol+" <= ?")
+		args = append(args, endUTC)
+		endConds, endArgs := hiveEndPruneClauses(endUTC)
+		conds = append(conds, endConds...)
+		args = append(args, endArgs...)
+	}
+
+	q := fmt.Sprintf(
+		"SELECT DISTINCT service_name FROM read_parquet('%s', hive_partitioning=true, union_by_name=true, hive_types={'dt': 'VARCHAR', 'hr': 'VARCHAR'}) WHERE %s",
+		glob,
+		strings.Join(conds, " AND "),
+	)
+	rows, err := e.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		if isNoParquetFilesError(err) {
+			return nil
+		}
+		return fmt.Errorf("query cold %s services: %w", signal, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var svc string
+		if err := rows.Scan(&svc); err != nil {
+			return fmt.Errorf("scan cold %s service: %w", signal, err)
+		}
+		seen[svc] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate cold %s services: %w", signal, err)
+	}
+	return nil
 }
 
 func (e *DuckDBEngine) QuerySpans(ctx context.Context, params QueryParams) ([]ingest.Span, error) {
@@ -652,20 +931,25 @@ func querySignalRows[T any](
 		return nil, errEngineClosed
 	}
 
-	limit := normalizeLimit(params.Limit, spec.defaultLimit)
-	var (
-		query strings.Builder
-		args  []any
-	)
-	fmt.Fprintf(&query, "SELECT %s FROM %s", spec.exportCols, spec.table)
-	if params.Service != "" {
-		query.WriteString(" WHERE service_name = ?")
-		args = append(args, params.Service)
+	includeCold := e.needsColdQueryLocked(params)
+	var coldGlob string
+	if includeCold {
+		coldGlob = e.coldParquetGlob(signal)
 	}
-	fmt.Fprintf(&query, " ORDER BY %s DESC, ingest_seq DESC LIMIT ?", spec.tsCol)
-	args = append(args, limit)
 
-	rows, err := e.db.QueryContext(ctx, query.String(), args...)
+	queryStr, args, err := buildSignalQuerySQL(signal, params, coldGlob)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := e.db.QueryContext(ctx, queryStr, args...)
+	if err != nil && includeCold && isNoParquetFilesError(err) {
+		queryStr, args, err = buildSignalQuerySQL(signal, params, "")
+		if err != nil {
+			return nil, err
+		}
+		rows, err = e.db.QueryContext(ctx, queryStr, args...)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("query %s: %w", spec.table, err)
 	}
@@ -683,6 +967,149 @@ func querySignalRows[T any](
 		return nil, fmt.Errorf("iterate %s: %w", spec.table, err)
 	}
 	return out, nil
+}
+
+func (e *DuckDBEngine) needsColdQueryLocked(params QueryParams) bool {
+	if !e.coldReady || e.coldRoot == "" {
+		return false
+	}
+	if e.hotRetention <= 0 {
+		return true
+	}
+	hotCutoff := e.nowFunc().UTC().Add(-e.hotRetention)
+	if !params.Start.IsZero() {
+		return params.Start.UTC().Before(hotCutoff)
+	}
+	if !params.End.IsZero() {
+		return params.End.UTC().Before(hotCutoff)
+	}
+	return false
+}
+
+func (e *DuckDBEngine) coldParquetGlob(signal ingest.Signal) string {
+	return fmt.Sprintf("%s/%s/dt=*/hr=*/*.parquet", e.coldRoot, signal)
+}
+
+func buildSignalQuerySQL(signal ingest.Signal, params QueryParams, coldGlob string) (string, []any, error) {
+	spec, err := specForSignal(signal)
+	if err != nil {
+		return "", nil, err
+	}
+	limit := normalizeLimit(params.Limit, spec.defaultLimit)
+
+	hotConds, hotArgs := signalFilterClauses(signal, spec, params)
+	if coldGlob == "" {
+		var b strings.Builder
+		fmt.Fprintf(&b, "SELECT %s FROM %s", spec.exportCols, spec.table)
+		if len(hotConds) > 0 {
+			fmt.Fprintf(&b, " WHERE %s", strings.Join(hotConds, " AND "))
+		}
+		fmt.Fprintf(&b, " ORDER BY %s DESC, ingest_seq DESC LIMIT ?", spec.tsCol)
+		hotArgs = append(hotArgs, limit)
+		return b.String(), hotArgs, nil
+	}
+
+	escapedGlob, err := escapeDuckDBString(coldGlob)
+	if err != nil {
+		return "", nil, fmt.Errorf("invalid cold parquet glob: %w", err)
+	}
+
+	coldConds, coldArgs := signalFilterClauses(signal, spec, params)
+	if !params.Start.IsZero() {
+		startConds, startArgs := hiveStartPruneClauses(params.Start.UTC().Truncate(time.Microsecond))
+		coldConds = append(coldConds, startConds...)
+		coldArgs = append(coldArgs, startArgs...)
+	}
+	if !params.End.IsZero() {
+		endConds, endArgs := hiveEndPruneClauses(params.End.UTC().Truncate(time.Microsecond))
+		coldConds = append(coldConds, endConds...)
+		coldArgs = append(coldArgs, endArgs...)
+	}
+
+	var b strings.Builder
+	var allArgs []any
+	fmt.Fprintf(&b, "SELECT %s FROM (\n", spec.exportCols)
+	fmt.Fprintf(&b, "\tSELECT %s FROM %s", spec.exportCols, spec.table)
+	if len(hotConds) > 0 {
+		fmt.Fprintf(&b, " WHERE %s", strings.Join(hotConds, " AND "))
+		allArgs = append(allArgs, hotArgs...)
+	}
+	b.WriteString("\n\tUNION BY NAME\n")
+	fmt.Fprintf(
+		&b,
+		"\tSELECT * EXCLUDE (dt, hr) FROM read_parquet('%s', hive_partitioning=true, union_by_name=true, hive_types={'dt': 'VARCHAR', 'hr': 'VARCHAR'})",
+		escapedGlob,
+	)
+	if len(coldConds) > 0 {
+		fmt.Fprintf(&b, " WHERE %s", strings.Join(coldConds, " AND "))
+		allArgs = append(allArgs, coldArgs...)
+	}
+	fmt.Fprintf(&b, "\n)\nORDER BY %s DESC\nLIMIT ?", spec.tsCol)
+	allArgs = append(allArgs, limit)
+	return b.String(), allArgs, nil
+}
+
+func signalFilterClauses(signal ingest.Signal, spec signalSpec, params QueryParams) ([]string, []any) {
+	var conds []string
+	var args []any
+
+	if params.Service != "" {
+		conds = append(conds, "service_name = ?")
+		args = append(args, params.Service)
+	}
+	if !params.Start.IsZero() {
+		conds = append(conds, spec.tsCol+" >= ?")
+		args = append(args, params.Start.UTC().Truncate(time.Microsecond))
+	}
+	if !params.End.IsZero() {
+		conds = append(conds, spec.tsCol+" <= ?")
+		args = append(args, params.End.UTC().Truncate(time.Microsecond))
+	}
+
+	switch signal {
+	case ingest.SignalTraces:
+		if params.TraceID != "" {
+			conds = append(conds, "trace_id = ?")
+			args = append(args, params.TraceID)
+		}
+	case ingest.SignalMetrics:
+		if params.MetricName != "" {
+			conds = append(conds, "name = ?")
+			args = append(args, params.MetricName)
+		}
+	case ingest.SignalLogs:
+		if params.Severity != "" {
+			conds = append(conds, "UPPER(severity) = UPPER(?)")
+			args = append(args, params.Severity)
+		}
+		if params.TraceID != "" {
+			conds = append(conds, "trace_id = ?")
+			args = append(args, params.TraceID)
+		}
+	}
+	return conds, args
+}
+
+func hiveStartPruneClauses(startUTC time.Time) ([]string, []any) {
+	hour := startUTC.UTC().Truncate(time.Hour)
+	dt := hour.Format("2006-01-02")
+	hr := hour.Format("15")
+	return []string{"dt >= ?", "(dt > ? OR hr >= ?)"}, []any{dt, dt, hr}
+}
+
+func hiveEndPruneClauses(endUTC time.Time) ([]string, []any) {
+	hour := endUTC.UTC().Truncate(time.Hour)
+	dt := hour.Format("2006-01-02")
+	hr := hour.Format("15")
+	return []string{"dt <= ?", "(dt < ? OR hr <= ?)"}, []any{dt, dt, hr}
+}
+
+func isNoParquetFilesError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no files found")
 }
 
 // ExportParquet exports all rows for signal to outPath as a ZSTD-compressed Parquet file.
@@ -729,7 +1156,7 @@ func (e *DuckDBEngine) ListExportWindows(ctx context.Context, signal ingest.Sign
 	}
 
 	q := fmt.Sprintf(
-		"SELECT DISTINCT date_trunc('hour', %s) AS win FROM %s WHERE %s < ? ORDER BY win ASC",
+		"SELECT DISTINCT date_trunc('hour', %s) AS win FROM %s WHERE %s < ? AND NOT COALESCE(exported, FALSE) ORDER BY win ASC",
 		spec.tsCol, spec.table, spec.tsCol,
 	)
 	rows, err := e.db.QueryContext(ctx, q, before.UTC().Truncate(time.Microsecond))
@@ -778,7 +1205,7 @@ func (e *DuckDBEngine) ExportParquetWindow(
 
 	var count, maxSeq int64
 	snapQuery := fmt.Sprintf(
-		"SELECT COUNT(*), COALESCE(MAX(ingest_seq), 0) FROM %s WHERE %s >= ? AND %s < ?",
+		"SELECT COUNT(*), COALESCE(MAX(ingest_seq), 0) FROM %s WHERE %s >= ? AND %s < ? AND NOT COALESCE(exported, FALSE)",
 		spec.table, spec.tsCol, spec.tsCol,
 	)
 	if err := e.db.QueryRowContext(ctx, snapQuery, startUTC, endUTC).Scan(&count, &maxSeq); err != nil {
@@ -790,7 +1217,7 @@ func (e *DuckDBEngine) ExportParquetWindow(
 
 	// DuckDB COPY does not accept ? bind parameters inside the inner SELECT; format UTC literals directly.
 	selectSQL := fmt.Sprintf(
-		"SELECT %s FROM %s WHERE %s >= %s AND %s < %s AND ingest_seq <= %d ORDER BY %s ASC, ingest_seq ASC",
+		"SELECT %s FROM %s WHERE %s >= %s AND %s < %s AND NOT COALESCE(exported, FALSE) AND ingest_seq <= %d ORDER BY %s ASC, ingest_seq ASC",
 		spec.exportCols,
 		spec.table,
 		spec.tsCol, formatTimestampLiteral(startUTC),
@@ -809,6 +1236,61 @@ func (e *DuckDBEngine) ExportParquetWindow(
 		MaxSeq:      maxSeq,
 		RowCount:    count,
 	}, nil
+}
+
+// MarkParquetBatchExported records that all rows in batch have been uploaded to S3
+// so future flushes do not re-export them and retention pruning can safely remove them later.
+func (e *DuckDBEngine) MarkParquetBatchExported(ctx context.Context, batch ParquetBatch) error {
+	if batch.RowCount <= 0 {
+		return nil
+	}
+	spec, err := specForSignal(batch.Signal)
+	if err != nil {
+		return err
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return errEngineClosed
+	}
+
+	markSQL := fmt.Sprintf(
+		"UPDATE %s SET exported = TRUE WHERE %s >= ? AND %s < ? AND ingest_seq <= ?",
+		spec.table, spec.tsCol, spec.tsCol,
+	)
+	if _, err := e.db.ExecContext(ctx, markSQL, batch.WindowStart.UTC(), batch.WindowEnd.UTC(), batch.MaxSeq); err != nil {
+		return fmt.Errorf("mark %s batch exported: %w", spec.table, err)
+	}
+	return nil
+}
+
+// PruneExportedBefore deletes rows older than before that have already been confirmed exported to S3.
+func (e *DuckDBEngine) PruneExportedBefore(ctx context.Context, signal ingest.Signal, before time.Time) (int64, error) {
+	spec, err := specForSignal(signal)
+	if err != nil {
+		return 0, err
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return 0, errEngineClosed
+	}
+
+	delSQL := fmt.Sprintf(
+		"DELETE FROM %s WHERE %s < ? AND COALESCE(exported, FALSE) = TRUE",
+		spec.table, spec.tsCol,
+	)
+	res, err := e.db.ExecContext(ctx, delSQL, before.UTC().Truncate(time.Microsecond))
+	if err != nil {
+		return 0, fmt.Errorf("prune exported %s: %w", spec.table, err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return 0, nil
+	}
+	return affected, nil
 }
 
 // PruneParquetBatch deletes only the rows captured by a previously exported ParquetBatch.

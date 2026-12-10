@@ -96,6 +96,7 @@ For headless or automated deployments, you can optionally pre-configure the init
 | `DUCKPARQ_FLUSH_INTERVAL` | `5s` | In-memory buffer flush cadence to DuckDB |
 | `DUCKPARQ_FLUSH_MAX_BATCH` | `5000` | Max records buffered before immediate flush |
 | `DUCKPARQ_PARQUET_FLUSH_INTERVAL` | `5m` | Cadence for exporting DuckDB rows to Parquet/S3 |
+| `DUCKPARQ_HOT_RETENTION` | `24h` | How long archived telemetry remains hot in local DuckDB before pruning (`0` prunes immediately after upload) |
 | `DUCKPARQ_S3_ENDPOINT` | `""` | S3-compatible endpoint (Tigris, R2, MinIO) |
 | `DUCKPARQ_S3_BUCKET` | `""` | Target bucket name |
 | `DUCKPARQ_S3_REGION` | `auto` | S3 region |

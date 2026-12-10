@@ -2,7 +2,10 @@ package storage
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/championswimmer/duckparq/internal/ingest"
 )
@@ -63,22 +66,27 @@ func (e *MemoryStubEngine) InsertLogs(_ context.Context, logs []ingest.LogRecord
 }
 
 func (e *MemoryStubEngine) Services(_ context.Context) ([]string, error) {
+	return e.ServicesWithParams(context.Background(), QueryParams{})
+}
+
+// ServicesWithParams returns sorted distinct service names matching optional Start/End bounds.
+func (e *MemoryStubEngine) ServicesWithParams(_ context.Context, params QueryParams) ([]string, error) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 
 	seen := make(map[string]struct{})
 	for _, s := range e.spans {
-		if s.ServiceName != "" {
+		if s.ServiceName != "" && withinTimeRange(s.StartTime, params.Start, params.End) {
 			seen[s.ServiceName] = struct{}{}
 		}
 	}
 	for _, m := range e.metrics {
-		if m.ServiceName != "" {
+		if m.ServiceName != "" && withinTimeRange(m.Timestamp, params.Start, params.End) {
 			seen[m.ServiceName] = struct{}{}
 		}
 	}
 	for _, l := range e.logs {
-		if l.ServiceName != "" {
+		if l.ServiceName != "" && withinTimeRange(l.Timestamp, params.Start, params.End) {
 			seen[l.ServiceName] = struct{}{}
 		}
 	}
@@ -87,6 +95,7 @@ func (e *MemoryStubEngine) Services(_ context.Context) ([]string, error) {
 	for svc := range seen {
 		out = append(out, svc)
 	}
+	slices.Sort(out)
 	return out, nil
 }
 
@@ -98,6 +107,12 @@ func (e *MemoryStubEngine) QuerySpans(_ context.Context, params QueryParams) ([]
 	out := make([]ingest.Span, 0, min(limit, len(e.spans)))
 	for _, s := range e.spans {
 		if params.Service != "" && s.ServiceName != params.Service {
+			continue
+		}
+		if params.TraceID != "" && s.TraceID != params.TraceID {
+			continue
+		}
+		if !withinTimeRange(s.StartTime, params.Start, params.End) {
 			continue
 		}
 		out = append(out, s)
@@ -118,6 +133,12 @@ func (e *MemoryStubEngine) QueryMetrics(_ context.Context, params QueryParams) (
 		if params.Service != "" && m.ServiceName != params.Service {
 			continue
 		}
+		if params.MetricName != "" && m.Name != params.MetricName {
+			continue
+		}
+		if !withinTimeRange(m.Timestamp, params.Start, params.End) {
+			continue
+		}
 		out = append(out, m)
 		if len(out) >= limit {
 			break
@@ -136,12 +157,32 @@ func (e *MemoryStubEngine) QueryLogs(_ context.Context, params QueryParams) ([]i
 		if params.Service != "" && l.ServiceName != params.Service {
 			continue
 		}
+		if params.Severity != "" && !strings.EqualFold(l.Severity, params.Severity) {
+			continue
+		}
+		if params.TraceID != "" && l.TraceID != params.TraceID {
+			continue
+		}
+		if !withinTimeRange(l.Timestamp, params.Start, params.End) {
+			continue
+		}
 		out = append(out, l)
 		if len(out) >= limit {
 			break
 		}
 	}
 	return out, nil
+}
+
+func withinTimeRange(ts, start, end time.Time) bool {
+	utc := ts.UTC()
+	if !start.IsZero() && utc.Before(start.UTC()) {
+		return false
+	}
+	if !end.IsZero() && utc.After(end.UTC()) {
+		return false
+	}
+	return true
 }
 
 func (e *MemoryStubEngine) ExportParquet(_ context.Context, _ ingest.Signal, _ string) (int64, error) {

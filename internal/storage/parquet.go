@@ -46,19 +46,36 @@ func PartitionKey(prefix string, signal ingest.Signal, ts time.Time, batchID str
 // ParquetFlusher coordinates exporting aged rows from DuckDB into Parquet
 // files and uploading them to an S3-compatible ObjectStore.
 type ParquetFlusher struct {
-	engine  Engine
-	store   ObjectStore
-	prefix  string
-	tempDir string
+	engine       Engine
+	store        ObjectStore
+	prefix       string
+	tempDir      string
+	hotRetention time.Duration
 }
 
-// NewParquetFlusher creates a ParquetFlusher.
+// NewParquetFlusher creates a ParquetFlusher with immediate pruning (hotRetention=0).
 func NewParquetFlusher(engine Engine, store ObjectStore, prefix string) *ParquetFlusher {
 	return &ParquetFlusher{
 		engine: engine,
 		store:  store,
 		prefix: prefix,
 	}
+}
+
+// NewParquetFlusherWithRetention creates a ParquetFlusher that decouples S3 archival
+// from hot DuckDB retention pruning by keeping exported rows hot for hotRetention.
+func NewParquetFlusherWithRetention(engine Engine, store ObjectStore, prefix string, hotRetention time.Duration) *ParquetFlusher {
+	f := NewParquetFlusher(engine, store, prefix)
+	f.SetHotRetention(hotRetention)
+	return f
+}
+
+// SetHotRetention sets how long exported rows remain in local DuckDB before pruning.
+func (f *ParquetFlusher) SetHotRetention(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	f.hotRetention = d
 }
 
 // FlushOnce exports eligible partitions for all signals to ZSTD Parquet, uploads
@@ -118,6 +135,13 @@ func (f *ParquetFlusher) flushSignalWindows(
 			errs = append(errs, err)
 		}
 	}
+
+	if ctx.Err() == nil {
+		pruneBefore := cutoff.Add(-f.hotRetention)
+		if _, err := archiver.PruneExportedBefore(ctx, signal, pruneBefore); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -138,8 +162,9 @@ func (f *ParquetFlusher) flushWindow(
 			return err
 		}
 
-		// Prune only after PutObject succeeds so hot rows are never lost on S3 errors.
-		return archiver.PruneParquetBatch(ctx, batch)
+		// Mark exported only after PutObject succeeds so hot rows are never lost or
+		// skipped on S3 errors; hot pruning happens independently once older than HotRetention.
+		return archiver.MarkParquetBatchExported(ctx, batch)
 	})
 }
 

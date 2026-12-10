@@ -2,8 +2,11 @@ package query
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/championswimmer/duckparq/internal/ingest"
@@ -62,7 +65,18 @@ func (a *API) HandleStats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) HandleServices(w http.ResponseWriter, r *http.Request) {
-	services, err := a.engine.Services(r.Context())
+	params, err := parseParams(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	var services []string
+	if sq, ok := a.engine.(storage.ServiceQueryer); ok && (!params.Start.IsZero() || !params.End.IsZero()) {
+		services, err = sq.ServicesWithParams(r.Context(), params)
+	} else {
+		services, err = a.engine.Services(r.Context())
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -73,7 +87,11 @@ func (a *API) HandleServices(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) HandleTraces(w http.ResponseWriter, r *http.Request) {
-	params := parseParams(r)
+	params, err := parseParams(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	spans, err := a.engine.QuerySpans(r.Context(), params)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -86,7 +104,11 @@ func (a *API) HandleTraces(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) HandleMetrics(w http.ResponseWriter, r *http.Request) {
-	params := parseParams(r)
+	params, err := parseParams(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	metrics, err := a.engine.QueryMetrics(r.Context(), params)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -99,7 +121,11 @@ func (a *API) HandleMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) HandleLogs(w http.ResponseWriter, r *http.Request) {
-	params := parseParams(r)
+	params, err := parseParams(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	logs, err := a.engine.QueryLogs(r.Context(), params)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -111,13 +137,58 @@ func (a *API) HandleLogs(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func parseParams(r *http.Request) storage.QueryParams {
+func parseParams(r *http.Request) (storage.QueryParams, error) {
 	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	return storage.QueryParams{
-		Service: q.Get("service"),
-		Limit:   limit,
+
+	var limit int
+	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil || parsed < 0 {
+			return storage.QueryParams{}, fmt.Errorf("invalid limit %q: must be a non-negative integer", rawLimit)
+		}
+		limit = parsed
 	}
+
+	start, err := parseTimestampParam(q.Get("start"))
+	if err != nil {
+		return storage.QueryParams{}, fmt.Errorf("invalid start: %w", err)
+	}
+	end, err := parseTimestampParam(q.Get("end"))
+	if err != nil {
+		return storage.QueryParams{}, fmt.Errorf("invalid end: %w", err)
+	}
+	if !start.IsZero() && !end.IsZero() && end.Before(start) {
+		return storage.QueryParams{}, fmt.Errorf("invalid time range: end (%s) must not be before start (%s)", end.Format(time.RFC3339Nano), start.Format(time.RFC3339Nano))
+	}
+
+	return storage.QueryParams{
+		Service:    strings.TrimSpace(q.Get("service")),
+		Limit:      limit,
+		Start:      start,
+		End:        end,
+		TraceID:    strings.TrimSpace(q.Get("trace_id")),
+		MetricName: strings.TrimSpace(q.Get("metric_name")),
+		Severity:   strings.TrimSpace(q.Get("severity")),
+	}, nil
+}
+
+func parseTimestampParam(raw string) (time.Time, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return time.Time{}, nil
+	}
+	if t, err := time.Parse(time.RFC3339Nano, trimmed); err == nil {
+		return t.UTC(), nil
+	}
+	if sec, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+		return time.Unix(sec, 0).UTC(), nil
+	}
+	if f, err := strconv.ParseFloat(trimmed, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
+		sec := int64(math.Floor(f))
+		nsec := int64(math.Round((f - float64(sec)) * 1e9))
+		return time.Unix(sec, nsec).UTC(), nil
+	}
+	return time.Time{}, fmt.Errorf("invalid timestamp %q (expected RFC3339 or Unix seconds)", raw)
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
