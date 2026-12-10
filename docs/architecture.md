@@ -8,7 +8,11 @@
   - `otlp` receiver on `:4317` (gRPC) and `:4318` (HTTP)
   - `datadog` receiver on `:8126` (Datadog APM traces, metrics, logs)
   - `statsd` receiver on `:8125` (DogStatsD metrics with tag parsing)
-- **Datadog Sidecar Hook**: Where Datadog SDKs or agents emit payloads not covered by `datadogreceiver` (e.g., proprietary profile/RUM endpoints), a lightweight sidecar or Go HTTP translator under `internal/ingest/` normalizes them into internal `Span`, `MetricPoint`, and `LogRecord` structs.
+- **Native Datadog HTTP Intake (`internal/ingest/datadog_{logs,metrics,traces}.go`)**: Accepts Datadog Agent, `dd-trace`, and HTTP log/metric shippers directly on `:8080` over HTTPS using `DD-API-KEY` (or `dd-api-key` query / `/v1/input/{apiKey}`):
+  - `GET /api/v1/validate`, `GET /info`
+  - `POST /v0.4/traces`, `POST /v0.3/traces` (MsgPack + JSON, 64-bit & 128-bit `_dd.p.tid` trace IDs)
+  - `POST /api/v2/series`, `POST /api/v1/series`, `POST /api/v1/distribution_points`, `POST /api/v1/sketches`
+  - `POST /api/v2/logs`, `POST /v1/input`, `POST /v1/input/{apiKey}` (JSON, NDJSON, plain text, trace correlation)
 - **OTLP HTTP Receiver (`internal/ingest/otlp_handler.go`)**: Accepts `/v1/traces`, `/v1/metrics`, and `/v1/logs` and pushes decoded records into the in-memory buffer.
 
 ## 2. Hot Buffer & Embedded DuckDB (`internal/ingest/buffer.go`, `internal/storage/duckdb.go`)

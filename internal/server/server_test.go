@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vmihailenco/msgpack/v5"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
@@ -38,7 +39,8 @@ func newTestServerDeps(t *testing.T) (http.Handler, *ingest.Buffer, *auth.Servic
 
 	authSvc := auth.NewService(authStore, time.Hour)
 	authHandler := auth.NewHandler(authSvc)
-	return NewHandler(otlp, api, authHandler, ""), buf, authSvc
+	dd := ingest.NewDatadogHandler(buf)
+	return NewHandlerWithOptions(otlp, api, authHandler, Options{Datadog: dd}), buf, authSvc
 }
 
 func newTestServer(t *testing.T) (http.Handler, *auth.Service) {
@@ -819,5 +821,208 @@ func TestServerDuckDBFullFidelityEndToEnd(t *testing.T) {
 	lg := logsOut["logs"].([]any)[0].(map[string]any)
 	if lg["severity_number"] != float64(17) || lg["event_name"] != "billing.failed" || lg["observed_timestamp"] == nil {
 		t.Fatalf("unexpected log API payload: %+v", lg)
+	}
+}
+
+func TestServerDatadogEndToEndAndAuth(t *testing.T) {
+	engine, err := storage.NewDuckDBEngine(":memory:")
+	if err != nil {
+		t.Fatalf("NewDuckDBEngine: %v", err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	buf := ingest.NewBuffer(100, time.Second, engine)
+	otlp := ingest.NewOTLPHandler(buf)
+	dd := ingest.NewDatadogHandler(buf)
+	api := query.NewAPI(engine, false)
+	api.SetIngestStats(buf)
+
+	authStore, err := auth.NewSQLiteStore(":memory:")
+	if err != nil {
+		t.Fatalf("NewSQLiteStore: %v", err)
+	}
+	t.Cleanup(func() { _ = authStore.Close() })
+	authSvc := auth.NewService(authStore, time.Hour)
+	authSvc.ConfigureIngestAuth([]string{"dd-secret-key"}, true)
+
+	h := NewHandlerWithOptions(otlp, api, auth.NewHandler(authSvc), Options{Datadog: dd})
+
+	// 1. Unauthenticated Datadog routes fail with 401; SPA fallback still serves 200 HTML.
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/v1/validate"},
+		{http.MethodGet, "/info"},
+		{http.MethodPost, "/api/v2/logs"},
+		{http.MethodPost, "/v1/input"},
+		{http.MethodPost, "/v1/input/wrong-key"},
+		{http.MethodPost, "/api/v2/series"},
+		{http.MethodPost, "/api/v1/series"},
+		{http.MethodPost, "/api/v1/distribution_points"},
+		{http.MethodPost, "/api/v1/sketches"},
+		{http.MethodPost, "/v0.4/traces"},
+		{http.MethodPost, "/v0.3/traces"},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("unauth %s %s = %d, want 401", tc.method, tc.path, rec.Code)
+		}
+	}
+
+	spaReq := httptest.NewRequest(http.MethodGet, "/traces", nil)
+	spaRec := httptest.NewRecorder()
+	h.ServeHTTP(spaRec, spaReq)
+	if spaRec.Code != http.StatusOK || !strings.Contains(spaRec.Body.String(), "duckparq") {
+		t.Fatalf("SPA fallback /traces = %d", spaRec.Code)
+	}
+
+	// 2. Validate & /info succeed with DD-API-KEY
+	valReq := httptest.NewRequest(http.MethodGet, "/api/v1/validate", nil)
+	valReq.Header.Set("DD-API-KEY", "dd-secret-key")
+	valRec := httptest.NewRecorder()
+	h.ServeHTTP(valRec, valReq)
+	if valRec.Code != http.StatusOK || !strings.Contains(valRec.Body.String(), `"valid":true`) {
+		t.Fatalf("GET /api/v1/validate = %d (%s)", valRec.Code, valRec.Body.String())
+	}
+
+	infoReq := httptest.NewRequest(http.MethodGet, "/info", nil)
+	infoReq.Header.Set("DD-API-KEY", "dd-secret-key")
+	infoRec := httptest.NewRecorder()
+	h.ServeHTTP(infoRec, infoReq)
+	if infoRec.Code != http.StatusOK || !strings.Contains(infoRec.Body.String(), "/v0.4/traces") {
+		t.Fatalf("GET /info = %d (%s)", infoRec.Code, infoRec.Body.String())
+	}
+
+	// 3. Ingest Datadog MsgPack trace, v2 metric, and gzipped v2 log + /v1/input/{apiKey} log
+	traceBytes, err := msgpack.Marshal([][]map[string]any{
+		{
+			{
+				"trace_id":  uint64(98765),
+				"span_id":   uint64(1111),
+				"parent_id": uint64(0),
+				"name":      "http.request",
+				"resource":  "GET /checkout",
+				"service":   "dd-checkout",
+				"type":      "web",
+				"start":     int64(1700000000_000_000_000),
+				"duration":  int64(42_000_000),
+				"error":     0,
+				"meta":      map[string]string{"env": "prod"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("msgpack.Marshal: %v", err)
+	}
+	trReq := httptest.NewRequest(http.MethodPost, "/v0.4/traces", bytes.NewReader(traceBytes))
+	trReq.Header.Set("Content-Type", "application/msgpack")
+	trReq.Header.Set("DD-API-KEY", "dd-secret-key")
+	trRec := httptest.NewRecorder()
+	h.ServeHTTP(trRec, trReq)
+	if trRec.Code != http.StatusOK {
+		t.Fatalf("POST /v0.4/traces = %d (%s)", trRec.Code, trRec.Body.String())
+	}
+
+	metReq := httptest.NewRequest(http.MethodPost, "/api/v2/series", strings.NewReader(`{
+		"series": [{
+			"metric": "checkout.orders",
+			"type": 1,
+			"points": [{"timestamp": 1700000000, "value": 5}],
+			"tags": ["service:dd-checkout", "env:prod"]
+		}]
+	}`))
+	metReq.Header.Set("Content-Type", "application/json")
+	metReq.Header.Set("DD-API-KEY", "dd-secret-key")
+	metRec := httptest.NewRecorder()
+	h.ServeHTTP(metRec, metReq)
+	if metRec.Code != http.StatusAccepted {
+		t.Fatalf("POST /api/v2/series = %d (%s)", metRec.Code, metRec.Body.String())
+	}
+
+	var logGz bytes.Buffer
+	gz := gzip.NewWriter(&logGz)
+	_, _ = gz.Write([]byte(`[{"message":"checkout ok","service":"dd-checkout","status":"info","dd.trace_id":"98765","dd.span_id":"1111","ddtags":"env:prod"}]`))
+	_ = gz.Close()
+
+	logReq := httptest.NewRequest(http.MethodPost, "/api/v2/logs", &logGz)
+	logReq.Header.Set("Content-Type", "application/json")
+	logReq.Header.Set("Content-Encoding", "gzip")
+	logReq.Header.Set("DD-API-KEY", "dd-secret-key")
+	logRec := httptest.NewRecorder()
+	h.ServeHTTP(logRec, logReq)
+	if logRec.Code != http.StatusAccepted {
+		t.Fatalf("POST /api/v2/logs = %d (%s)", logRec.Code, logRec.Body.String())
+	}
+
+	pathLogReq := httptest.NewRequest(http.MethodPost, "/v1/input/dd-secret-key", strings.NewReader(`{"message":"legacy input","service":"dd-checkout","status":"warn"}`))
+	pathLogReq.Header.Set("Content-Type", "application/json")
+	pathLogRec := httptest.NewRecorder()
+	h.ServeHTTP(pathLogRec, pathLogReq)
+	if pathLogRec.Code != http.StatusAccepted {
+		t.Fatalf("POST /v1/input/{apiKey} = %d (%s)", pathLogRec.Code, pathLogRec.Body.String())
+	}
+
+	// OTLP route still works alongside Datadog routes
+	otlpReq := httptest.NewRequest(http.MethodPost, "/v1/traces", strings.NewReader("{}"))
+	otlpReq.Header.Set("Content-Type", "application/json")
+	otlpReq.Header.Set("DD-API-KEY", "dd-secret-key")
+	otlpRec := httptest.NewRecorder()
+	h.ServeHTTP(otlpRec, otlpReq)
+	if otlpRec.Code != http.StatusOK {
+		t.Fatalf("POST /v1/traces = %d", otlpRec.Code)
+	}
+
+	if err := buf.Flush(t.Context()); err != nil {
+		t.Fatalf("buf.Flush: %v", err)
+	}
+
+	// 4. Query DuckDB via /api/v1/* and verify correlated trace_id & span_id
+	setupRec := httptest.NewRecorder()
+	h.ServeHTTP(setupRec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/setup", strings.NewReader(`{"password":"dd-e2e-admin-password"}`)))
+	cookie := setupRec.Result().Cookies()[0]
+
+	queryMap := func(path string) map[string]any {
+		t.Helper()
+		qReq := httptest.NewRequest(http.MethodGet, path, nil)
+		qReq.AddCookie(cookie)
+		qRec := httptest.NewRecorder()
+		h.ServeHTTP(qRec, qReq)
+		if qRec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d", path, qRec.Code)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(qRec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("unmarshal %s: %v", path, err)
+		}
+		return out
+	}
+
+	traces := queryMap("/api/v1/traces?service=dd-checkout")
+	if traces["count"] != float64(1) {
+		t.Fatalf("expected 1 trace span, got %+v", traces)
+	}
+	sp := traces["spans"].([]any)[0].(map[string]any)
+
+	metrics := queryMap("/api/v1/metrics?service=dd-checkout")
+	if metrics["count"] != float64(1) {
+		t.Fatalf("expected 1 metric, got %+v", metrics)
+	}
+
+	logs := queryMap("/api/v1/logs?service=dd-checkout")
+	if logs["count"] != float64(2) {
+		t.Fatalf("expected 2 logs, got %+v", logs)
+	}
+	var correlated bool
+	for _, item := range logs["logs"].([]any) {
+		lg := item.(map[string]any)
+		if lg["trace_id"] == sp["trace_id"] && lg["span_id"] == sp["span_id"] && lg["trace_id"] != "" {
+			correlated = true
+		}
+	}
+	if !correlated {
+		t.Fatalf("expected correlated trace_id/span_id between span (%v/%v) and logs (%+v)", sp["trace_id"], sp["span_id"], logs["logs"])
 	}
 }

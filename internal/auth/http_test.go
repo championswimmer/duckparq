@@ -31,6 +31,10 @@ func newTestAuthMux(t *testing.T) (*Handler, *Service, *http.ServeMux) {
 	mux.HandleFunc("POST /v1/ingest-test", h.RequireIngestAuth(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}))
+	mux.HandleFunc("POST /v1/input/{apiKey}", h.RequireIngestAuth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("GET /api/v1/validate", h.RequireIngestAuth(h.HandleValidate))
 	mux.HandleFunc("GET /api/v1/protected", h.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		u, ok := UserFromContext(r.Context())
 		if !ok {
@@ -345,5 +349,85 @@ func TestHTTPIngestKeyManagementAndMiddleware(t *testing.T) {
 	mux.ServeHTTP(envOKRec, envOK)
 	if envOKRec.Code != http.StatusOK {
 		t.Fatalf("env key ingest = %d, want 200", envOKRec.Code)
+	}
+}
+
+func TestHTTPDatadogAPIKeyAndValidate(t *testing.T) {
+	_, svc, mux := newTestAuthMux(t)
+
+	// Unconfigured dev mode: /api/v1/validate returns 200 {"valid": true}.
+	devValReq := httptest.NewRequest(http.MethodGet, "/api/v1/validate", nil)
+	devValRec := httptest.NewRecorder()
+	mux.ServeHTTP(devValRec, devValReq)
+	if devValRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/validate in dev mode = %d, want 200", devValRec.Code)
+	}
+	if devValRec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("expected Cache-Control: no-store, got %q", devValRec.Header().Get("Cache-Control"))
+	}
+	var devBody map[string]bool
+	if err := json.Unmarshal(devValRec.Body.Bytes(), &devBody); err != nil || !devBody["valid"] {
+		t.Fatalf("unexpected validate response: %s", devValRec.Body.String())
+	}
+
+	// Enable ingest auth with env key + SQLite key.
+	svc.ConfigureIngestAuth([]string{"dd-env-secret"}, true)
+	_, dbKey, err := svc.CreateIngestKey(t.Context(), "dd-agent")
+	if err != nil {
+		t.Fatalf("CreateIngestKey: %v", err)
+	}
+
+	for _, key := range []string{"dd-env-secret", dbKey} {
+		// DD-API-KEY header on /api/v1/validate
+		valReq := httptest.NewRequest(http.MethodGet, "/api/v1/validate", nil)
+		valReq.Header.Set("DD-API-KEY", key)
+		valRec := httptest.NewRecorder()
+		mux.ServeHTTP(valRec, valReq)
+		if valRec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/validate with DD-API-KEY = %d, want 200", valRec.Code)
+		}
+		var valBody map[string]bool
+		if err := json.Unmarshal(valRec.Body.Bytes(), &valBody); err != nil || !valBody["valid"] {
+			t.Fatalf("unexpected validate payload: %s", valRec.Body.String())
+		}
+
+		// dd-api-key query param on ingest
+		qReq := httptest.NewRequest(http.MethodPost, "/v1/ingest-test?dd-api-key="+key, nil)
+		qRec := httptest.NewRecorder()
+		mux.ServeHTTP(qRec, qReq)
+		if qRec.Code != http.StatusOK {
+			t.Fatalf("POST with dd-api-key query = %d, want 200", qRec.Code)
+		}
+
+		// /v1/input/{apiKey} path param on ingest
+		pReq := httptest.NewRequest(http.MethodPost, "/v1/input/"+key, nil)
+		pRec := httptest.NewRecorder()
+		mux.ServeHTTP(pRec, pReq)
+		if pRec.Code != http.StatusOK {
+			t.Fatalf("POST /v1/input/{apiKey} = %d, want 200", pRec.Code)
+		}
+	}
+
+	// Missing or invalid keys return 401 on /api/v1/validate and ingest routes.
+	for _, tc := range []struct {
+		method string
+		target string
+		hdrKey string
+		hdrVal string
+	}{
+		{http.MethodGet, "/api/v1/validate", "", ""},
+		{http.MethodGet, "/api/v1/validate", "DD-API-KEY", "wrong-key"},
+		{http.MethodPost, "/v1/ingest-test?dd-api-key=wrong-key", "", ""},
+		{http.MethodPost, "/v1/input/wrong-key", "", ""},
+	} {
+		req := httptest.NewRequest(tc.method, tc.target, nil)
+		if tc.hdrKey != "" {
+			req.Header.Set(tc.hdrKey, tc.hdrVal)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s %s (%s=%q) = %d, want 401", tc.method, tc.target, tc.hdrKey, tc.hdrVal, rec.Code)
+		}
 	}
 }
