@@ -18,6 +18,8 @@ import { Logs } from "./pages/Logs";
 import { Onboarding } from "./pages/Onboarding";
 import { Login } from "./pages/Login";
 import { type AuthStatus, fetchAuthStatus, logoutAdmin } from "./lib/auth";
+import { BrandMark } from "./components/BrandMark";
+import { ThemeToggle } from "./components/ThemeToggle";
 
 type Tab = "overview" | "traces" | "metrics" | "logs";
 
@@ -115,11 +117,14 @@ export function App() {
 
   if (authLoading && !auth) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-950 px-4 text-zinc-100">
+      <div className="relative flex min-h-screen items-center justify-center bg-dp-canvas px-4 text-dp-primary">
+        <div className="absolute top-4 right-4">
+          <ThemeToggle />
+        </div>
         <div className="flex flex-col items-center gap-3 text-center">
-          <img src="/favicon.svg" alt="duckparq logo" className="h-10 w-10" />
-          <div className="flex items-center gap-2 text-sm text-zinc-400">
-            <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+          <BrandMark size="md" />
+          <div className="flex items-center gap-2 font-mono text-xs text-dp-secondary">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-dp-accent" />
             <span>Connecting to duckparq...</span>
           </div>
         </div>
@@ -129,20 +134,25 @@ export function App() {
 
   if (authError || !auth) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-950 px-4 text-zinc-100">
-        <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900/70 p-6 text-center shadow-2xl sm:p-8">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-zinc-800 bg-zinc-950">
-            <WifiOff className="h-5 w-5 text-amber-400" />
+      <div className="relative flex min-h-screen items-center justify-center bg-dp-canvas px-4 text-dp-primary">
+        <div className="absolute top-4 right-4">
+          <ThemeToggle />
+        </div>
+        <div className="w-full max-w-md rounded-2xl border border-dp-subtle bg-dp-surface p-6 text-center shadow-[0_1px_3px_rgba(38,45,58,0.06)] sm:p-8 dark:shadow-none">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-dp-subtle bg-dp-inset">
+            <WifiOff className="h-5 w-5 text-dp-accent-ink" />
           </div>
-          <h1 className="mt-4 text-lg font-semibold text-zinc-100">Backend Unreachable</h1>
-          <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+          <h1 className="mt-4 text-lg font-semibold tracking-tight text-dp-heading">
+            Backend Unreachable
+          </h1>
+          <p className="mt-1.5 text-xs leading-relaxed text-dp-secondary">
             {authError || "Could not verify authentication status with the duckparq server."}
           </p>
           <button
             type="button"
             onClick={() => void refreshAuth()}
             disabled={authLoading}
-            className="mt-5 inline-flex items-center gap-2 rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-60"
+            className="mt-5 inline-flex items-center gap-2 rounded-lg bg-dp-cta px-4 py-2 text-sm font-semibold text-dp-cta-ink transition duration-150 hover:bg-dp-cta-hover disabled:opacity-60"
           >
             <RefreshCw className={`h-4 w-4 ${authLoading ? "animate-spin" : ""}`} />
             <span>Retry</span>
@@ -166,20 +176,17 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      <header className="border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <img src="/favicon.svg" alt="duckparq logo" className="h-8 w-8" />
-            <div>
-              <span className="text-base font-semibold tracking-tight">duckparq</span>
-              <span className="ml-2 rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-400">
-                skeleton
-              </span>
-            </div>
+    <div className="min-h-screen bg-dp-canvas text-dp-primary">
+      <header className="sticky top-0 z-20 border-b border-dp-subtle bg-dp-surface/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <BrandMark size="sm" />
+            <span className="rounded-full border border-dp-subtle bg-dp-elevated px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink">
+              skeleton
+            </span>
           </div>
 
-          <nav className="flex items-center gap-1">
+          <nav className="order-3 flex w-full items-center gap-1 overflow-x-auto border-t border-dp-subtle pt-2.5 md:order-2 md:w-auto md:border-t-0 md:pt-0">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = tab === item.id;
@@ -188,10 +195,10 @@ export function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setTab(item.id)}
-                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition ${
+                  className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm transition duration-150 ${
                     isActive
-                      ? "bg-zinc-800 text-amber-300"
-                      : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+                      ? "border-dp-nav-active-border bg-dp-nav-active font-medium text-dp-nav-active-ink"
+                      : "border-transparent text-dp-secondary hover:bg-dp-elevated hover:text-dp-primary"
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -201,25 +208,27 @@ export function App() {
             })}
           </nav>
 
-          <div className="flex items-center gap-3 text-xs">
-            <div className="flex items-center gap-2">
+          <div className="order-2 flex items-center gap-2.5 text-xs md:order-3">
+            <div className="hidden items-center gap-2 rounded-full border border-dp-subtle bg-dp-inset px-2.5 py-1 sm:inline-flex">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  health?.status === "ok" ? "bg-emerald-400" : "bg-zinc-600"
+                  health?.status === "ok" ? "bg-dp-ok" : "bg-dp-muted"
                 }`}
               />
-              <span className="text-zinc-400">
+              <span className="font-mono text-[11px] tabular-nums text-dp-secondary">
                 {health?.status === "ok"
                   ? `API online · S3 ${health.s3Enabled ? "on" : "stub"}`
                   : "API offline"}
               </span>
             </div>
 
+            <ThemeToggle />
+
             <button
               type="button"
               onClick={() => void handleLogout()}
               disabled={loggingOut}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-dp-default bg-dp-elevated/60 px-2.5 py-1.5 text-xs font-medium text-dp-secondary transition duration-150 hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary disabled:opacity-50"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>{loggingOut ? "Signing out..." : "Sign out"}</span>
@@ -232,12 +241,12 @@ export function App() {
         {auth.envPasswordActive && !envWarningDismissed && (
           <div
             role="status"
-            className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-xs text-amber-200"
+            className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-dp-warn-border bg-dp-warn-bg px-4 py-3 text-xs text-dp-warn-ink"
           >
             <div className="flex items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-dp-warn-ink" />
               <p className="leading-relaxed">
-                <span className="font-semibold text-amber-300">DUCKPARQ_ADMIN_PASSWORD</span> is
+                <span className="font-mono font-semibold">DUCKPARQ_ADMIN_PASSWORD</span> is
                 currently set in plaintext in the server environment. Now that the salted hash is
                 persisted in the local DB, consider unsetting it or relying on Trust-on-First-Use
                 setup.
@@ -247,7 +256,7 @@ export function App() {
               type="button"
               onClick={() => setEnvWarningDismissed(true)}
               aria-label="Dismiss warning"
-              className="rounded p-1 text-amber-300/70 transition hover:bg-amber-400/10 hover:text-amber-200"
+              className="rounded p-1 text-dp-warn-ink/80 transition duration-150 hover:bg-dp-butter-soft hover:text-dp-warn-ink"
             >
               <X className="h-4 w-4" />
             </button>

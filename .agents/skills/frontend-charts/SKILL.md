@@ -22,6 +22,8 @@ description: >-
 2. **API Integration**:
    - Keep `vite.config.ts` proxying `/api` and `/v1` to `http://localhost:8080` during local dev.
    - Keep UI requests relative (`/api/v1/...`) so single-binary/static serving in production works on any domain.
+3. **Visual Design & Theming**:
+   - Follow the `design-guidelines` skill (`.agents/skills/design-guidelines/SKILL.md`), specifically `references/dashboard-app.md` and `references/data-visualization.md`, for colors, typography, light/dark theming, and uPlot series palettes.
 
 ## Verification
 
