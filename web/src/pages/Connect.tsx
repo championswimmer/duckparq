@@ -96,14 +96,14 @@ function CopyButton({
       onClick={() => void handleCopy()}
       className={
         variant === "primary"
-          ? "inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-amber-300"
-          : "inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800"
+          ? "inline-flex items-center gap-1.5 rounded-lg bg-dp-cta px-3 py-1.5 text-xs font-semibold text-dp-cta-ink transition duration-150 hover:bg-dp-cta-hover focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none"
+          : "inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-dp-default bg-dp-elevated/60 px-2.5 py-1 text-xs font-medium text-dp-secondary transition duration-150 hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary focus-visible:border-dp-focus focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none"
       }
     >
       {copied ? (
         <>
-          <Check className="h-3.5 w-3.5 text-emerald-500" />
-          <span>Copied</span>
+          <Check className={variant === "primary" ? "h-3.5 w-3.5" : "h-3.5 w-3.5 text-dp-ok"} />
+          <span className={variant === "primary" ? undefined : "text-dp-ok-ink"}>Copied</span>
         </>
       ) : (
         <>
@@ -125,15 +125,15 @@ function SnippetCard({
   code: string;
 }) {
   return (
-    <div className="flex flex-col rounded-xl border border-zinc-800 bg-zinc-900/60">
-      <div className="flex items-start justify-between gap-3 border-b border-zinc-800/80 px-4 py-3">
+    <div className="flex flex-col overflow-hidden rounded-xl border border-dp-subtle bg-dp-surface shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+      <div className="flex items-start justify-between gap-3 border-b border-dp-subtle px-4 py-3">
         <div>
-          <h3 className="text-sm font-medium text-zinc-100">{title}</h3>
-          <p className="mt-0.5 text-xs text-zinc-400">{subtitle}</p>
+          <h3 className="text-sm font-semibold tracking-tight text-dp-heading">{title}</h3>
+          <p className="mt-0.5 text-xs text-dp-secondary">{subtitle}</p>
         </div>
         <CopyButton value={code} />
       </div>
-      <pre className="overflow-x-auto p-4 font-mono text-xs leading-relaxed text-zinc-200">
+      <pre className="flex-1 overflow-x-auto bg-dp-inset p-4 font-mono text-xs leading-relaxed text-dp-primary">
         <code>{code}</code>
       </pre>
     </div>
@@ -263,12 +263,19 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-100">
+          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink">
+            05 // Connect &amp; Ingest Keys
+          </p>
+          <h1 className="mt-1 text-xl font-semibold tracking-tight text-dp-heading">
             Connect &amp; Ingest Keys
           </h1>
-          <p className="mt-1 text-sm text-zinc-400">
+          <p className="mt-1 text-sm text-dp-secondary">
             Create API keys for external apps and copy pre-configured OpenTelemetry &amp; Datadog
-            snippets for <span className="font-mono text-zinc-200">{origin}</span>.
+            snippets for{" "}
+            <code className="rounded border border-dp-subtle bg-dp-inset px-1.5 py-0.5 font-mono text-xs text-dp-accent-ink">
+              {origin}
+            </code>
+            .
           </p>
         </div>
 
@@ -276,7 +283,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           type="button"
           onClick={() => void loadIngestKeys()}
           disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-dp-default bg-dp-surface px-3 py-1.5 text-xs font-medium text-dp-secondary transition duration-150 hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           <span>Refresh</span>
@@ -286,9 +293,9 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+          className="flex items-start gap-2.5 rounded-xl border border-dp-err-border bg-dp-err-bg px-4 py-3 text-xs text-dp-err-ink"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-dp-err" />
           <span>{error}</span>
         </div>
       )}
@@ -296,18 +303,23 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
       {status && !status.ingestAuthActive && (
         <div
           role="status"
-          className="flex items-start gap-3 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3.5 text-xs text-amber-100"
+          className="flex items-start gap-3 rounded-xl border border-dp-warn-border bg-dp-warn-bg px-4 py-3.5 text-xs text-dp-warn-ink"
         >
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-dp-warn-ink" />
           <div className="space-y-1 leading-relaxed">
-            <p className="font-semibold text-amber-300">
+            <p className="font-semibold text-dp-warn-ink">
               Warning: Ingest endpoints are currently unauthenticated
             </p>
-            <p className="text-amber-200/90">
-              Any client that can reach <code className="font-mono">/v1/*</code> can currently send
-              telemetry without an API key. Create an ingest key below or set{" "}
-              <code className="font-mono">DUCKPARQ_INGEST_AUTH_REQUIRED=true</code> in the server
-              environment to require authentication.
+            <p className="text-dp-warn-ink">
+              Any client that can reach{" "}
+              <code className="rounded bg-dp-surface/70 px-1 py-0.5 font-mono font-semibold text-dp-warn-ink">
+                /v1/*
+              </code>{" "}
+              can currently send telemetry without an API key. Create an ingest key below or set{" "}
+              <code className="rounded bg-dp-surface/70 px-1 py-0.5 font-mono font-semibold text-dp-warn-ink">
+                DUCKPARQ_INGEST_AUTH_REQUIRED=true
+              </code>{" "}
+              in the server environment to require authentication.
             </p>
           </div>
         </div>
@@ -315,54 +327,70 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
 
       {/* Live ingest auth status summary */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
-          <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-            Ingest Auth Status
-          </p>
+        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted">
+              Ingest Auth Status
+            </p>
+            <span
+              className={`h-2 w-2 rounded-full ${
+                status?.ingestAuthActive ? "bg-dp-ok" : "bg-dp-accent"
+              }`}
+              aria-hidden="true"
+            />
+          </div>
           <div className="mt-2 flex items-center gap-2">
             {loading && !status ? (
-              <Loader2 className="h-4 w-4 animate-spin text-zinc-400" />
+              <Loader2 className="h-4 w-4 animate-spin text-dp-muted" />
             ) : status?.ingestAuthActive ? (
               <>
-                <ShieldCheck className="h-5 w-5 text-emerald-400" />
-                <span className="text-lg font-semibold text-emerald-300">Protected</span>
+                <ShieldCheck className="h-5 w-5 text-dp-ok" />
+                <span className="text-lg font-semibold text-dp-ok-ink">Protected</span>
               </>
             ) : (
               <>
-                <AlertTriangle className="h-5 w-5 text-amber-400" />
-                <span className="text-lg font-semibold text-amber-300">Open (Unauthenticated)</span>
+                <AlertTriangle className="h-5 w-5 text-dp-warn-ink" />
+                <span className="text-lg font-semibold text-dp-warn-ink">
+                  Open (Unauthenticated)
+                </span>
               </>
             )}
           </div>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1.5 font-mono text-xs text-dp-secondary">
             {status?.ingestAuthRequired
               ? "DUCKPARQ_INGEST_AUTH_REQUIRED=true (enforced)"
               : "DUCKPARQ_INGEST_AUTH_REQUIRED=false (activates when keys exist)"}
           </p>
         </div>
 
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
-          <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-            Active DB Keys
-          </p>
-          <p className="mt-2 text-2xl font-semibold text-zinc-100">
+        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted">
+              Active DB Keys
+            </p>
+            <span className="h-2 w-2 rounded-full bg-dp-accent" aria-hidden="true" />
+          </div>
+          <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-dp-heading">
             {status ? activeKeyCount : "—"}
           </p>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1.5 font-mono text-xs text-dp-secondary">
             {status
               ? `${keys.length} total key${keys.length === 1 ? "" : "s"} managed in SQLite`
               : "Loading key store..."}
           </p>
         </div>
 
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
-          <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-            Environment Keys
-          </p>
-          <p className="mt-2 text-2xl font-semibold text-zinc-100">
+        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted">
+              Environment Keys
+            </p>
+            <span className="h-2 w-2 rounded-full bg-dp-mist" aria-hidden="true" />
+          </div>
+          <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-dp-heading">
             {status ? status.envKeyCount : "—"}
           </p>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1.5 font-mono text-xs text-dp-secondary">
             Via <code className="font-mono">DUCKPARQ_INGEST_TOKEN</code> /{" "}
             <code className="font-mono">DUCKPARQ_INGEST_API_KEYS</code>
           </p>
@@ -370,12 +398,14 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
       </div>
 
       {/* Create key + one-time token display */}
-      <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5">
+      <section className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
         <div className="flex items-center gap-2">
-          <KeyRound className="h-4 w-4 text-amber-400" />
-          <h2 className="text-base font-semibold text-zinc-100">Ingest API Keys</h2>
+          <KeyRound className="h-4 w-4 text-dp-accent-ink" />
+          <h2 className="text-base font-semibold tracking-tight text-dp-heading">
+            Ingest API Keys
+          </h2>
         </div>
-        <p className="mt-1 text-xs text-zinc-400">
+        <p className="mt-1 text-xs text-dp-secondary">
           Tokens are hashed with SHA-256 before storage. Create one key per application or
           environment so you can rotate or revoke access independently.
         </p>
@@ -391,12 +421,12 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
             onChange={(e) => setKeyName(e.target.value)}
             maxLength={MAX_KEY_NAME_LENGTH}
             placeholder="e.g. billing-api-prod, vercel-web, external-collector"
-            className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-sm text-zinc-100 placeholder-zinc-600 focus:border-amber-400/70 focus:outline-none"
+            className="flex-1 rounded-lg border border-dp-default bg-dp-inset px-3.5 py-2 text-sm text-dp-primary placeholder:text-dp-muted transition duration-150 focus:border-dp-focus focus:ring-2 focus:ring-dp-focus-ring focus:outline-none"
           />
           <button
             type="submit"
             disabled={creating || !keyName.trim()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-dp-cta px-4 py-2 text-sm font-semibold text-dp-cta-ink transition duration-150 hover:bg-dp-cta-hover disabled:cursor-not-allowed disabled:bg-dp-elevated disabled:text-dp-muted"
           >
             {creating ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -410,9 +440,9 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
         {createError && (
           <div
             role="alert"
-            className="mt-3 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+            className="mt-3 flex items-start gap-2 rounded-lg border border-dp-err-border bg-dp-err-bg px-3 py-2 text-xs text-dp-err-ink"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-dp-err" />
             <span>{createError}</span>
           </div>
         )}
@@ -420,18 +450,19 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
         {revealedKey && (
           <div
             role="status"
-            className="mt-4 rounded-xl border border-amber-400/40 bg-amber-400/10 p-4"
+            className="mt-4 rounded-xl border border-dp-warn-border bg-dp-warn-bg p-4 text-dp-warn-ink"
           >
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-dp-warn-ink" />
                 <div>
-                  <p className="text-sm font-semibold text-amber-200">
+                  <p className="text-sm font-semibold text-dp-warn-ink">
                     Copy your new ingest key for &ldquo;{revealedKey.key.name}&rdquo;
                   </p>
-                  <p className="mt-0.5 text-xs text-amber-200/80">
-                    This <code className="font-mono">dpq_...</code> token is shown only once and
-                    cannot be retrieved again after you dismiss this notice or leave the page.
+                  <p className="mt-0.5 text-xs text-dp-warn-ink">
+                    This <code className="font-mono font-semibold">dpq_...</code> token is shown
+                    only once and cannot be retrieved again after you dismiss this notice or leave
+                    the page.
                   </p>
                 </div>
               </div>
@@ -439,14 +470,14 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
                 type="button"
                 onClick={() => setRevealedKey(null)}
                 aria-label="Dismiss one-time token banner"
-                className="rounded p-1 text-amber-300/70 transition hover:bg-amber-400/10 hover:text-amber-200"
+                className="rounded p-1 text-dp-warn-ink/80 transition duration-150 hover:bg-dp-butter-soft hover:text-dp-warn-ink"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-400/30 bg-zinc-950/90 px-3.5 py-2.5">
-              <code className="break-all font-mono text-xs text-amber-200">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dp-warn-border bg-dp-inset px-3.5 py-2.5">
+              <code className="break-all font-mono text-xs text-dp-primary">
                 {revealedKey.token}
               </code>
               <CopyButton value={revealedKey.token} label="Copy token" variant="primary" />
@@ -457,27 +488,27 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
         {revokeError && (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+            className="mt-4 flex items-start gap-2 rounded-lg border border-dp-err-border bg-dp-err-bg px-3 py-2 text-xs text-dp-err-ink"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-dp-err" />
             <span>{revokeError}</span>
           </div>
         )}
 
         <div className="mt-5 overflow-x-auto">
           {loading && !status ? (
-            <div className="flex items-center gap-2 py-6 text-xs text-zinc-400">
-              <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+            <div className="flex items-center gap-2 py-6 font-mono text-xs text-dp-secondary">
+              <Loader2 className="h-4 w-4 animate-spin text-dp-accent" />
               <span>Loading ingest keys...</span>
             </div>
           ) : keys.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/50 px-4 py-6 text-center text-xs text-zinc-500">
+            <div className="rounded-lg border border-dashed border-dp-default bg-dp-inset px-4 py-6 text-center text-xs text-dp-secondary">
               No database ingest keys created yet. Create one above to authenticate external apps.
             </div>
           ) : (
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-zinc-800 text-zinc-400">
+                <tr className="border-b border-dp-subtle font-mono text-[11px] uppercase tracking-[0.06em] text-dp-muted">
                   <th className="py-2.5 pr-4 font-medium">Name</th>
                   <th className="py-2.5 pr-4 font-medium">Key Prefix</th>
                   <th className="py-2.5 pr-4 font-medium">Status</th>
@@ -486,43 +517,45 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
                   <th className="py-2.5 text-right font-medium">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-800/70">
+              <tbody className="divide-y divide-dp-subtle">
                 {keys.map((item) => {
                   const isRevoked = Boolean(item.revokedAt);
                   const isConfirming = confirmRevokeId === item.id;
                   const isRevoking = revokingId === item.id;
 
                   return (
-                    <tr key={item.id} className="text-zinc-200">
-                      <td className="py-3 pr-4 font-medium text-zinc-100">{item.name}</td>
-                      <td className="py-3 pr-4 font-mono text-zinc-300">{item.keyPrefix}...</td>
+                    <tr key={item.id} className="text-dp-primary transition-colors hover:bg-dp-elevated/40">
+                      <td className="py-3 pr-4 font-medium text-dp-primary">{item.name}</td>
+                      <td className="py-3 pr-4 font-mono tabular-nums text-dp-accent-ink">
+                        {item.keyPrefix}...
+                      </td>
                       <td className="py-3 pr-4">
                         {isRevoked ? (
-                          <span className="inline-flex items-center rounded-full border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-[11px] font-medium text-zinc-400">
+                          <span className="inline-flex items-center rounded-full border border-dp-default bg-dp-elevated px-2 py-0.5 font-mono text-[11px] font-medium text-dp-muted">
                             Revoked
                           </span>
                         ) : (
-                          <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                          <span className="inline-flex items-center rounded-full border border-dp-ok-border bg-dp-ok-bg px-2 py-0.5 font-mono text-[11px] font-medium text-dp-ok-ink">
                             Active
                           </span>
                         )}
                       </td>
-                      <td className="py-3 pr-4 text-zinc-400">
+                      <td className="py-3 pr-4 font-mono tabular-nums text-dp-secondary">
                         {formatTimestamp(item.createdAt)}
                       </td>
-                      <td className="py-3 pr-4 text-zinc-400">
+                      <td className="py-3 pr-4 font-mono tabular-nums text-dp-secondary">
                         {formatTimestamp(item.revokedAt)}
                       </td>
                       <td className="py-3 text-right">
                         {isRevoked ? (
-                          <span className="text-zinc-600">—</span>
+                          <span className="text-dp-muted">—</span>
                         ) : isConfirming ? (
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => void handleRevokeKey(item.id)}
                               disabled={isRevoking}
-                              className="rounded-md bg-rose-500 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-400 disabled:opacity-50"
+                              className="rounded-md bg-dp-err px-2.5 py-1 text-[11px] font-semibold text-dp-surface transition duration-150 hover:opacity-90 disabled:opacity-50"
                             >
                               {isRevoking ? "Revoking..." : "Confirm"}
                             </button>
@@ -530,7 +563,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
                               type="button"
                               onClick={() => setConfirmRevokeId(null)}
                               disabled={isRevoking}
-                              className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300 transition hover:bg-zinc-800"
+                              className="rounded-md border border-dp-default bg-dp-surface px-2 py-1 text-[11px] font-medium text-dp-secondary transition duration-150 hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary"
                             >
                               Cancel
                             </button>
@@ -542,7 +575,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
                               setRevokeError(null);
                               setConfirmRevokeId(item.id);
                             }}
-                            className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200"
+                            className="inline-flex items-center gap-1 rounded-md border border-dp-default bg-dp-surface px-2.5 py-1 text-[11px] font-medium text-dp-secondary transition duration-150 hover:border-dp-err-border hover:bg-dp-err-bg hover:text-dp-err-ink"
                           >
                             <Trash2 className="h-3 w-3" />
                             <span>Revoke</span>
@@ -563,13 +596,14 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-amber-400" />
-              <h2 className="text-base font-semibold text-zinc-100">
+              <Terminal className="h-4 w-4 text-dp-accent-ink" />
+              <h2 className="text-base font-semibold tracking-tight text-dp-heading">
                 Telemetry Connection Snippets
               </h2>
             </div>
-            <p className="mt-1 text-xs text-zinc-400">
-              Pre-filled with your current endpoint (<code className="font-mono">{origin}</code>)
+            <p className="mt-1 text-xs text-dp-secondary">
+              Pre-filled with your current endpoint (
+              <code className="font-mono text-dp-accent-ink">{origin}</code>)
               {revealedKey
                 ? ` and newly created key "${revealedKey.key.name}".`
                 : ". Create or paste a token to populate snippets."}
@@ -579,7 +613,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           <div className="w-full sm:w-80">
             <label
               htmlFor="snippet-token-input"
-              className="block text-[11px] font-medium text-zinc-400"
+              className="block text-[11px] font-medium text-dp-secondary"
             >
               Token used in snippets
             </label>
@@ -589,7 +623,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
               value={snippetTokenOverride}
               onChange={(e) => setSnippetTokenOverride(e.target.value)}
               placeholder={revealedKey?.token ?? "dpq_... (paste token or create one above)"}
-              className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-amber-400/70 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-dp-default bg-dp-inset px-3 py-1.5 font-mono text-xs text-dp-primary placeholder:text-dp-muted transition duration-150 focus:border-dp-focus focus:ring-2 focus:ring-dp-focus-ring focus:outline-none"
             />
           </div>
         </div>
@@ -617,25 +651,27 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           />
         </div>
 
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
+        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
-              <Server className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <Server className="mt-0.5 h-4 w-4 shrink-0 text-dp-accent-ink" />
               <div>
-                <h3 className="text-sm font-medium text-zinc-100">
+                <h3 className="text-sm font-semibold tracking-tight text-dp-heading">
                   Same-Project Railway Private Network
                 </h3>
-                <p className="mt-0.5 text-xs text-zinc-400">
+                <p className="mt-0.5 text-xs text-dp-secondary">
                   Services running in the same Railway project can send OTLP gRPC/HTTP, Datadog
                   APM, and DogStatsD directly to{" "}
-                  <code className="font-mono text-zinc-200">otel-collector.railway.internal</code>{" "}
+                  <code className="rounded border border-dp-subtle bg-dp-inset px-1 py-0.5 font-mono text-[11px] text-dp-accent-ink">
+                    otel-collector.railway.internal
+                  </code>{" "}
                   without exposing collector ports publicly.
                 </p>
               </div>
             </div>
             <CopyButton value={railwayInternalSnippet} />
           </div>
-          <pre className="mt-3 overflow-x-auto rounded-lg border border-zinc-800/80 bg-zinc-950/70 p-3 font-mono text-xs leading-relaxed text-zinc-300">
+          <pre className="mt-3 overflow-x-auto rounded-lg border border-dp-subtle bg-dp-inset p-3.5 font-mono text-xs leading-relaxed text-dp-primary">
             <code>{railwayInternalSnippet}</code>
           </pre>
         </div>
