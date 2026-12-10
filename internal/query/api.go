@@ -3,14 +3,18 @@ package query
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/storage"
+	"github.com/championswimmer/duckparq/internal/tags"
 )
 
 // IngestStatsProvider supplies live ingest buffer and flush counters.
@@ -18,16 +22,18 @@ type IngestStatsProvider interface {
 	Stats() ingest.Stats
 }
 
-// API exposes read-only REST endpoints for the React + uPlot dashboard.
+// API exposes REST endpoints for the React + uPlot dashboard.
 type API struct {
+	registry  *tags.Registry
 	engine    storage.Engine
 	s3Enabled bool
 	stats     IngestStatsProvider
 }
 
 // NewAPI creates a Query API backed by the storage Engine.
-func NewAPI(engine storage.Engine, s3Enabled bool) *API {
+func NewAPI(engine storage.Engine, s3Enabled bool, registry *tags.Registry) *API {
 	return &API{
+		registry:  registry,
 		engine:    engine,
 		s3Enabled: s3Enabled,
 	}
@@ -60,31 +66,52 @@ func (a *API) statusPayload() map[string]any {
 }
 
 func (a *API) HandleServices(w http.ResponseWriter, r *http.Request) {
-	params, err := parseParams(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	params, registry, ok := a.queryParams(w, r, true)
+	if !ok {
 		return
 	}
-
-	var services []string
-	if sq, ok := a.engine.(storage.ServiceQueryer); ok && (!params.Start.IsZero() || !params.End.IsZero()) {
-		services, err = sq.ServicesWithParams(r.Context(), params)
-	} else {
-		services, err = a.engine.Services(r.Context())
-	}
+	seen, err := a.engine.ServiceLastSeen(r.Context(), params)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"services": services,
-	})
+	all := make(map[string]bool, len(seen))
+	for name := range seen {
+		all[name] = true
+	}
+	// Time-bounded discovery only includes services observed in that window.
+	if params.Start.IsZero() && params.End.IsZero() {
+		names := params.TaggedServices
+		if names == nil {
+			names = slices.Collect(maps.Keys(registry))
+		}
+		for _, name := range names {
+			if params.Service == "" || name == params.Service {
+				all[name] = true
+			}
+		}
+	}
+	names := slices.Sorted(maps.Keys(all))
+	if names == nil {
+		names = []string{}
+	}
+	details := make([]serviceDetail, 0, len(names))
+	for _, name := range names {
+		d := serviceDetail{Name: name, Tags: registry[name]}
+		if d.Tags == nil {
+			d.Tags = map[string]string{}
+		}
+		if ts, ok := seen[name]; ok {
+			d.LastSeen = &ts
+		}
+		details = append(details, d)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"services": names, "serviceDetails": details})
 }
 
 func (a *API) HandleTraces(w http.ResponseWriter, r *http.Request) {
-	params, err := parseParams(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	params, _, ok := a.queryParams(w, r, false)
+	if !ok {
 		return
 	}
 	spans, err := a.engine.QuerySpans(r.Context(), params)
@@ -99,9 +126,8 @@ func (a *API) HandleTraces(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) HandleMetrics(w http.ResponseWriter, r *http.Request) {
-	params, err := parseParams(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	params, _, ok := a.queryParams(w, r, false)
+	if !ok {
 		return
 	}
 	metrics, err := a.engine.QueryMetrics(r.Context(), params)
@@ -116,9 +142,8 @@ func (a *API) HandleMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) HandleLogs(w http.ResponseWriter, r *http.Request) {
-	params, err := parseParams(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	params, _, ok := a.queryParams(w, r, false)
+	if !ok {
 		return
 	}
 	logs, err := a.engine.QueryLogs(r.Context(), params)
@@ -132,8 +157,7 @@ func (a *API) HandleLogs(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func parseParams(r *http.Request) (storage.QueryParams, error) {
-	q := r.URL.Query()
+func parseParams(q url.Values) (storage.QueryParams, error) {
 
 	var limit int
 	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
@@ -157,7 +181,7 @@ func parseParams(r *http.Request) (storage.QueryParams, error) {
 	}
 
 	return storage.QueryParams{
-		Service:    strings.TrimSpace(q.Get("service")),
+		Service:    q.Get("service"),
 		Limit:      limit,
 		Start:      start,
 		End:        end,

@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -49,7 +48,7 @@ type MaintenanceReport struct {
 	CatalogBackupKey string
 }
 
-// DuckLakeEngine implements Engine, ServiceQueryer, and periodic lakehouse
+// DuckLakeEngine implements Engine and periodic lakehouse
 // maintenance using embedded DuckDB + the DuckLake extension.
 type DuckLakeEngine struct {
 	mu                 sync.Mutex
@@ -603,6 +602,10 @@ func (e *DuckLakeEngine) Services(ctx context.Context) ([]string, error) {
 
 // ServicesWithParams returns distinct non-empty service names matching optional Start/End bounds, sorted ascending.
 func (e *DuckLakeEngine) ServicesWithParams(ctx context.Context, params QueryParams) ([]string, error) {
+	return serviceNames(e.ServiceLastSeen(ctx, params))
+}
+
+func (e *DuckLakeEngine) ServiceLastSeen(ctx context.Context, params QueryParams) (map[string]time.Time, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
@@ -613,37 +616,30 @@ func (e *DuckLakeEngine) ServicesWithParams(ctx context.Context, params QueryPar
 	var args []any
 	for _, sig := range allSignals {
 		spec := signalSpecs[sig]
-		conds := []string{"service_name <> ''"}
-		if !params.Start.IsZero() {
-			conds = append(conds, spec.tsCol+" >= ?")
-			args = append(args, params.Start.UTC().Truncate(time.Microsecond))
-		}
-		if !params.End.IsZero() {
-			conds = append(conds, spec.tsCol+" <= ?")
-			args = append(args, params.End.UTC().Truncate(time.Microsecond))
-		}
-		parts = append(parts, fmt.Sprintf("SELECT service_name FROM lake.%s WHERE %s", spec.table, strings.Join(conds, " AND ")))
+		conds, bindings := serviceTimeClauses(spec, params)
+		conds = append(conds, "service_name <> ''")
+		args = append(args, bindings...)
+		parts = append(parts, fmt.Sprintf("SELECT service_name, max(%s) AS last_seen FROM lake.%s WHERE %s GROUP BY service_name", spec.tsCol, spec.table, strings.Join(conds, " AND ")))
 	}
-
-	q := fmt.Sprintf("SELECT DISTINCT service_name FROM (%s)", strings.Join(parts, " UNION "))
+	q := fmt.Sprintf("SELECT service_name, max(last_seen) FROM (%s) GROUP BY service_name", strings.Join(parts, " UNION ALL "))
 	rows, err := e.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query ducklake services: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	services := make([]string, 0)
+	services := map[string]time.Time{}
 	for rows.Next() {
 		var svc string
-		if err := rows.Scan(&svc); err != nil {
+		var seen time.Time
+		if err := rows.Scan(&svc, &seen); err != nil {
 			return nil, fmt.Errorf("scan ducklake service: %w", err)
 		}
-		services = append(services, svc)
+		services[svc] = seen.UTC()
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate ducklake services: %w", err)
 	}
-	slices.Sort(services)
 	return services, nil
 }
 

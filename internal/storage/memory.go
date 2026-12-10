@@ -2,7 +2,6 @@ package storage
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -65,38 +64,36 @@ func (e *MemoryStubEngine) InsertLogs(_ context.Context, logs []ingest.LogRecord
 	return nil
 }
 
-func (e *MemoryStubEngine) Services(_ context.Context) ([]string, error) {
-	return e.ServicesWithParams(context.Background(), QueryParams{})
+func (e *MemoryStubEngine) Services(ctx context.Context) ([]string, error) {
+	return e.ServicesWithParams(ctx, QueryParams{})
 }
 
-// ServicesWithParams returns sorted distinct service names matching optional Start/End bounds.
-func (e *MemoryStubEngine) ServicesWithParams(_ context.Context, params QueryParams) ([]string, error) {
+func (e *MemoryStubEngine) ServicesWithParams(ctx context.Context, params QueryParams) ([]string, error) {
+	return serviceNames(e.ServiceLastSeen(ctx, params))
+}
+
+func (e *MemoryStubEngine) ServiceLastSeen(_ context.Context, params QueryParams) (map[string]time.Time, error) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-
-	seen := make(map[string]struct{})
-	for _, s := range e.spans {
-		if s.ServiceName != "" && withinTimeRange(s.StartTime, params.Start, params.End) {
-			seen[s.ServiceName] = struct{}{}
+	seen := map[string]time.Time{}
+	record := func(service string, ts time.Time) {
+		if service == "" || !params.MatchesService(service) || !withinTimeRange(ts, params.Start, params.End) {
+			return
 		}
+		if prev, ok := seen[service]; !ok || ts.After(prev) {
+			seen[service] = ts.UTC()
+		}
+	}
+	for _, s := range e.spans {
+		record(s.ServiceName, s.StartTime)
 	}
 	for _, m := range e.metrics {
-		if m.ServiceName != "" && withinTimeRange(m.Timestamp, params.Start, params.End) {
-			seen[m.ServiceName] = struct{}{}
-		}
+		record(m.ServiceName, m.Timestamp)
 	}
 	for _, l := range e.logs {
-		if l.ServiceName != "" && withinTimeRange(l.Timestamp, params.Start, params.End) {
-			seen[l.ServiceName] = struct{}{}
-		}
+		record(l.ServiceName, l.Timestamp)
 	}
-
-	out := make([]string, 0, len(seen))
-	for svc := range seen {
-		out = append(out, svc)
-	}
-	slices.Sort(out)
-	return out, nil
+	return seen, nil
 }
 
 func (e *MemoryStubEngine) QuerySpans(_ context.Context, params QueryParams) ([]ingest.Span, error) {
@@ -106,7 +103,7 @@ func (e *MemoryStubEngine) QuerySpans(_ context.Context, params QueryParams) ([]
 	limit := normalizeLimit(params.Limit, 100)
 	out := make([]ingest.Span, 0, min(limit, len(e.spans)))
 	for _, s := range e.spans {
-		if params.Service != "" && s.ServiceName != params.Service {
+		if !params.MatchesService(s.ServiceName) {
 			continue
 		}
 		if params.TraceID != "" && s.TraceID != params.TraceID {
@@ -130,7 +127,7 @@ func (e *MemoryStubEngine) QueryMetrics(_ context.Context, params QueryParams) (
 	limit := normalizeLimit(params.Limit, 500)
 	out := make([]ingest.MetricPoint, 0, min(limit, len(e.metrics)))
 	for _, m := range e.metrics {
-		if params.Service != "" && m.ServiceName != params.Service {
+		if !params.MatchesService(m.ServiceName) {
 			continue
 		}
 		if params.MetricName != "" && m.Name != params.MetricName {
@@ -154,7 +151,7 @@ func (e *MemoryStubEngine) QueryLogs(_ context.Context, params QueryParams) ([]i
 	limit := normalizeLimit(params.Limit, 200)
 	out := make([]ingest.LogRecord, 0, min(limit, len(e.logs)))
 	for _, l := range e.logs {
-		if params.Service != "" && l.ServiceName != params.Service {
+		if !params.MatchesService(l.ServiceName) {
 			continue
 		}
 		if params.Severity != "" && !strings.EqualFold(l.Severity, params.Severity) {

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,18 +20,30 @@ const DefaultMaintenanceOffset = 30 * time.Minute
 
 // QueryParams filters telemetry queries from the REST API.
 type QueryParams struct {
-	Service    string
-	Limit      int
-	Start      time.Time
-	End        time.Time
-	TraceID    string
-	MetricName string
-	Severity   string
+	Service string
+	// TaggedServices is nil when unrestricted. An empty non-nil list matches nothing.
+	TaggedServices []string
+	Limit          int
+	Start          time.Time
+	End            time.Time
+	TraceID        string
+	MetricName     string
+	Severity       string
 }
 
-// ServiceQueryer is an optional Engine extension supporting time-bounded service discovery.
-type ServiceQueryer interface {
-	ServicesWithParams(ctx context.Context, params QueryParams) ([]string, error)
+func (p QueryParams) MatchesService(name string) bool {
+	if p.Service != "" && name != p.Service {
+		return false
+	}
+	return p.TaggedServices == nil || slices.Contains(p.TaggedServices, name)
+}
+
+// serviceNames retains the sorted name-only view used by storage callers.
+func serviceNames(seen map[string]time.Time, err error) ([]string, error) {
+	if err != nil {
+		return nil, err
+	}
+	return slices.Sorted(maps.Keys(seen)), nil
 }
 
 // Engine defines the embedded telemetry storage interface.
@@ -39,6 +53,7 @@ type Engine interface {
 	InsertMetrics(ctx context.Context, metrics []ingest.MetricPoint) error
 	InsertLogs(ctx context.Context, logs []ingest.LogRecord) error
 	Services(ctx context.Context) ([]string, error)
+	ServiceLastSeen(ctx context.Context, params QueryParams) (map[string]time.Time, error)
 	QuerySpans(ctx context.Context, params QueryParams) ([]ingest.Span, error)
 	QueryMetrics(ctx context.Context, params QueryParams) ([]ingest.MetricPoint, error)
 	QueryLogs(ctx context.Context, params QueryParams) ([]ingest.LogRecord, error)
@@ -168,13 +183,24 @@ func parseS3Endpoint(raw string) (hostPort string, useSSL bool) {
 	return ep, useSSL
 }
 
-func signalFilterClauses(signal ingest.Signal, spec signalSpec, params QueryParams) ([]string, []any) {
+func serviceTimeClauses(spec signalSpec, params QueryParams) ([]string, []any) {
 	var conds []string
 	var args []any
 
 	if params.Service != "" {
 		conds = append(conds, "service_name = ?")
 		args = append(args, params.Service)
+	}
+	switch {
+	case params.TaggedServices == nil:
+	case len(params.TaggedServices) == 0:
+		conds = append(conds, "FALSE")
+	default:
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(params.TaggedServices)), ",")
+		conds = append(conds, "service_name IN ("+placeholders+")")
+		for _, name := range params.TaggedServices {
+			args = append(args, name)
+		}
 	}
 	if !params.Start.IsZero() {
 		conds = append(conds, spec.tsCol+" >= ?")
@@ -185,6 +211,11 @@ func signalFilterClauses(signal ingest.Signal, spec signalSpec, params QueryPara
 		args = append(args, params.End.UTC().Truncate(time.Microsecond))
 	}
 
+	return conds, args
+}
+
+func signalFilterClauses(signal ingest.Signal, spec signalSpec, params QueryParams) ([]string, []any) {
+	conds, args := serviceTimeClauses(spec, params)
 	switch signal {
 	case ingest.SignalTraces:
 		if params.TraceID != "" {

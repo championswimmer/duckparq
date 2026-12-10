@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
+  Tags,
   AlertTriangle,
   FileText,
   GitBranch,
@@ -12,6 +13,9 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
+import { Services } from "./pages/Services";
+import { TagFilters } from "./components/TagFilters";
+import { useTagAxes, useTagQuery } from "./lib/tags";
 import { Overview } from "./pages/Overview";
 import { Traces } from "./pages/Traces";
 import { Metrics } from "./pages/Metrics";
@@ -23,7 +27,7 @@ import { type AuthStatus, fetchAuthStatus, logoutAdmin } from "./lib/auth";
 import { BrandMark } from "./components/BrandMark";
 import { ThemeToggle } from "./components/ThemeToggle";
 
-type Tab = "overview" | "traces" | "metrics" | "logs" | "connect";
+type Tab = "overview" | "traces" | "metrics" | "logs" | "services" | "connect";
 
 interface HealthState {
   status: string;
@@ -35,6 +39,7 @@ const NAV_ITEMS: { id: Tab; label: string; icon: typeof Activity }[] = [
   { id: "traces", label: "Traces", icon: GitBranch },
   { id: "metrics", label: "Metrics", icon: LineChart },
   { id: "logs", label: "Logs", icon: FileText },
+  { id: "services", label: "Services", icon: Tags },
   { id: "connect", label: "Connect", icon: KeyRound },
 ];
 
@@ -46,6 +51,10 @@ export function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [envWarningDismissed, setEnvWarningDismissed] = useState(false);
+  const [tagRevision, setTagRevision] = useState(0);
+  const refreshTags = () => setTagRevision((revision) => revision + 1);
+  const { query, select } = useTagQuery();
+  const tagAxes = useTagAxes(Boolean(auth?.authenticated), tagRevision);
   const requestSeqRef = useRef(0);
 
   const refreshHealth = useCallback(async (seq: number) => {
@@ -238,6 +247,10 @@ export function App() {
             </button>
           </div>
         </div>
+        <TagFilters axes={tagAxes.axes} query={query} select={select} />
+        {tagAxes.error && <p role="alert" className="mx-auto max-w-7xl px-4 pb-2 text-xs text-dp-err-ink">
+          Unable to load tag filters. <button className="underline" onClick={refreshTags}>Retry</button>
+        </p>}
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
@@ -270,6 +283,7 @@ export function App() {
         {tab === "traces" && <Traces />}
         {tab === "metrics" && <Metrics />}
         {tab === "logs" && <Logs />}
+        {tab === "services" && <Services key={query} axes={tagAxes.axes} query={query} revision={tagRevision} refresh={refreshTags} />}
         {tab === "connect" && <Connect />}
       </main>
     </div>

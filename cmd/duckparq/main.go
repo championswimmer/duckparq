@@ -20,6 +20,7 @@ import (
 	"github.com/championswimmer/duckparq/internal/query"
 	"github.com/championswimmer/duckparq/internal/server"
 	"github.com/championswimmer/duckparq/internal/storage"
+	"github.com/championswimmer/duckparq/internal/tags"
 )
 
 func main() {
@@ -158,7 +159,11 @@ func main() {
 
 	otlpHandler := ingest.NewOTLPHandler(buffer)
 	ddHandler := ingest.NewDatadogHandler(buffer)
-	queryAPI := query.NewAPI(engine, s3Enabled)
+	registry, err := tags.NewRegistry(authStore.DB())
+	if err != nil {
+		log.Fatalf("error initializing service tags: %v", err)
+	}
+	queryAPI := query.NewAPI(engine, s3Enabled, registry)
 	queryAPI.SetIngestStats(buffer)
 	authHandler := auth.NewHandler(authService)
 	handler := server.NewHandlerWithOptions(otlpHandler, queryAPI, authHandler, server.Options{

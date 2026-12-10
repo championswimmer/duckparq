@@ -71,3 +71,12 @@ A background scheduler triggers `DuckLakeEngine.RunMaintenance` once daily (at `
 
 - **Query API (`/api/v1/*`)**: Exposes health, service list, trace search, metric time-series, and log queries.
 - **Frontend (`web/`)**: React + TypeScript + Tailwind CSS + **uPlot** (`uplot`). Columnar JSON responses map cleanly to uPlot's `[timestamps[], series1[], ...]` data model so rendering tens of thousands of points stays at 60fps.
+
+### Service tags
+
+The Services page lets an admin tag an exact service name, including one that has yet to send data. The registry lives in the auth SQLite database (`DUCKPARQ_AUTH_DB_PATH`). Back up this file separately to retain tags and auth state when replacing the volume.
+
+- `PUT /api/v1/service-tags` replaces the service's tags. For example, send `{"service":"backend/api","tags":{"project":"onepixel","lang":"go"}}`. An empty tags object clears the service. The registry allows five axes and twenty distinct values per axis.
+- `GET /api/v1/tags` returns dropdown choices such as `{"axes":{"lang":["go"],"project":["onepixel"]}}`.
+- `GET /api/v1/services` returns sorted names in `services` and matching `{name,lastSeen,tags}` records in `serviceDetails`. A pre-tagged service has a null `lastSeen`. With a start or end time, discovery includes services observed within that range.
+- The services, traces, metrics and logs endpoints accept repeated filters such as `?tag=project:onepixel&tag=lang:go`. All tags and any exact `service` parameter must match. DuckLake receives the resolved names as bound parameters, so edits apply to historical telemetry immediately.

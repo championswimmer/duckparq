@@ -18,6 +18,9 @@ type SQLiteStore struct {
 	db *sql.DB
 }
 
+// DB returns the shared connection pool for other application metadata tables.
+func (s *SQLiteStore) DB() *sql.DB { return s.db }
+
 // NewSQLiteStore opens (or creates) the SQLite auth database at dbPath and
 // ensures the schema is initialized.
 func NewSQLiteStore(dbPath string) (*SQLiteStore, error) {
