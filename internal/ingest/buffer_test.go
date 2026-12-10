@@ -57,3 +57,67 @@ func TestBufferFlushAndRequeue(t *testing.T) {
 		t.Fatalf("unexpected flushed batches: %+v", flusher.batches)
 	}
 }
+
+func TestBufferBackpressureAndStats(t *testing.T) {
+	flusher := &stubFlusher{}
+	buf := NewBufferWithMaxRecords(100, 3, time.Minute, flusher)
+
+	if err := buf.TryAddSpans(
+		Span{TraceID: "t1", SpanID: "s1", ServiceName: "api"},
+		Span{TraceID: "t1", SpanID: "s2", ServiceName: "api"},
+	); err != nil {
+		t.Fatalf("TryAddSpans(2) unexpected error: %v", err)
+	}
+	if err := buf.TryAddMetrics(MetricPoint{Name: "cpu", Value: 0.5, ServiceName: "api"}); err != nil {
+		t.Fatalf("TryAddMetrics(1) unexpected error: %v", err)
+	}
+
+	// Buffer now at 3/3 -> adding 1 log must be rejected with ErrBufferFull
+	err := buf.TryAddLogs(LogRecord{Body: "drop-me", ServiceName: "api"})
+	if !errors.Is(err, ErrBufferFull) {
+		t.Fatalf("TryAddLogs on full buffer = %v, want ErrBufferFull", err)
+	}
+
+	stats := buf.Stats()
+	if stats.AcceptedSpans != 2 || stats.AcceptedMetrics != 1 || stats.AcceptedLogs != 0 {
+		t.Fatalf("unexpected accepted counters: %+v", stats)
+	}
+	if stats.DroppedRecords != 1 {
+		t.Fatalf("DroppedRecords = %d, want 1", stats.DroppedRecords)
+	}
+	if stats.BufferedRecords != 3 || stats.MaxRecords != 3 {
+		t.Fatalf("unexpected capacity stats: %+v", stats)
+	}
+	if stats.LastIngestAt == nil || stats.LastIngestAt.IsZero() {
+		t.Fatalf("expected non-zero LastIngestAt, got %v", stats.LastIngestAt)
+	}
+
+	// Failing flush increments FlushErrors and preserves capacity bound
+	flusher.fail = true
+	if err := buf.Flush(context.Background()); err == nil {
+		t.Fatal("expected flush error")
+	}
+	stats = buf.Stats()
+	if stats.FlushErrors != 1 {
+		t.Fatalf("FlushErrors = %d, want 1", stats.FlushErrors)
+	}
+	if buf.Len() != 3 {
+		t.Fatalf("expected 3 records after requeue, got %d", buf.Len())
+	}
+
+	// Requeue cap: simulate concurrent arrivals while a batch fails flush
+	flusher.fail = false
+	batch := Batch{
+		Spans: []Span{
+			{TraceID: "t2", SpanID: "s3", ServiceName: "api"},
+			{TraceID: "t2", SpanID: "s4", ServiceName: "api"},
+		},
+	}
+	buf.requeue(batch)
+	if buf.Len() > 3 {
+		t.Fatalf("requeue exceeded maxRecords: got %d > 3", buf.Len())
+	}
+	if buf.Stats().DroppedRecords != 3 {
+		t.Fatalf("DroppedRecords after requeue overflow = %d, want 3", buf.Stats().DroppedRecords)
+	}
+}

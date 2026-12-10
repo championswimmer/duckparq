@@ -66,19 +66,19 @@ var signalSpecs = map[ingest.Signal]signalSpec{
 	ingest.SignalTraces: {
 		table:        "spans",
 		tsCol:        "start_time",
-		exportCols:   "trace_id, span_id, parent_span_id, service_name, name, kind, start_time, end_time, duration_ms, status_code, attributes",
+		exportCols:   "trace_id, span_id, parent_span_id, service_name, name, kind, start_time, end_time, duration_ms, status_code, attributes, trace_state, status_message, scope_name, scope_version, events, links",
 		defaultLimit: 100,
 	},
 	ingest.SignalMetrics: {
 		table:        "metrics",
 		tsCol:        "timestamp",
-		exportCols:   "name, service_name, type, timestamp, value, unit, attributes",
+		exportCols:   "name, service_name, type, timestamp, value, unit, attributes, start_time, aggregation_temporality, is_monotonic, scope_name, scope_version, histogram",
 		defaultLimit: 500,
 	},
 	ingest.SignalLogs: {
 		table:        "logs",
 		tsCol:        "timestamp",
-		exportCols:   "timestamp, service_name, severity, body, trace_id, span_id, attributes",
+		exportCols:   "timestamp, service_name, severity, body, trace_id, span_id, attributes, observed_timestamp, severity_number, event_name, scope_name, scope_version",
 		defaultLimit: 200,
 	},
 }
@@ -153,7 +153,13 @@ CREATE TABLE IF NOT EXISTS spans (
 	end_time TIMESTAMP NOT NULL,
 	duration_ms DOUBLE NOT NULL,
 	status_code VARCHAR NOT NULL,
-	attributes VARCHAR NOT NULL
+	attributes VARCHAR NOT NULL,
+	trace_state VARCHAR NOT NULL DEFAULT '',
+	status_message VARCHAR NOT NULL DEFAULT '',
+	scope_name VARCHAR NOT NULL DEFAULT '',
+	scope_version VARCHAR NOT NULL DEFAULT '',
+	events VARCHAR NOT NULL DEFAULT '[]',
+	links VARCHAR NOT NULL DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS metrics (
 	ingest_seq BIGINT NOT NULL,
@@ -163,7 +169,13 @@ CREATE TABLE IF NOT EXISTS metrics (
 	timestamp TIMESTAMP NOT NULL,
 	value DOUBLE NOT NULL,
 	unit VARCHAR NOT NULL,
-	attributes VARCHAR NOT NULL
+	attributes VARCHAR NOT NULL,
+	start_time TIMESTAMP,
+	aggregation_temporality VARCHAR NOT NULL DEFAULT '',
+	is_monotonic BOOLEAN NOT NULL DEFAULT FALSE,
+	scope_name VARCHAR NOT NULL DEFAULT '',
+	scope_version VARCHAR NOT NULL DEFAULT '',
+	histogram VARCHAR NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS logs (
 	ingest_seq BIGINT NOT NULL,
@@ -173,10 +185,39 @@ CREATE TABLE IF NOT EXISTS logs (
 	body VARCHAR NOT NULL,
 	trace_id VARCHAR NOT NULL,
 	span_id VARCHAR NOT NULL,
-	attributes VARCHAR NOT NULL
+	attributes VARCHAR NOT NULL,
+	observed_timestamp TIMESTAMP,
+	severity_number INTEGER NOT NULL DEFAULT 0,
+	event_name VARCHAR NOT NULL DEFAULT '',
+	scope_name VARCHAR NOT NULL DEFAULT '',
+	scope_version VARCHAR NOT NULL DEFAULT ''
 );`
 	if _, err := e.db.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("initialize duckdb schema: %w", err)
+	}
+
+	const migrations = `
+ALTER TABLE spans ADD COLUMN IF NOT EXISTS trace_state VARCHAR DEFAULT '';
+ALTER TABLE spans ADD COLUMN IF NOT EXISTS status_message VARCHAR DEFAULT '';
+ALTER TABLE spans ADD COLUMN IF NOT EXISTS scope_name VARCHAR DEFAULT '';
+ALTER TABLE spans ADD COLUMN IF NOT EXISTS scope_version VARCHAR DEFAULT '';
+ALTER TABLE spans ADD COLUMN IF NOT EXISTS events VARCHAR DEFAULT '[]';
+ALTER TABLE spans ADD COLUMN IF NOT EXISTS links VARCHAR DEFAULT '[]';
+
+ALTER TABLE metrics ADD COLUMN IF NOT EXISTS start_time TIMESTAMP;
+ALTER TABLE metrics ADD COLUMN IF NOT EXISTS aggregation_temporality VARCHAR DEFAULT '';
+ALTER TABLE metrics ADD COLUMN IF NOT EXISTS is_monotonic BOOLEAN DEFAULT FALSE;
+ALTER TABLE metrics ADD COLUMN IF NOT EXISTS scope_name VARCHAR DEFAULT '';
+ALTER TABLE metrics ADD COLUMN IF NOT EXISTS scope_version VARCHAR DEFAULT '';
+ALTER TABLE metrics ADD COLUMN IF NOT EXISTS histogram VARCHAR DEFAULT '';
+
+ALTER TABLE logs ADD COLUMN IF NOT EXISTS observed_timestamp TIMESTAMP;
+ALTER TABLE logs ADD COLUMN IF NOT EXISTS severity_number INTEGER DEFAULT 0;
+ALTER TABLE logs ADD COLUMN IF NOT EXISTS event_name VARCHAR DEFAULT '';
+ALTER TABLE logs ADD COLUMN IF NOT EXISTS scope_name VARCHAR DEFAULT '';
+ALTER TABLE logs ADD COLUMN IF NOT EXISTS scope_version VARCHAR DEFAULT '';`
+	if _, err := e.db.ExecContext(ctx, migrations); err != nil {
+		return fmt.Errorf("migrate duckdb schema: %w", err)
 	}
 	return nil
 }
@@ -310,6 +351,14 @@ func (e *DuckDBEngine) appendSpansOnConn(conn *sql.Conn, spans []ingest.Span) er
 			if err != nil {
 				return fmt.Errorf("encode span attributes: %w", err)
 			}
+			eventsJSON, err := encodeJSONSlice(s.Events)
+			if err != nil {
+				return fmt.Errorf("encode span events: %w", err)
+			}
+			linksJSON, err := encodeJSONSlice(s.Links)
+			if err != nil {
+				return fmt.Errorf("encode span links: %w", err)
+			}
 			e.nextSeq++
 			if err := a.AppendRow(
 				e.nextSeq,
@@ -324,6 +373,12 @@ func (e *DuckDBEngine) appendSpansOnConn(conn *sql.Conn, spans []ingest.Span) er
 				s.DurationMs,
 				s.StatusCode,
 				attrs,
+				s.TraceState,
+				s.StatusMessage,
+				s.ScopeName,
+				s.ScopeVersion,
+				eventsJSON,
+				linksJSON,
 			); err != nil {
 				return fmt.Errorf("append span row: %w", err)
 			}
@@ -342,6 +397,10 @@ func (e *DuckDBEngine) appendMetricsOnConn(conn *sql.Conn, metrics []ingest.Metr
 			if err != nil {
 				return fmt.Errorf("encode metric attributes: %w", err)
 			}
+			histJSON, err := encodeHistogram(m.Histogram)
+			if err != nil {
+				return fmt.Errorf("encode metric histogram: %w", err)
+			}
 			e.nextSeq++
 			if err := a.AppendRow(
 				e.nextSeq,
@@ -352,6 +411,12 @@ func (e *DuckDBEngine) appendMetricsOnConn(conn *sql.Conn, metrics []ingest.Metr
 				m.Value,
 				m.Unit,
 				attrs,
+				nullableTimeValue(m.StartTime),
+				m.AggregationTemporality,
+				m.IsMonotonic,
+				m.ScopeName,
+				m.ScopeVersion,
+				histJSON,
 			); err != nil {
 				return fmt.Errorf("append metric row: %w", err)
 			}
@@ -380,6 +445,11 @@ func (e *DuckDBEngine) appendLogsOnConn(conn *sql.Conn, logs []ingest.LogRecord)
 				l.TraceID,
 				l.SpanID,
 				attrs,
+				nullableTimeValue(l.ObservedTimestamp),
+				l.SeverityNumber,
+				l.EventName,
+				l.ScopeName,
+				l.ScopeVersion,
 			); err != nil {
 				return fmt.Errorf("append log row: %w", err)
 			}
@@ -429,6 +499,7 @@ func (e *DuckDBEngine) QuerySpans(ctx context.Context, params QueryParams) ([]in
 	return querySignalRows(e, ctx, ingest.SignalTraces, params, func(rows *sql.Rows) (ingest.Span, error) {
 		var s ingest.Span
 		var rawAttrs string
+		var traceState, statusMsg, scopeName, scopeVersion, rawEvents, rawLinks sql.NullString
 		if err := rows.Scan(
 			&s.TraceID,
 			&s.SpanID,
@@ -441,6 +512,12 @@ func (e *DuckDBEngine) QuerySpans(ctx context.Context, params QueryParams) ([]in
 			&s.DurationMs,
 			&s.StatusCode,
 			&rawAttrs,
+			&traceState,
+			&statusMsg,
+			&scopeName,
+			&scopeVersion,
+			&rawEvents,
+			&rawLinks,
 		); err != nil {
 			return ingest.Span{}, err
 		}
@@ -448,9 +525,23 @@ func (e *DuckDBEngine) QuerySpans(ctx context.Context, params QueryParams) ([]in
 		if err != nil {
 			return ingest.Span{}, err
 		}
+		events, err := decodeSpanEvents(rawEvents.String)
+		if err != nil {
+			return ingest.Span{}, err
+		}
+		links, err := decodeSpanLinks(rawLinks.String)
+		if err != nil {
+			return ingest.Span{}, err
+		}
 		s.StartTime = s.StartTime.UTC()
 		s.EndTime = s.EndTime.UTC()
+		s.TraceState = traceState.String
+		s.StatusMessage = statusMsg.String
+		s.ScopeName = scopeName.String
+		s.ScopeVersion = scopeVersion.String
 		s.Attributes = attrs
+		s.Events = events
+		s.Links = links
 		return s, nil
 	})
 }
@@ -459,6 +550,9 @@ func (e *DuckDBEngine) QueryMetrics(ctx context.Context, params QueryParams) ([]
 	return querySignalRows(e, ctx, ingest.SignalMetrics, params, func(rows *sql.Rows) (ingest.MetricPoint, error) {
 		var m ingest.MetricPoint
 		var rawAttrs string
+		var startTime sql.NullTime
+		var temporality, scopeName, scopeVersion, rawHist sql.NullString
+		var isMonotonic sql.NullBool
 		if err := rows.Scan(
 			&m.Name,
 			&m.ServiceName,
@@ -467,6 +561,12 @@ func (e *DuckDBEngine) QueryMetrics(ctx context.Context, params QueryParams) ([]
 			&m.Value,
 			&m.Unit,
 			&rawAttrs,
+			&startTime,
+			&temporality,
+			&isMonotonic,
+			&scopeName,
+			&scopeVersion,
+			&rawHist,
 		); err != nil {
 			return ingest.MetricPoint{}, err
 		}
@@ -474,8 +574,21 @@ func (e *DuckDBEngine) QueryMetrics(ctx context.Context, params QueryParams) ([]
 		if err != nil {
 			return ingest.MetricPoint{}, err
 		}
+		hist, err := decodeHistogram(rawHist.String)
+		if err != nil {
+			return ingest.MetricPoint{}, err
+		}
 		m.Timestamp = m.Timestamp.UTC()
+		if startTime.Valid {
+			t := startTime.Time.UTC()
+			m.StartTime = &t
+		}
+		m.AggregationTemporality = temporality.String
+		m.IsMonotonic = isMonotonic.Bool
+		m.ScopeName = scopeName.String
+		m.ScopeVersion = scopeVersion.String
 		m.Attributes = attrs
+		m.Histogram = hist
 		return m, nil
 	})
 }
@@ -484,6 +597,9 @@ func (e *DuckDBEngine) QueryLogs(ctx context.Context, params QueryParams) ([]ing
 	return querySignalRows(e, ctx, ingest.SignalLogs, params, func(rows *sql.Rows) (ingest.LogRecord, error) {
 		var l ingest.LogRecord
 		var rawAttrs string
+		var obsTime sql.NullTime
+		var sevNum sql.NullInt32
+		var eventName, scopeName, scopeVersion sql.NullString
 		if err := rows.Scan(
 			&l.Timestamp,
 			&l.ServiceName,
@@ -492,6 +608,11 @@ func (e *DuckDBEngine) QueryLogs(ctx context.Context, params QueryParams) ([]ing
 			&l.TraceID,
 			&l.SpanID,
 			&rawAttrs,
+			&obsTime,
+			&sevNum,
+			&eventName,
+			&scopeName,
+			&scopeVersion,
 		); err != nil {
 			return ingest.LogRecord{}, err
 		}
@@ -500,6 +621,14 @@ func (e *DuckDBEngine) QueryLogs(ctx context.Context, params QueryParams) ([]ing
 			return ingest.LogRecord{}, err
 		}
 		l.Timestamp = l.Timestamp.UTC()
+		if obsTime.Valid {
+			t := obsTime.Time.UTC()
+			l.ObservedTimestamp = &t
+		}
+		l.SeverityNumber = sevNum.Int32
+		l.EventName = eventName.String
+		l.ScopeName = scopeName.String
+		l.ScopeVersion = scopeVersion.String
 		l.Attributes = attrs
 		return l, nil
 	})
@@ -770,6 +899,80 @@ func decodeAttributes(raw string) (map[string]string, error) {
 		return nil, nil
 	}
 	return attrs, nil
+}
+
+func nullableTimeValue(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.UTC()
+}
+
+func encodeJSONSlice[T any](items []T) (string, error) {
+	if len(items) == 0 {
+		return "[]", nil
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func decodeSpanEvents(raw string) ([]ingest.SpanEvent, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "[]" || trimmed == "null" {
+		return nil, nil
+	}
+	var events []ingest.SpanEvent
+	if err := json.Unmarshal([]byte(trimmed), &events); err != nil {
+		return nil, err
+	}
+	if len(events) == 0 {
+		return nil, nil
+	}
+	for i := range events {
+		events[i].Timestamp = events[i].Timestamp.UTC()
+	}
+	return events, nil
+}
+
+func decodeSpanLinks(raw string) ([]ingest.SpanLink, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "[]" || trimmed == "null" {
+		return nil, nil
+	}
+	var links []ingest.SpanLink
+	if err := json.Unmarshal([]byte(trimmed), &links); err != nil {
+		return nil, err
+	}
+	if len(links) == 0 {
+		return nil, nil
+	}
+	return links, nil
+}
+
+func encodeHistogram(h *ingest.HistogramData) (string, error) {
+	if h == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(h)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func decodeHistogram(raw string) (*ingest.HistogramData, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
+		return nil, nil
+	}
+	var h ingest.HistogramData
+	if err := json.Unmarshal([]byte(trimmed), &h); err != nil {
+		return nil, err
+	}
+	return &h, nil
 }
 
 func normalizeLimit(limit, def int) int {

@@ -66,7 +66,7 @@ func main() {
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	var bgWG sync.WaitGroup
 
-	buffer := ingest.NewBuffer(cfg.FlushMaxBatch, cfg.FlushInterval, engine)
+	buffer := ingest.NewBufferWithMaxRecords(cfg.FlushMaxBatch, cfg.BufferMaxRecords, cfg.FlushInterval, engine)
 	bgWG.Add(1)
 	go func() {
 		defer bgWG.Done()
@@ -134,8 +134,12 @@ func main() {
 
 	otlpHandler := ingest.NewOTLPHandler(buffer)
 	queryAPI := query.NewAPI(engine, s3Enabled)
+	queryAPI.SetIngestStats(buffer)
 	authHandler := auth.NewHandler(authService)
-	handler := server.NewHandler(otlpHandler, queryAPI, authHandler, cfg.StaticDir)
+	handler := server.NewHandlerWithOptions(otlpHandler, queryAPI, authHandler, server.Options{
+		StaticDir:          cfg.StaticDir,
+		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
+	})
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

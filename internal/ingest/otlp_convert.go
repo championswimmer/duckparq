@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
+	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 )
 
 func convertTraces(req *coltracepb.ExportTraceServiceRequest) []Span {
@@ -26,7 +28,11 @@ func convertTraces(req *coltracepb.ExportTraceServiceRequest) []Span {
 		resAttrs := mergeAttributes(nil, resKVs)
 
 		for _, ss := range rs.GetScopeSpans() {
-			scopeAttrs := mergeAttributes(resAttrs, ss.GetScope().GetAttributes())
+			scope := ss.GetScope()
+			scopeName := scope.GetName()
+			scopeVersion := scope.GetVersion()
+			scopeAttrs := mergeAttributes(resAttrs, scope.GetAttributes())
+
 			for _, s := range ss.GetSpans() {
 				startNs := s.GetStartTimeUnixNano()
 				endNs := s.GetEndTimeUnixNano()
@@ -36,22 +42,59 @@ func convertTraces(req *coltracepb.ExportTraceServiceRequest) []Span {
 				}
 
 				spans = append(spans, Span{
-					TraceID:      hex.EncodeToString(s.GetTraceId()),
-					SpanID:       hex.EncodeToString(s.GetSpanId()),
-					ParentSpanID: hex.EncodeToString(s.GetParentSpanId()),
-					ServiceName:  serviceName,
-					Name:         s.GetName(),
-					Kind:         strings.TrimPrefix(s.GetKind().String(), "SPAN_KIND_"),
-					StartTime:    unixNanoToUTC(startNs),
-					EndTime:      unixNanoToUTC(endNs),
-					DurationMs:   durationMs,
-					StatusCode:   strings.TrimPrefix(s.GetStatus().GetCode().String(), "STATUS_CODE_"),
-					Attributes:   mergeAttributes(scopeAttrs, s.GetAttributes()),
+					TraceID:       hex.EncodeToString(s.GetTraceId()),
+					SpanID:        hex.EncodeToString(s.GetSpanId()),
+					ParentSpanID:  hex.EncodeToString(s.GetParentSpanId()),
+					TraceState:    s.GetTraceState(),
+					ServiceName:   serviceName,
+					Name:          s.GetName(),
+					Kind:          strings.TrimPrefix(s.GetKind().String(), "SPAN_KIND_"),
+					StartTime:     unixNanoToUTC(startNs),
+					EndTime:       unixNanoToUTC(endNs),
+					DurationMs:    durationMs,
+					StatusCode:    strings.TrimPrefix(s.GetStatus().GetCode().String(), "STATUS_CODE_"),
+					StatusMessage: s.GetStatus().GetMessage(),
+					ScopeName:     scopeName,
+					ScopeVersion:  scopeVersion,
+					Attributes:    mergeAttributes(scopeAttrs, s.GetAttributes()),
+					Events:        convertSpanEvents(s.GetEvents()),
+					Links:         convertSpanLinks(s.GetLinks()),
 				})
 			}
 		}
 	}
 	return spans
+}
+
+func convertSpanEvents(events []*tracepb.Span_Event) []SpanEvent {
+	if len(events) == 0 {
+		return nil
+	}
+	out := make([]SpanEvent, 0, len(events))
+	for _, ev := range events {
+		out = append(out, SpanEvent{
+			Timestamp:  unixNanoToUTC(ev.GetTimeUnixNano()),
+			Name:       ev.GetName(),
+			Attributes: mergeAttributes(nil, ev.GetAttributes()),
+		})
+	}
+	return out
+}
+
+func convertSpanLinks(links []*tracepb.Span_Link) []SpanLink {
+	if len(links) == 0 {
+		return nil
+	}
+	out := make([]SpanLink, 0, len(links))
+	for _, lk := range links {
+		out = append(out, SpanLink{
+			TraceID:    hex.EncodeToString(lk.GetTraceId()),
+			SpanID:     hex.EncodeToString(lk.GetSpanId()),
+			TraceState: lk.GetTraceState(),
+			Attributes: mergeAttributes(nil, lk.GetAttributes()),
+		})
+	}
+	return out
 }
 
 func convertMetrics(req *colmetricspb.ExportMetricsServiceRequest) []MetricPoint {
@@ -62,7 +105,11 @@ func convertMetrics(req *colmetricspb.ExportMetricsServiceRequest) []MetricPoint
 		resAttrs := mergeAttributes(nil, resKVs)
 
 		for _, sm := range rm.GetScopeMetrics() {
-			scopeAttrs := mergeAttributes(resAttrs, sm.GetScope().GetAttributes())
+			scope := sm.GetScope()
+			scopeName := scope.GetName()
+			scopeVersion := scope.GetVersion()
+			scopeAttrs := mergeAttributes(resAttrs, scope.GetAttributes())
+
 			for _, m := range sm.GetMetrics() {
 				name := m.GetName()
 				unit := m.GetUnit()
@@ -70,29 +117,56 @@ func convertMetrics(req *colmetricspb.ExportMetricsServiceRequest) []MetricPoint
 				switch data := m.GetData().(type) {
 				case *metricspb.Metric_Gauge:
 					for _, dp := range data.Gauge.GetDataPoints() {
-						points = append(points, numberMetricPoint(name, serviceName, "gauge", unit, scopeAttrs, dp))
+						points = append(points, numberMetricPoint(
+							name, serviceName, "gauge", unit, "", false, scopeName, scopeVersion, scopeAttrs, dp,
+						))
 					}
 				case *metricspb.Metric_Sum:
+					temporality := temporalityString(data.Sum.GetAggregationTemporality())
+					monotonic := data.Sum.GetIsMonotonic()
 					for _, dp := range data.Sum.GetDataPoints() {
-						points = append(points, numberMetricPoint(name, serviceName, "sum", unit, scopeAttrs, dp))
+						points = append(points, numberMetricPoint(
+							name, serviceName, "sum", unit, temporality, monotonic, scopeName, scopeVersion, scopeAttrs, dp,
+						))
 					}
 				case *metricspb.Metric_Histogram:
+					temporality := temporalityString(data.Histogram.GetAggregationTemporality())
 					for _, dp := range data.Histogram.GetDataPoints() {
+						hist := &HistogramData{
+							Count:          dp.GetCount(),
+							Sum:            cloneFloat64Ptr(dp.Sum),
+							Min:            cloneFloat64Ptr(dp.Min),
+							Max:            cloneFloat64Ptr(dp.Max),
+							ExplicitBounds: slices.Clone(dp.GetExplicitBounds()),
+							BucketCounts:   slices.Clone(dp.GetBucketCounts()),
+						}
 						points = append(points, histogramMetricPoint(
-							name, serviceName, "histogram", unit, scopeAttrs,
-							dp.GetTimeUnixNano(), dp.GetCount(), dp.Sum, dp.Min, dp.Max, dp.GetAttributes(),
+							name, serviceName, "histogram", unit, temporality, scopeName, scopeVersion, scopeAttrs,
+							dp.GetStartTimeUnixNano(), dp.GetTimeUnixNano(), dp.GetAttributes(), hist,
 						))
 					}
 				case *metricspb.Metric_ExponentialHistogram:
+					temporality := temporalityString(data.ExponentialHistogram.GetAggregationTemporality())
 					for _, dp := range data.ExponentialHistogram.GetDataPoints() {
+						hist := &HistogramData{
+							Count:         dp.GetCount(),
+							Sum:           cloneFloat64Ptr(dp.Sum),
+							Min:           cloneFloat64Ptr(dp.Min),
+							Max:           cloneFloat64Ptr(dp.Max),
+							Scale:         dp.GetScale(),
+							ZeroCount:     dp.GetZeroCount(),
+							ZeroThreshold: dp.GetZeroThreshold(),
+							Positive:      convertExpBuckets(dp.GetPositive()),
+							Negative:      convertExpBuckets(dp.GetNegative()),
+						}
 						points = append(points, histogramMetricPoint(
-							name, serviceName, "exponential_histogram", unit, scopeAttrs,
-							dp.GetTimeUnixNano(), dp.GetCount(), dp.Sum, dp.Min, dp.Max, dp.GetAttributes(),
+							name, serviceName, "exponential_histogram", unit, temporality, scopeName, scopeVersion, scopeAttrs,
+							dp.GetStartTimeUnixNano(), dp.GetTimeUnixNano(), dp.GetAttributes(), hist,
 						))
 					}
 				case *metricspb.Metric_Summary:
 					for _, dp := range data.Summary.GetDataPoints() {
-						points = append(points, summaryMetricPoint(name, serviceName, unit, scopeAttrs, dp))
+						points = append(points, summaryMetricPoint(name, serviceName, unit, scopeName, scopeVersion, scopeAttrs, dp))
 					}
 				}
 			}
@@ -102,56 +176,69 @@ func convertMetrics(req *colmetricspb.ExportMetricsServiceRequest) []MetricPoint
 }
 
 func numberMetricPoint(
-	name, serviceName, metricType, unit string,
+	name, serviceName, metricType, unit, temporality string,
+	isMonotonic bool,
+	scopeName, scopeVersion string,
 	scopeAttrs map[string]string,
 	dp *metricspb.NumberDataPoint,
 ) MetricPoint {
 	return MetricPoint{
-		Name:        name,
-		ServiceName: serviceName,
-		Type:        metricType,
-		Timestamp:   unixNanoToUTC(dp.GetTimeUnixNano()),
-		Value:       numberDataPointValue(dp),
-		Unit:        unit,
-		Attributes:  mergeAttributes(scopeAttrs, dp.GetAttributes()),
+		Name:                   name,
+		ServiceName:            serviceName,
+		Type:                   metricType,
+		Timestamp:              unixNanoToUTC(dp.GetTimeUnixNano()),
+		StartTime:              unixNanoPtr(dp.GetStartTimeUnixNano()),
+		Value:                  numberDataPointValue(dp),
+		Unit:                   unit,
+		AggregationTemporality: temporality,
+		IsMonotonic:            isMonotonic,
+		ScopeName:              scopeName,
+		ScopeVersion:           scopeVersion,
+		Attributes:             mergeAttributes(scopeAttrs, dp.GetAttributes()),
 	}
 }
 
 func histogramMetricPoint(
-	name, serviceName, metricType, unit string,
+	name, serviceName, metricType, unit, temporality string,
+	scopeName, scopeVersion string,
 	scopeAttrs map[string]string,
-	timeUnixNano, count uint64,
-	sum, minVal, maxVal *float64,
+	startTimeUnixNano, timeUnixNano uint64,
 	dpAttrs []*commonpb.KeyValue,
+	hist *HistogramData,
 ) MetricPoint {
 	attrs := mergeAttributes(scopeAttrs, dpAttrs)
 	if attrs == nil {
 		attrs = make(map[string]string)
 	}
-	attrs["histogram.count"] = strconv.FormatUint(count, 10)
-	if sum != nil {
-		attrs["histogram.sum"] = strconv.FormatFloat(*sum, 'g', -1, 64)
+	attrs["histogram.count"] = strconv.FormatUint(hist.Count, 10)
+	if hist.Sum != nil {
+		attrs["histogram.sum"] = strconv.FormatFloat(*hist.Sum, 'g', -1, 64)
 	}
-	if minVal != nil {
-		attrs["histogram.min"] = strconv.FormatFloat(*minVal, 'g', -1, 64)
+	if hist.Min != nil {
+		attrs["histogram.min"] = strconv.FormatFloat(*hist.Min, 'g', -1, 64)
 	}
-	if maxVal != nil {
-		attrs["histogram.max"] = strconv.FormatFloat(*maxVal, 'g', -1, 64)
+	if hist.Max != nil {
+		attrs["histogram.max"] = strconv.FormatFloat(*hist.Max, 'g', -1, 64)
 	}
 
 	return MetricPoint{
-		Name:        name,
-		ServiceName: serviceName,
-		Type:        metricType,
-		Timestamp:   unixNanoToUTC(timeUnixNano),
-		Value:       histogramValue(count, sum),
-		Unit:        unit,
-		Attributes:  attrs,
+		Name:                   name,
+		ServiceName:            serviceName,
+		Type:                   metricType,
+		Timestamp:              unixNanoToUTC(timeUnixNano),
+		StartTime:              unixNanoPtr(startTimeUnixNano),
+		Value:                  histogramValue(hist.Count, hist.Sum),
+		Unit:                   unit,
+		AggregationTemporality: temporality,
+		ScopeName:              scopeName,
+		ScopeVersion:           scopeVersion,
+		Attributes:             attrs,
+		Histogram:              hist,
 	}
 }
 
 func summaryMetricPoint(
-	name, serviceName, unit string,
+	name, serviceName, unit, scopeName, scopeVersion string,
 	scopeAttrs map[string]string,
 	dp *metricspb.SummaryDataPoint,
 ) MetricPoint {
@@ -172,44 +259,90 @@ func summaryMetricPoint(
 		attrs[qKey] = strconv.FormatFloat(qv.GetValue(), 'g', -1, 64)
 	}
 	return MetricPoint{
-		Name:        name,
-		ServiceName: serviceName,
-		Type:        "summary",
-		Timestamp:   unixNanoToUTC(dp.GetTimeUnixNano()),
-		Value:       val,
-		Unit:        unit,
-		Attributes:  attrs,
+		Name:         name,
+		ServiceName:  serviceName,
+		Type:         "summary",
+		Timestamp:    unixNanoToUTC(dp.GetTimeUnixNano()),
+		StartTime:    unixNanoPtr(dp.GetStartTimeUnixNano()),
+		Value:        val,
+		Unit:         unit,
+		ScopeName:    scopeName,
+		ScopeVersion: scopeVersion,
+		Attributes:   attrs,
+	}
+}
+
+func convertExpBuckets(b *metricspb.ExponentialHistogramDataPoint_Buckets) *ExponentialBuckets {
+	if b == nil {
+		return nil
+	}
+	if b.GetOffset() == 0 && len(b.GetBucketCounts()) == 0 {
+		return nil
+	}
+	return &ExponentialBuckets{
+		Offset:       b.GetOffset(),
+		BucketCounts: slices.Clone(b.GetBucketCounts()),
+	}
+}
+
+func temporalityString(t metricspb.AggregationTemporality) string {
+	switch t {
+	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA:
+		return "DELTA"
+	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE:
+		return "CUMULATIVE"
+	default:
+		return ""
 	}
 }
 
 func convertLogs(req *collogspb.ExportLogsServiceRequest) []LogRecord {
 	var logs []LogRecord
+	ingestNow := time.Now().UTC()
+
 	for _, rl := range req.GetResourceLogs() {
 		resKVs := rl.GetResource().GetAttributes()
 		serviceName := extractServiceName(resKVs)
 		resAttrs := mergeAttributes(nil, resKVs)
 
 		for _, sl := range rl.GetScopeLogs() {
-			scopeAttrs := mergeAttributes(resAttrs, sl.GetScope().GetAttributes())
+			scope := sl.GetScope()
+			scopeName := scope.GetName()
+			scopeVersion := scope.GetVersion()
+			scopeAttrs := mergeAttributes(resAttrs, scope.GetAttributes())
+
 			for _, lr := range sl.GetLogRecords() {
 				tsNs := lr.GetTimeUnixNano()
-				if tsNs == 0 {
-					tsNs = lr.GetObservedTimeUnixNano()
+				obsNs := lr.GetObservedTimeUnixNano()
+				var ts time.Time
+				switch {
+				case tsNs != 0:
+					ts = unixNanoToUTC(tsNs)
+				case obsNs != 0:
+					ts = unixNanoToUTC(obsNs)
+				default:
+					ts = ingestNow
 				}
 
+				severityNum := lr.GetSeverityNumber()
 				severity := lr.GetSeverityText()
 				if severity == "" {
-					severity = severityFromNumber(lr.GetSeverityNumber())
+					severity = severityFromNumber(severityNum)
 				}
 
 				logs = append(logs, LogRecord{
-					Timestamp:   unixNanoToUTC(tsNs),
-					ServiceName: serviceName,
-					Severity:    severity,
-					Body:        anyValueToString(lr.GetBody()),
-					TraceID:     hex.EncodeToString(lr.GetTraceId()),
-					SpanID:      hex.EncodeToString(lr.GetSpanId()),
-					Attributes:  mergeAttributes(scopeAttrs, lr.GetAttributes()),
+					Timestamp:         ts,
+					ObservedTimestamp: unixNanoPtr(obsNs),
+					ServiceName:       serviceName,
+					Severity:          severity,
+					SeverityNumber:    int32(severityNum),
+					Body:              anyValueToString(lr.GetBody()),
+					TraceID:           hex.EncodeToString(lr.GetTraceId()),
+					SpanID:            hex.EncodeToString(lr.GetSpanId()),
+					EventName:         lr.GetEventName(),
+					ScopeName:         scopeName,
+					ScopeVersion:      scopeVersion,
+					Attributes:        mergeAttributes(scopeAttrs, lr.GetAttributes()),
 				})
 			}
 		}
@@ -335,6 +468,22 @@ func unixNanoToUTC(ns uint64) time.Time {
 		return time.Time{}
 	}
 	return time.Unix(0, int64(ns)).UTC()
+}
+
+func unixNanoPtr(ns uint64) *time.Time {
+	if ns == 0 {
+		return nil
+	}
+	t := unixNanoToUTC(ns)
+	return &t
+}
+
+func cloneFloat64Ptr(v *float64) *float64 {
+	if v == nil {
+		return nil
+	}
+	c := *v
+	return &c
 }
 
 func severityFromNumber(num logspb.SeverityNumber) string {

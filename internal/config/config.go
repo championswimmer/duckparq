@@ -21,6 +21,8 @@ type Config struct {
 	IngestAuthRequired   bool
 	FlushInterval        time.Duration
 	FlushMaxBatch        int
+	BufferMaxRecords     int
+	CORSAllowedOrigins   []string
 	ParquetFlushInterval time.Duration
 	S3                   S3Config
 }
@@ -75,6 +77,8 @@ func LoadFromEnv() Config {
 		IngestAuthRequired:   envBool("DUCKPARQ_INGEST_AUTH_REQUIRED", false),
 		FlushInterval:        envDuration("DUCKPARQ_FLUSH_INTERVAL", 5*time.Second),
 		FlushMaxBatch:        envInt("DUCKPARQ_FLUSH_MAX_BATCH", 5000),
+		BufferMaxRecords:     envInt("DUCKPARQ_BUFFER_MAX_RECORDS", 100000),
+		CORSAllowedOrigins:   loadCORSAllowedOrigins(),
 		ParquetFlushInterval: envDuration("DUCKPARQ_PARQUET_FLUSH_INTERVAL", 5*time.Minute),
 		S3: S3Config{
 			Endpoint:        firstEnv("DUCKPARQ_S3_ENDPOINT", "AWS_ENDPOINT_URL", "ENDPOINT"),
@@ -155,4 +159,29 @@ func loadIngestAPIKeys() []string {
 		}
 	}
 	return keys
+}
+
+func loadCORSAllowedOrigins() []string {
+	raw := strings.TrimSpace(os.Getenv("DUCKPARQ_CORS_ALLOWED_ORIGINS"))
+	if raw == "" {
+		return []string{"*"}
+	}
+	var origins []string
+	seen := make(map[string]struct{})
+	for _, part := range strings.Split(raw, ",") {
+		trimmed := strings.TrimRight(strings.TrimSpace(part), "/")
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		origins = append(origins, trimmed)
+	}
+	if len(origins) == 0 {
+		return []string{"*"}
+	}
+	return origins
 }
