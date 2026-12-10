@@ -30,7 +30,7 @@ type Span struct {
 type MetricPoint struct {
 	Name        string            `json:"name"`
 	ServiceName string            `json:"service_name"`
-	Type        string            `json:"type"` // gauge, sum, histogram
+	Type        string            `json:"type"` // gauge, sum, histogram, exponential_histogram, summary
 	Timestamp   time.Time         `json:"timestamp"`
 	Value       float64           `json:"value"`
 	Unit        string            `json:"unit,omitempty"`
