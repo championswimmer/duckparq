@@ -6,9 +6,9 @@
 
 1. **`duckparq-storage`** (`bucket`): Railway Storage Bucket (Tigris S3-compatible) for Hive-partitioned Parquet files.
 2. **`duckparq-data`** (`volume`): 5 GB persistent volume mounted at `/app/data` for embedded DuckDB.
-3. **`duckparq`** (`service`): Built from root `Dockerfile`, single replica, `/api/v1/health` healthcheck, wired to `duckparq-storage` via `ref(...)`.
+3. **`duckparq`** (`service`): Built from root `Dockerfile`, single replica, `/api/v1/health` healthcheck, custom domain `app.duckparq.com` (port `8080`), wired to `duckparq-storage` via `ref(...)`.
 4. **`otel-collector`** (`service`): Built from `collector/Dockerfile`, forwarding OTLP/Datadog/DogStatsD to `duckparq` over Railway private networking.
-5. **`duckparq-site`** (`service` / Website): Static landing page built from `site/` via Railpack with Railway edge CDN (`cdn.enabled = true`), initially created via `railway up --website`.
+5. **`duckparq-site`** (`service` / Website): Static landing page built from `site/` via Railpack with Railway edge CDN (`cdn.enabled = true`) and custom domain `duckparq.com`, initially created via `railway up --website`.
 
 ## Usage
 

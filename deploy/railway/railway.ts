@@ -41,6 +41,13 @@ export default defineRailway((ctx) => {
       restartPolicyType: "ON_FAILURE",
       restartPolicyMaxRetries: 3,
     },
+    networking: {
+      customDomains: {
+        "app.duckparq.com": {
+          port: 8080,
+        },
+      },
+    },
     volumeMounts: {
       "/app/data": dataVolume,
     },
@@ -95,6 +102,11 @@ export default defineRailway((ctx) => {
     }),
     build: {
       builder: "RAILPACK",
+    },
+    networking: {
+      customDomains: {
+        "duckparq.com": {},
+      },
     },
     cdn: {
       enabled: true,
