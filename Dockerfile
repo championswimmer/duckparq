@@ -6,20 +6,20 @@ RUN bun install --frozen-lockfile
 COPY web/ ./
 RUN bun run typecheck && bun run build
 
-# Stage 2: Build Go backend
-# Note: When duckdb-go is enabled in Phase 1, switch CGO_ENABLED=1 and install
-# build-essential (gcc/g++) in this stage.
-FROM golang:1.26 AS go-builder
+# Stage 2: Build Go backend with CGO enabled for embedded DuckDB
+FROM golang:1.26-bookworm AS go-builder
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
-RUN CGO_ENABLED=0 go build -o /out/duckparq ./cmd/duckparq
+RUN CGO_ENABLED=1 go build -o /out/duckparq ./cmd/duckparq
 
 # Stage 3: Minimal runtime
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=go-builder /out/duckparq /app/duckparq

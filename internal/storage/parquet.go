@@ -2,12 +2,23 @@ package storage
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/championswimmer/duckparq/internal/ingest"
 )
+
+var allSignals = []ingest.Signal{
+	ingest.SignalTraces,
+	ingest.SignalMetrics,
+	ingest.SignalLogs,
+}
 
 // PartitionKey builds a Hive-partitioned object key in UTC for DuckDB partition pruning:
 // <prefix>/<signal>/dt=YYYY-MM-DD/hr=HH/<batchID>.parquet
@@ -35,9 +46,10 @@ func PartitionKey(prefix string, signal ingest.Signal, ts time.Time, batchID str
 // ParquetFlusher coordinates exporting aged rows from DuckDB into Parquet
 // files and uploading them to an S3-compatible ObjectStore.
 type ParquetFlusher struct {
-	engine Engine
-	store  ObjectStore
-	prefix string
+	engine  Engine
+	store   ObjectStore
+	prefix  string
+	tempDir string
 }
 
 // NewParquetFlusher creates a ParquetFlusher.
@@ -49,16 +61,127 @@ func NewParquetFlusher(engine Engine, store ObjectStore, prefix string) *Parquet
 	}
 }
 
-// FlushOnce exports eligible partitions for all signals to Parquet and uploads them.
+// FlushOnce exports eligible partitions for all signals to ZSTD Parquet, uploads
+// them under UTC Hive-partitioned keys, and prunes exported hot rows only after
+// upload succeeds.
 func (f *ParquetFlusher) FlushOnce(ctx context.Context, now time.Time) error {
 	if f.engine == nil || f.store == nil {
 		return nil
 	}
 
-	// TODO(phase-2): Export completed time windows from DuckDB to a temp Parquet
-	// file via Engine.ExportParquet, stream it to f.store.PutObject under
-	// PartitionKey(f.prefix, signal, now, batchID), and prune exported hot rows.
-	_ = ctx
-	_ = now
-	return nil
+	cutoff := now.UTC().Truncate(time.Microsecond)
+	archiver, hasWindows := f.engine.(WindowedArchiver)
+
+	var errs []error
+	for _, signal := range allSignals {
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
+		}
+
+		if hasWindows {
+			if err := f.flushSignalWindows(ctx, archiver, signal, cutoff); err != nil {
+				errs = append(errs, err)
+			}
+			continue
+		}
+
+		if err := f.flushSignalFallback(ctx, signal, cutoff); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (f *ParquetFlusher) flushSignalWindows(
+	ctx context.Context,
+	archiver WindowedArchiver,
+	signal ingest.Signal,
+	cutoff time.Time,
+) error {
+	windows, err := archiver.ListExportWindows(ctx, signal, cutoff)
+	if err != nil {
+		return err
+	}
+
+	var errs []error
+	for _, windowStart := range windows {
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
+		}
+		windowEnd := windowStart.Add(time.Hour)
+		if windowEnd.After(cutoff) {
+			windowEnd = cutoff
+		}
+		if err := f.flushWindow(ctx, archiver, signal, windowStart, windowEnd, cutoff); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (f *ParquetFlusher) flushWindow(
+	ctx context.Context,
+	archiver WindowedArchiver,
+	signal ingest.Signal,
+	windowStart, windowEnd, now time.Time,
+) error {
+	return f.withTempFile(func(tmpPath string) error {
+		batch, err := archiver.ExportParquetWindow(ctx, signal, windowStart, windowEnd, tmpPath)
+		if err != nil || batch.RowCount == 0 {
+			return err
+		}
+
+		key := PartitionKey(f.prefix, signal, batch.WindowStart, newBatchID(now))
+		if err := f.uploadFile(ctx, key, tmpPath); err != nil {
+			return err
+		}
+
+		// Prune only after PutObject succeeds so hot rows are never lost on S3 errors.
+		return archiver.PruneParquetBatch(ctx, batch)
+	})
+}
+
+func (f *ParquetFlusher) flushSignalFallback(ctx context.Context, signal ingest.Signal, now time.Time) error {
+	return f.withTempFile(func(tmpPath string) error {
+		count, err := f.engine.ExportParquet(ctx, signal, tmpPath)
+		if err != nil || count == 0 {
+			return err
+		}
+		key := PartitionKey(f.prefix, signal, now, newBatchID(now))
+		return f.uploadFile(ctx, key, tmpPath)
+	})
+}
+
+func (f *ParquetFlusher) withTempFile(fn func(tmpPath string) error) error {
+	tmpDir, err := os.MkdirTemp(f.tempDir, "duckparq-parquet-*")
+	if err != nil {
+		return fmt.Errorf("create parquet temp dir: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	return fn(filepath.Join(tmpDir, "batch.parquet"))
+}
+
+func (f *ParquetFlusher) uploadFile(ctx context.Context, key, path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open parquet file %q: %w", path, err)
+	}
+	defer func() { _ = file.Close() }()
+
+	info, err := file.Stat()
+	if err != nil {
+		return fmt.Errorf("stat parquet file %q: %w", path, err)
+	}
+	return f.store.PutObject(ctx, key, file, info.Size())
+}
+
+func newBatchID(now time.Time) string {
+	var b [4]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("%d", now.UTC().UnixNano())
+	}
+	return fmt.Sprintf("%d-%s", now.UTC().UnixNano(), hex.EncodeToString(b[:]))
 }

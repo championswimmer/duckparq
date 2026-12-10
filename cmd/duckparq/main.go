@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -37,38 +38,61 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	engine := storage.NewMemoryStubEngine()
+	engine, err := storage.NewDuckDBEngine(cfg.DuckDBPath)
+	if err != nil {
+		log.Fatalf("error initializing duckdb engine (%s): %v", cfg.DuckDBPath, err)
+	}
 	defer func() {
 		if err := engine.Close(); err != nil {
 			log.Printf("error closing storage engine: %v", err)
 		}
 	}()
 
-	s3Enabled := storage.ValidateS3Config(cfg.S3) == nil
-	store := storage.NewStubObjectStore()
-	parquetFlusher := storage.NewParquetFlusher(engine, store, cfg.S3.Prefix)
+	var (
+		s3Enabled      bool
+		parquetFlusher *storage.ParquetFlusher
+	)
+	if err := storage.ValidateS3Config(cfg.S3); err != nil {
+		log.Printf("s3 archival disabled (%v); keeping telemetry in local DuckDB only", err)
+	} else {
+		store, err := storage.NewS3ObjectStore(cfg.S3)
+		if err != nil {
+			log.Fatalf("error initializing s3 object store: %v", err)
+		}
+		s3Enabled = true
+		parquetFlusher = storage.NewParquetFlusher(engine, store, cfg.S3.Prefix)
+	}
+
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	var bgWG sync.WaitGroup
 
 	buffer := ingest.NewBuffer(cfg.FlushMaxBatch, cfg.FlushInterval, engine)
+	bgWG.Add(1)
 	go func() {
-		if err := buffer.Start(ctx); err != nil {
+		defer bgWG.Done()
+		if err := buffer.Start(bgCtx); err != nil {
 			log.Printf("ingest buffer stopped with error: %v", err)
 		}
 	}()
 
-	go func() {
-		ticker := time.NewTicker(cfg.ParquetFlushInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case now := <-ticker.C:
-				if err := parquetFlusher.FlushOnce(ctx, now); err != nil {
-					log.Printf("parquet flush error: %v", err)
+	if parquetFlusher != nil {
+		bgWG.Add(1)
+		go func() {
+			defer bgWG.Done()
+			ticker := time.NewTicker(cfg.ParquetFlushInterval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-bgCtx.Done():
+					return
+				case now := <-ticker.C:
+					if err := parquetFlusher.FlushOnce(bgCtx, now); err != nil && !errors.Is(err, context.Canceled) {
+						log.Printf("parquet flush error: %v", err)
+					}
 				}
 			}
-		}
-	}()
+		}()
+	}
 
 	authStore, err := auth.NewSQLiteStore(cfg.AuthDBPath)
 	if err != nil {
@@ -123,7 +147,11 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Printf("http shutdown error: %v", err)
 	}
-	if err := buffer.Flush(shutdownCtx); err != nil {
+	bgCancel()
+	bgWG.Wait()
+	flushCtx, flushCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer flushCancel()
+	if err := buffer.Flush(flushCtx); err != nil {
 		log.Printf("final buffer flush error: %v", err)
 	}
 }
