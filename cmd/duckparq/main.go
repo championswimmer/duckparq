@@ -52,8 +52,9 @@ func main() {
 	}()
 
 	var (
-		s3Enabled      bool
-		parquetFlusher *storage.ParquetFlusher
+		s3Enabled        bool
+		parquetFlusher   *storage.ParquetFlusher
+		parquetCompactor *storage.ParquetCompactor
 	)
 	if err := storage.ValidateS3Config(cfg.S3); err != nil {
 		log.Printf("s3 archival disabled (%v); keeping telemetry in local DuckDB only", err)
@@ -64,6 +65,11 @@ func main() {
 		}
 		s3Enabled = true
 		parquetFlusher = storage.NewParquetFlusherWithRetention(engine, store, cfg.S3.Prefix, cfg.HotRetention)
+		parquetFlusher.SetExportGrace(cfg.ParquetExportGrace)
+		if cfg.ParquetCompactionEnabled {
+			parquetCompactor = storage.NewParquetCompactor(store, cfg.S3.Prefix)
+			parquetCompactor.SetExportGrace(cfg.ParquetExportGrace)
+		}
 		if httpfsErr := engine.HTTPFSError(); httpfsErr != nil {
 			log.Printf("duckdb httpfs cold query disabled (%v); serving hot DuckDB queries only", httpfsErr)
 		}
@@ -85,16 +91,39 @@ func main() {
 		bgWG.Add(1)
 		go func() {
 			defer bgWG.Done()
-			ticker := time.NewTicker(cfg.ParquetFlushInterval)
-			defer ticker.Stop()
+			flushTicker := time.NewTicker(cfg.ParquetFlushInterval)
+			defer flushTicker.Stop()
+
+			var (
+				compactOffset time.Duration
+				compactTimer  *time.Timer
+				compactCh     <-chan time.Time
+			)
+			if parquetCompactor != nil {
+				compactOffset = storage.CompactionOffset(cfg.ParquetExportGrace, cfg.ParquetFlushInterval)
+				compactTimer = time.NewTimer(time.Until(storage.NextDailyCompactionTime(time.Now(), compactOffset)))
+				defer compactTimer.Stop()
+				compactCh = compactTimer.C
+			}
+
 			for {
 				select {
 				case <-bgCtx.Done():
 					return
-				case now := <-ticker.C:
+				case now := <-flushTicker.C:
 					if err := parquetFlusher.FlushOnce(bgCtx, now); err != nil && !errors.Is(err, context.Canceled) {
 						log.Printf("parquet flush error: %v", err)
 					}
+				case now := <-compactCh:
+					if err := parquetFlusher.FlushOnce(bgCtx, now); err != nil && !errors.Is(err, context.Canceled) {
+						log.Printf("parquet flush error before compaction: %v", err)
+					}
+					if bgCtx.Err() == nil {
+						if err := parquetCompactor.CompactCompletedDays(bgCtx, now); err != nil && !errors.Is(err, context.Canceled) {
+							log.Printf("parquet compaction error: %v", err)
+						}
+					}
+					compactTimer.Reset(time.Until(storage.NextDailyCompactionTime(time.Now(), compactOffset)))
 				}
 			}
 		}()
@@ -156,7 +185,10 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("duckparq listening on %s (s3_configured=%v, cold_query_ready=%v, hot_retention=%s)", cfg.HTTPAddr, s3Enabled, engine.ColdQueryReady(), cfg.HotRetention)
+		log.Printf(
+			"duckparq listening on %s (s3_configured=%v, cold_query_ready=%v, hot_retention=%s, export_grace=%s, compaction_enabled=%v)",
+			cfg.HTTPAddr, s3Enabled, engine.ColdQueryReady(), cfg.HotRetention, cfg.ParquetExportGrace, cfg.ParquetCompactionEnabled,
+		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("http server error: %v", err)
 		}

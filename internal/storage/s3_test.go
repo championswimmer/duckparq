@@ -80,7 +80,13 @@ func TestS3ObjectStorePutListDelete(t *testing.T) {
 
 		case http.MethodGet:
 			if r.URL.Query().Get("list-type") != "2" {
-				http.Error(w, "expected list-type=2", http.StatusBadRequest)
+				data, ok := objects[key]
+				if !ok {
+					http.Error(w, "not found", http.StatusNotFound)
+					return
+				}
+				w.Header().Set("Content-Type", "application/vnd.apache.parquet")
+				_, _ = w.Write(data)
 				return
 			}
 			token := r.URL.Query().Get("continuation-token")
@@ -150,6 +156,19 @@ func TestS3ObjectStorePutListDelete(t *testing.T) {
 	}
 	if gotLen != fmt.Sprintf("%d", len(payload)) {
 		t.Fatalf("Content-Length = %q, want %d", gotLen, len(payload))
+	}
+
+	reader, err := store.GetObject(t.Context(), key)
+	if err != nil {
+		t.Fatalf("GetObject(): %v", err)
+	}
+	gotGet, err := io.ReadAll(reader)
+	_ = reader.Close()
+	if err != nil {
+		t.Fatalf("read GetObject body: %v", err)
+	}
+	if !bytes.Equal(gotGet, payload) {
+		t.Fatalf("GetObject() body = %q, want %q", gotGet, payload)
 	}
 
 	listed, err := store.ListObjects(t.Context(), "telemetry/")

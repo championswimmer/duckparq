@@ -14,6 +14,7 @@ DUCKPARQ_INGEST_AUTH_REQUIRED="${DUCKPARQ_INGEST_AUTH_REQUIRED:-true}"
 DUCKPARQ_ADMIN_PASSWORD="${DUCKPARQ_ADMIN_PASSWORD:-e2e-parity-admin-password}"
 DUCKPARQ_FLUSH_INTERVAL="${DUCKPARQ_FLUSH_INTERVAL:-1s}"
 DUCKPARQ_PARQUET_FLUSH_INTERVAL="${DUCKPARQ_PARQUET_FLUSH_INTERVAL:-2s}"
+DUCKPARQ_PARQUET_EXPORT_GRACE="${DUCKPARQ_PARQUET_EXPORT_GRACE:-5m}"
 DUCKPARQ_HOT_RETENTION="${DUCKPARQ_HOT_RETENTION:-0s}"
 DUCKPARQ_S3_BUCKET="${DUCKPARQ_S3_BUCKET:-duckparq}"
 DUCKPARQ_S3_PREFIX="${DUCKPARQ_S3_PREFIX:-telemetry}"
@@ -23,7 +24,8 @@ MINIO_ROOT_PASSWORD="${MINIO_ROOT_PASSWORD:-minioadmin}"
 export DUCKPARQ_BIND_ADDR DUCKPARQ_HTTP_PORT DUCKPARQ_INGEST_TOKEN \
   DUCKPARQ_INGEST_AUTH_REQUIRED DUCKPARQ_ADMIN_PASSWORD \
   DUCKPARQ_FLUSH_INTERVAL DUCKPARQ_PARQUET_FLUSH_INTERVAL \
-  DUCKPARQ_HOT_RETENTION DUCKPARQ_S3_BUCKET DUCKPARQ_S3_PREFIX \
+  DUCKPARQ_PARQUET_EXPORT_GRACE DUCKPARQ_HOT_RETENTION \
+  DUCKPARQ_S3_BUCKET DUCKPARQ_S3_PREFIX \
   MINIO_ROOT_USER MINIO_ROOT_PASSWORD
 
 COMPOSE_ARGS=(--profile local-s3 -f docker-compose.yml -f deploy/compose/docker-compose.local-s3.yml)
@@ -137,7 +139,11 @@ fi
 echo "[4/7] Sending telemetry via OTLP gRPC (:4317), OTLP HTTP (:4318), Direct OTLP HTTP (:8080), Datadog (:8126 & :8080), and DogStatsD (:8125/udp)..."
 
 NOW_NS="$(python3 -c 'import time; print(time.time_ns())')"
-NOW_S="$((NOW_NS / 1000000000))"
+# Stamp explicit-timestamp payloads in a closed UTC hour (now - 2h) so they archive
+# immediately under closed-hour Parquet export, while DogStatsD stays in the open hour.
+CLOSED_NS="$((NOW_NS - 7200 * 1000000000))"
+CLOSED_S="$((CLOSED_NS / 1000000000))"
+CLOSED_ISO="$(python3 -c "import datetime; print(datetime.datetime.fromtimestamp(${CLOSED_S}, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))")"
 
 # 4a. OTLP/gRPC -> otel-collector:4317 (service: smoke-otlp-grpc)
 cat > "${TMP_DIR}/send_otlp_grpc.go" <<'GOEOF'
@@ -181,7 +187,7 @@ func main() {
 	}
 	defer conn.Close()
 
-	now := uint64(time.Now().UTC().UnixNano())
+	now := uint64(time.Now().UTC().Add(-2 * time.Hour).UnixNano())
 	traceID := []byte{0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x01}
 	spanID := []byte{0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80}
 	res := &resourcepb.Resource{Attributes: []*commonpb.KeyValue{kv("service.name", "smoke-otlp-grpc")}}
@@ -288,19 +294,19 @@ send_otlp_http() {
 
   post_json "otlp-traces(${service})" "${endpoint}/v1/traces" "{
     \"resourceSpans\": [{\"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"${service}\"}}]},
-      \"scopeSpans\": [{\"spans\": [{\"traceId\": \"${trace_id}\", \"spanId\": \"${span_id}\", \"name\": \"${service}.op\", \"kind\": 2, \"startTimeUnixNano\": \"$((NOW_NS - 5000000))\", \"endTimeUnixNano\": \"${NOW_NS}\", \"status\": {\"code\": 1}}]}]
+      \"scopeSpans\": [{\"spans\": [{\"traceId\": \"${trace_id}\", \"spanId\": \"${span_id}\", \"name\": \"${service}.op\", \"kind\": 2, \"startTimeUnixNano\": \"$((CLOSED_NS - 5000000))\", \"endTimeUnixNano\": \"${CLOSED_NS}\", \"status\": {\"code\": 1}}]}]
     }]
   }" "${hdrs[@]}"
 
   post_json "otlp-metrics(${service})" "${endpoint}/v1/metrics" "{
     \"resourceMetrics\": [{\"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"${service}\"}}]},
-      \"scopeMetrics\": [{\"metrics\": [{\"name\": \"${service}.gauge\", \"unit\": \"1\", \"gauge\": {\"dataPoints\": [{\"timeUnixNano\": \"${NOW_NS}\", \"asDouble\": 42}]}}]}]
+      \"scopeMetrics\": [{\"metrics\": [{\"name\": \"${service}.gauge\", \"unit\": \"1\", \"gauge\": {\"dataPoints\": [{\"timeUnixNano\": \"${CLOSED_NS}\", \"asDouble\": 42}]}}]}]
     }]
   }" "${hdrs[@]}"
 
   post_json "otlp-logs(${service})" "${endpoint}/v1/logs" "{
     \"resourceLogs\": [{\"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"${service}\"}}]},
-      \"scopeLogs\": [{\"logRecords\": [{\"timeUnixNano\": \"${NOW_NS}\", \"severityNumber\": 9, \"severityText\": \"INFO\", \"body\": {\"stringValue\": \"${service} smoke log\"}}]}]
+      \"scopeLogs\": [{\"logRecords\": [{\"timeUnixNano\": \"${CLOSED_NS}\", \"severityNumber\": 9, \"severityText\": \"INFO\", \"body\": {\"stringValue\": \"${service} smoke log\"}}]}]
     }]
   }" "${hdrs[@]}"
 }
@@ -319,7 +325,7 @@ post_json "dd-collector-traces" "${COLLECTOR_DD_URL}/v0.4/traces" "[[{
   \"resource\": \"GET /dd-collector\",
   \"service\": \"smoke-dd-collector\",
   \"type\": \"web\",
-  \"start\": ${NOW_NS},
+  \"start\": ${CLOSED_NS},
   \"duration\": 12000000,
   \"error\": 0
 }]]"
@@ -328,7 +334,7 @@ post_json "dd-collector-series" "${COLLECTOR_DD_URL}/api/v2/series" "{
   \"series\": [{
     \"metric\": \"smoke.dd.collector.gauge\",
     \"type\": 3,
-    \"points\": [{\"timestamp\": ${NOW_S}, \"value\": 11.5}],
+    \"points\": [{\"timestamp\": ${CLOSED_S}, \"value\": 11.5}],
     \"tags\": [\"service:smoke-dd-collector\", \"env:e2e\"]
   }]
 }"
@@ -342,7 +348,7 @@ post_json "dd-direct-traces" "${DUCKPARQ_URL}/v0.4/traces" "[[{
     \"resource\": \"POST /dd-direct\",
     \"service\": \"smoke-dd-direct\",
     \"type\": \"web\",
-    \"start\": ${NOW_NS},
+    \"start\": ${CLOSED_NS},
     \"duration\": 18000000,
     \"error\": 0
   }]]" -H "DD-API-KEY: ${DUCKPARQ_INGEST_TOKEN}"
@@ -351,12 +357,13 @@ post_json "dd-direct-series" "${DUCKPARQ_URL}/api/v2/series" "{
     \"series\": [{
       \"metric\": \"smoke.dd.direct.gauge\",
       \"type\": 3,
-      \"points\": [{\"timestamp\": ${NOW_S}, \"value\": 22.5}],
+      \"points\": [{\"timestamp\": ${CLOSED_S}, \"value\": 22.5}],
       \"tags\": [\"service:smoke-dd-direct\", \"env:e2e\"]
     }]
   }" -H "DD-API-KEY: ${DUCKPARQ_INGEST_TOKEN}"
 
 post_json "dd-direct-logs" "${DUCKPARQ_URL}/api/v2/logs" "[{
+    \"timestamp\": \"${CLOSED_ISO}\",
     \"message\": \"datadog direct smoke log\",
     \"service\": \"smoke-dd-logs\",
     \"status\": \"info\",

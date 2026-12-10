@@ -77,6 +77,10 @@ func (s *e2eObjectStore) PutObject(_ context.Context, key string, body io.Reader
 	return nil
 }
 
+func (s *e2eObjectStore) GetObject(_ context.Context, key string) (io.ReadCloser, error) {
+	return os.Open(filepath.Join(s.rootDir, filepath.FromSlash(key)))
+}
+
 func (s *e2eObjectStore) ListObjects(_ context.Context, prefix string) ([]storage.ObjectInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -257,6 +257,10 @@ func (s *localDirStore) PutObject(_ context.Context, key string, body io.Reader,
 	return os.WriteFile(dst, data, 0o600)
 }
 
+func (s *localDirStore) GetObject(_ context.Context, key string) (io.ReadCloser, error) {
+	return os.Open(filepath.Join(s.root, filepath.FromSlash(key)))
+}
+
 func (s *localDirStore) ListObjects(_ context.Context, _ string) ([]storage.ObjectInfo, error) {
 	return nil, nil
 }

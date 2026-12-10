@@ -1094,14 +1094,14 @@ func hiveStartPruneClauses(startUTC time.Time) ([]string, []any) {
 	hour := startUTC.UTC().Truncate(time.Hour)
 	dt := hour.Format("2006-01-02")
 	hr := hour.Format("15")
-	return []string{"dt >= ?", "(dt > ? OR hr >= ?)"}, []any{dt, dt, hr}
+	return []string{"dt >= ?", "(dt > ? OR hr = ? OR hr >= ?)"}, []any{dt, dt, CompactedHourPartition, hr}
 }
 
 func hiveEndPruneClauses(endUTC time.Time) ([]string, []any) {
 	hour := endUTC.UTC().Truncate(time.Hour)
 	dt := hour.Format("2006-01-02")
 	hr := hour.Format("15")
-	return []string{"dt <= ?", "(dt < ? OR hr <= ?)"}, []any{dt, dt, hr}
+	return []string{"dt <= ?", "(dt < ? OR hr = ? OR hr <= ?)"}, []any{dt, dt, CompactedHourPartition, hr}
 }
 
 func isNoParquetFilesError(err error) bool {

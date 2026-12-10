@@ -23,6 +23,7 @@ type ObjectInfo struct {
 // ObjectStore abstracts S3-compatible object storage (Tigris, Cloudflare R2, AWS S3, MinIO).
 type ObjectStore interface {
 	PutObject(ctx context.Context, key string, body io.Reader, size int64) error
+	GetObject(ctx context.Context, key string) (io.ReadCloser, error)
 	ListObjects(ctx context.Context, prefix string) ([]ObjectInfo, error)
 	DeleteObject(ctx context.Context, key string) error
 }
@@ -94,6 +95,17 @@ func (s *S3ObjectStore) PutObject(ctx context.Context, key string, body io.Reade
 	return nil
 }
 
+func (s *S3ObjectStore) GetObject(ctx context.Context, key string) (io.ReadCloser, error) {
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("s3 get %q: %w", key, err)
+	}
+	return out.Body, nil
+}
+
 func (s *S3ObjectStore) ListObjects(ctx context.Context, prefix string) ([]ObjectInfo, error) {
 	input := &s3.ListObjectsV2Input{
 		Bucket: aws.String(s.bucket),
@@ -139,6 +151,10 @@ func NewStubObjectStore() *StubObjectStore {
 
 func (s *StubObjectStore) PutObject(_ context.Context, _ string, _ io.Reader, _ int64) error {
 	return nil
+}
+
+func (s *StubObjectStore) GetObject(_ context.Context, key string) (io.ReadCloser, error) {
+	return nil, fmt.Errorf("stub object store: object %q not found", key)
 }
 
 func (s *StubObjectStore) ListObjects(_ context.Context, _ string) ([]ObjectInfo, error) {
