@@ -23,8 +23,10 @@ type Config struct {
 	FlushMaxBatch        int
 	BufferMaxRecords     int
 	CORSAllowedOrigins   []string
-	ParquetFlushInterval time.Duration
-	HotRetention         time.Duration
+	ParquetFlushInterval     time.Duration
+	ParquetExportGrace       time.Duration
+	ParquetCompactionEnabled bool
+	HotRetention             time.Duration
 	S3                   S3Config
 }
 
@@ -80,8 +82,10 @@ func LoadFromEnv() Config {
 		FlushMaxBatch:        envInt("DUCKPARQ_FLUSH_MAX_BATCH", 5000),
 		BufferMaxRecords:     envInt("DUCKPARQ_BUFFER_MAX_RECORDS", 100000),
 		CORSAllowedOrigins:   loadCORSAllowedOrigins(),
-		ParquetFlushInterval: envDuration("DUCKPARQ_PARQUET_FLUSH_INTERVAL", 5*time.Minute),
-		HotRetention:         envNonNegativeDuration("DUCKPARQ_HOT_RETENTION", 24*time.Hour),
+		ParquetFlushInterval:     envDuration("DUCKPARQ_PARQUET_FLUSH_INTERVAL", 5*time.Minute),
+		ParquetExportGrace:       envNonNegativeDuration("DUCKPARQ_PARQUET_EXPORT_GRACE", 5*time.Minute),
+		ParquetCompactionEnabled: envBool("DUCKPARQ_PARQUET_COMPACTION_ENABLED", true),
+		HotRetention:             envNonNegativeDuration("DUCKPARQ_HOT_RETENTION", 24*time.Hour),
 		S3: S3Config{
 			Endpoint:        firstEnv("DUCKPARQ_S3_ENDPOINT", "AWS_ENDPOINT_URL", "ENDPOINT"),
 			Bucket:          firstEnv("DUCKPARQ_S3_BUCKET", "AWS_S3_BUCKET", "BUCKET"),

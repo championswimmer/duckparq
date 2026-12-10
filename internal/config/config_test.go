@@ -23,6 +23,8 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	t.Setenv("DUCKPARQ_BUFFER_MAX_RECORDS", "")
 	t.Setenv("DUCKPARQ_CORS_ALLOWED_ORIGINS", "")
 	t.Setenv("DUCKPARQ_PARQUET_FLUSH_INTERVAL", "")
+	t.Setenv("DUCKPARQ_PARQUET_EXPORT_GRACE", "")
+	t.Setenv("DUCKPARQ_PARQUET_COMPACTION_ENABLED", "")
 	t.Setenv("DUCKPARQ_HOT_RETENTION", "")
 
 	cfg := LoadFromEnv()
@@ -59,6 +61,12 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	if cfg.ParquetFlushInterval != 5*time.Minute {
 		t.Fatalf("expected 5m parquet flush interval, got %v", cfg.ParquetFlushInterval)
 	}
+	if cfg.ParquetExportGrace != 5*time.Minute {
+		t.Fatalf("expected 5m parquet export grace, got %v", cfg.ParquetExportGrace)
+	}
+	if !cfg.ParquetCompactionEnabled {
+		t.Fatalf("expected ParquetCompactionEnabled true by default")
+	}
 	if cfg.HotRetention != 24*time.Hour {
 		t.Fatalf("expected 24h hot retention, got %v", cfg.HotRetention)
 	}
@@ -93,6 +101,44 @@ func TestLoadFromEnvHotRetention(t *testing.T) {
 			if cfg.HotRetention != 24*time.Hour {
 				t.Fatalf("HotRetention(%q) = %v, want 24h", raw, cfg.HotRetention)
 			}
+		}
+	})
+}
+
+func TestLoadFromEnvParquetExportAndCompaction(t *testing.T) {
+	t.Run("custom positive grace", func(t *testing.T) {
+		t.Setenv("DUCKPARQ_PARQUET_EXPORT_GRACE", "10m")
+		cfg := LoadFromEnv()
+		if cfg.ParquetExportGrace != 10*time.Minute {
+			t.Fatalf("ParquetExportGrace = %v, want 10m", cfg.ParquetExportGrace)
+		}
+	})
+
+	t.Run("zero grace allowed", func(t *testing.T) {
+		for _, raw := range []string{"0", "0s"} {
+			t.Setenv("DUCKPARQ_PARQUET_EXPORT_GRACE", raw)
+			cfg := LoadFromEnv()
+			if cfg.ParquetExportGrace != 0 {
+				t.Fatalf("ParquetExportGrace(%q) = %v, want 0", raw, cfg.ParquetExportGrace)
+			}
+		}
+	})
+
+	t.Run("negative or invalid grace falls back to 5m", func(t *testing.T) {
+		for _, raw := range []string{"-5m", "bad"} {
+			t.Setenv("DUCKPARQ_PARQUET_EXPORT_GRACE", raw)
+			cfg := LoadFromEnv()
+			if cfg.ParquetExportGrace != 5*time.Minute {
+				t.Fatalf("ParquetExportGrace(%q) = %v, want 5m", raw, cfg.ParquetExportGrace)
+			}
+		}
+	})
+
+	t.Run("compaction can be disabled", func(t *testing.T) {
+		t.Setenv("DUCKPARQ_PARQUET_COMPACTION_ENABLED", "false")
+		cfg := LoadFromEnv()
+		if cfg.ParquetCompactionEnabled {
+			t.Fatalf("expected ParquetCompactionEnabled=false")
 		}
 	})
 }

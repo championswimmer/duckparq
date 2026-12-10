@@ -25,7 +25,7 @@ A small, self-contained observability and analytics tool designed for individual
 1. **OTel Collector + Datadog Compatibility (`collector/`)**: `otel/opentelemetry-collector-contrib` configured with `otlp` (gRPC/HTTP), `datadog` (8126), and `statsd` (8125) receivers normalizing telemetry to OTLP/HTTP.
 2. **Go Server + In-Memory Buffer + DuckDB (`cmd/duckparq/`, `internal/`)**: Accepts OTLP HTTP payloads, buffers records in memory for low-latency writes, and periodically flushes batches into an embedded DuckDB database.
 3. **S3-Compatible Object Storage (`internal/storage/s3.go`)**: Environment-driven S3 client supporting **Tigris** (Railway Buckets), **Cloudflare R2**, **AWS S3**, and **MinIO**.
-4. **Parquet Lifecycle (`internal/storage/parquet.go`)**: Exports aged DuckDB tables to Hive-partitioned Parquet files (`<prefix>/<signal>/dt=YYYY-MM-DD/hr=HH/<batch_id>.parquet`) for cheap cold storage and DuckDB `httpfs` querying.
+4. **Parquet Lifecycle (`internal/storage/parquet.go`, `internal/storage/compaction.go`)**: Exports closed UTC hour windows to Hive-partitioned Parquet files (`<prefix>/<signal>/dt=YYYY-MM-DD/hr=HH/<batch_id>.parquet`) and compacts completed days daily into `<prefix>/<signal>/dt=YYYY-MM-DD/hr=all/day.parquet` for cheap cold storage and DuckDB `httpfs` querying.
 5. **React + uPlot Frontend (`web/`)**: Fast, minimal React + TypeScript + Tailwind + **uPlot** dashboard built for high-density time-series OTel charts.
 
 See [docs/architecture.md](docs/architecture.md) for the full design breakdown.
@@ -95,8 +95,10 @@ For headless or automated deployments, you can optionally pre-configure the init
 | `DUCKPARQ_SESSION_TTL` | `168h` (`7d`) | Admin session cookie lifetime |
 | `DUCKPARQ_FLUSH_INTERVAL` | `5s` | In-memory buffer flush cadence to DuckDB |
 | `DUCKPARQ_FLUSH_MAX_BATCH` | `5000` | Max records buffered before immediate flush |
-| `DUCKPARQ_PARQUET_FLUSH_INTERVAL` | `5m` | Cadence for exporting DuckDB rows to Parquet/S3 |
-| `DUCKPARQ_HOT_RETENTION` | `24h` | How long archived telemetry remains hot in local DuckDB before pruning (`0` prunes immediately after upload) |
+| `DUCKPARQ_PARQUET_FLUSH_INTERVAL` | `5m` | Cadence for exporting closed-hour DuckDB rows to Parquet/S3 |
+| `DUCKPARQ_PARQUET_EXPORT_GRACE` | `5m` | Grace period after a UTC hour closes before exporting it to Parquet |
+| `DUCKPARQ_PARQUET_COMPACTION_ENABLED` | `true` | Merge completed previous UTC days into one timestamp-sorted Parquet file per signal (`hr=all/day.parquet`) |
+| `DUCKPARQ_HOT_RETENTION` | `24h` | How long archived telemetry remains hot in local DuckDB before pruning (`0` prunes exported closed hours immediately while keeping the open hour hot) |
 | `DUCKPARQ_S3_ENDPOINT` | `""` | S3-compatible endpoint (Tigris, R2, MinIO) |
 | `DUCKPARQ_S3_BUCKET` | `""` | Target bucket name |
 | `DUCKPARQ_S3_REGION` | `auto` | S3 region |

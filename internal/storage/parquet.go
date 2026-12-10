@@ -43,6 +43,20 @@ func PartitionKey(prefix string, signal ingest.Signal, ts time.Time, batchID str
 	return strings.Join(parts, "/")
 }
 
+// DefaultParquetExportGrace is the default delay after a UTC hour closes before
+// its rows are exported to Parquet, giving late-arriving telemetry time to land.
+const DefaultParquetExportGrace = 5 * time.Minute
+
+// ClosedHourCutoff returns the exclusive upper bound for closed UTC hour windows
+// that ended at least grace before now. The returned timestamp is always aligned
+// to a UTC hour boundary, so the current still-open hour is never exported.
+func ClosedHourCutoff(now time.Time, grace time.Duration) time.Time {
+	if grace < 0 {
+		grace = 0
+	}
+	return now.UTC().Add(-grace).Truncate(time.Hour)
+}
+
 // ParquetFlusher coordinates exporting aged rows from DuckDB into Parquet
 // files and uploading them to an S3-compatible ObjectStore.
 type ParquetFlusher struct {
@@ -51,14 +65,17 @@ type ParquetFlusher struct {
 	prefix       string
 	tempDir      string
 	hotRetention time.Duration
+	exportGrace  time.Duration
 }
 
-// NewParquetFlusher creates a ParquetFlusher with immediate pruning (hotRetention=0).
+// NewParquetFlusher creates a ParquetFlusher with immediate pruning (hotRetention=0)
+// and DefaultParquetExportGrace (5m).
 func NewParquetFlusher(engine Engine, store ObjectStore, prefix string) *ParquetFlusher {
 	return &ParquetFlusher{
-		engine: engine,
-		store:  store,
-		prefix: prefix,
+		engine:      engine,
+		store:       store,
+		prefix:      prefix,
+		exportGrace: DefaultParquetExportGrace,
 	}
 }
 
@@ -78,15 +95,24 @@ func (f *ParquetFlusher) SetHotRetention(d time.Duration) {
 	f.hotRetention = d
 }
 
-// FlushOnce exports eligible partitions for all signals to ZSTD Parquet, uploads
-// them under UTC Hive-partitioned keys, and prunes exported hot rows only after
+// SetExportGrace sets how long after a UTC hour closes before its rows are exported.
+func (f *ParquetFlusher) SetExportGrace(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	f.exportGrace = d
+}
+
+// FlushOnce exports eligible closed-hour partitions for all signals to ZSTD Parquet,
+// uploads them under UTC Hive-partitioned keys, and prunes exported hot rows only after
 // upload succeeds.
 func (f *ParquetFlusher) FlushOnce(ctx context.Context, now time.Time) error {
 	if f.engine == nil || f.store == nil {
 		return nil
 	}
 
-	cutoff := now.UTC().Truncate(time.Microsecond)
+	nowUTC := now.UTC().Truncate(time.Microsecond)
+	exportCutoff := ClosedHourCutoff(nowUTC, f.exportGrace)
 	archiver, hasWindows := f.engine.(WindowedArchiver)
 
 	var errs []error
@@ -97,13 +123,13 @@ func (f *ParquetFlusher) FlushOnce(ctx context.Context, now time.Time) error {
 		}
 
 		if hasWindows {
-			if err := f.flushSignalWindows(ctx, archiver, signal, cutoff); err != nil {
+			if err := f.flushSignalWindows(ctx, archiver, signal, exportCutoff, nowUTC); err != nil {
 				errs = append(errs, err)
 			}
 			continue
 		}
 
-		if err := f.flushSignalFallback(ctx, signal, cutoff); err != nil {
+		if err := f.flushSignalFallback(ctx, signal, nowUTC); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -114,9 +140,9 @@ func (f *ParquetFlusher) flushSignalWindows(
 	ctx context.Context,
 	archiver WindowedArchiver,
 	signal ingest.Signal,
-	cutoff time.Time,
+	exportCutoff, now time.Time,
 ) error {
-	windows, err := archiver.ListExportWindows(ctx, signal, cutoff)
+	windows, err := archiver.ListExportWindows(ctx, signal, exportCutoff)
 	if err != nil {
 		return err
 	}
@@ -128,16 +154,16 @@ func (f *ParquetFlusher) flushSignalWindows(
 			break
 		}
 		windowEnd := windowStart.Add(time.Hour)
-		if windowEnd.After(cutoff) {
-			windowEnd = cutoff
+		if windowEnd.After(exportCutoff) {
+			windowEnd = exportCutoff
 		}
-		if err := f.flushWindow(ctx, archiver, signal, windowStart, windowEnd, cutoff); err != nil {
+		if err := f.flushWindow(ctx, archiver, signal, windowStart, windowEnd, now); err != nil {
 			errs = append(errs, err)
 		}
 	}
 
 	if ctx.Err() == nil {
-		pruneBefore := cutoff.Add(-f.hotRetention)
+		pruneBefore := now.Add(-f.hotRetention)
 		if _, err := archiver.PruneExportedBefore(ctx, signal, pruneBefore); err != nil {
 			errs = append(errs, err)
 		}
@@ -190,6 +216,10 @@ func (f *ParquetFlusher) withTempFile(fn func(tmpPath string) error) error {
 }
 
 func (f *ParquetFlusher) uploadFile(ctx context.Context, key, path string) error {
+	return uploadFileToStore(ctx, f.store, key, path)
+}
+
+func uploadFileToStore(ctx context.Context, store ObjectStore, key, path string) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open parquet file %q: %w", path, err)
@@ -200,7 +230,7 @@ func (f *ParquetFlusher) uploadFile(ctx context.Context, key, path string) error
 	if err != nil {
 		return fmt.Errorf("stat parquet file %q: %w", path, err)
 	}
-	return f.store.PutObject(ctx, key, file, info.Size())
+	return store.PutObject(ctx, key, file, info.Size())
 }
 
 func newBatchID(now time.Time) string {

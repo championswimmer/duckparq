@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -820,9 +821,9 @@ func TestBuildSignalQuerySQLAndHivePruning(t *testing.T) {
 		"UNION BY NAME",
 		"read_parquet('s3://bucket/telemetry/traces/dt=*/hr=*/*.parquet', hive_partitioning=true, union_by_name=true, hive_types={'dt': 'VARCHAR', 'hr': 'VARCHAR'})",
 		"dt >= ?",
-		"(dt > ? OR hr >= ?)",
+		"(dt > ? OR hr = ? OR hr >= ?)",
 		"dt <= ?",
-		"(dt < ? OR hr <= ?)",
+		"(dt < ? OR hr = ? OR hr <= ?)",
 	} {
 		if !strings.Contains(fedSQL, want) {
 			t.Fatalf("expected %q in federated SQL:\n%s", want, fedSQL)
@@ -855,7 +856,7 @@ func TestDuckDBEngineFederatedHotAndColdQueries(t *testing.T) {
 	coldPrefixDir := filepath.Join(coldRoot, prefix)
 
 	engine, err := NewDuckDBEngineWithOptions(":memory:", DuckDBOptions{
-		HotRetention: time.Hour,
+		HotRetention: 90 * time.Minute,
 		ColdRoot:     coldPrefixDir,
 		NowFunc:      func() time.Time { return now },
 	})
@@ -876,14 +877,14 @@ func TestDuckDBEngineFederatedHotAndColdQueries(t *testing.T) {
 	}
 
 	// Seed cold Parquet partitions across UTC midnight boundary (2026-12-09 22:15Z, 23:45Z)
-	// plus an overlapping hot-retention row (2026-12-10 01:10Z) and a legacy pre-#16 Parquet file.
+	// plus an overlapping closed-hour hot-retention row (2026-12-10 00:10Z) and a legacy pre-#16 Parquet file.
 	tsDay1H22 := time.Date(2026, 12, 9, 22, 15, 0, 0, time.UTC)
 	tsDay1H23 := time.Date(2026, 12, 9, 23, 45, 0, 0, time.UTC)
-	tsHotArchived := time.Date(2026, 12, 10, 1, 10, 0, 0, time.UTC)
+	tsHotArchived := time.Date(2026, 12, 10, 0, 10, 0, 0, time.UTC)
 	tsHotOnly := time.Date(2026, 12, 10, 1, 25, 0, 0, time.UTC)
 
 	store := newFakeObjectStore()
-	flusher := NewParquetFlusherWithRetention(engine, store, prefix, time.Hour)
+	flusher := NewParquetFlusherWithRetention(engine, store, prefix, 90*time.Minute)
 
 	if err := engine.FlushBatch(ctx, ingest.Batch{
 		Spans: []ingest.Span{
@@ -949,8 +950,8 @@ COPY (SELECT TIMESTAMP '2026-12-09 22:15:00' AS timestamp, 'legacy-svc' AS servi
 		t.Fatalf("write legacy parquet files: %v", err)
 	}
 
-	// 2. Hot-only fast path (start inside HotRetention=1h): must NOT return cold-only rows.
-	hotOnlySpans, err := engine.QuerySpans(ctx, QueryParams{Start: now.Add(-30 * time.Minute), End: now})
+	// 2. Hot-only fast path (start inside HotRetention=90m): must NOT return cold-only rows.
+	hotOnlySpans, err := engine.QuerySpans(ctx, QueryParams{Start: now.Add(-85 * time.Minute), End: now})
 	if err != nil {
 		t.Fatalf("QuerySpans(hot window): %v", err)
 	}
@@ -1005,7 +1006,7 @@ COPY (SELECT TIMESTAMP '2026-12-09 22:15:00' AS timestamp, 'legacy-svc' AS servi
 	if !reflect.DeepEqual(allServices, wantAllSvcs) {
 		t.Fatalf("Services() = %v, want %v", allServices, wantAllSvcs)
 	}
-	hotServices, err := engine.ServicesWithParams(ctx, QueryParams{Start: now.Add(-30 * time.Minute), End: now})
+	hotServices, err := engine.ServicesWithParams(ctx, QueryParams{Start: now.Add(-85 * time.Minute), End: now})
 	if err != nil {
 		t.Fatalf("ServicesWithParams(hot): %v", err)
 	}
@@ -1013,6 +1014,155 @@ COPY (SELECT TIMESTAMP '2026-12-09 22:15:00' AS timestamp, 'legacy-svc' AS servi
 	if !reflect.DeepEqual(hotServices, wantHotSvcs) {
 		t.Fatalf("ServicesWithParams(hot) = %v, want %v", hotServices, wantHotSvcs)
 	}
+}
+
+func TestDuckDBEngineQueriesCompactedDayWithMidDayRange(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, 12, 10, 3, 30, 0, 0, time.UTC)
+	coldRoot := t.TempDir()
+	prefix := "telemetry"
+	coldPrefixDir := filepath.Join(coldRoot, prefix)
+
+	engine, err := NewDuckDBEngineWithOptions(":memory:", DuckDBOptions{
+		HotRetention: time.Hour,
+		ColdRoot:     coldPrefixDir,
+		NowFunc:      func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewDuckDBEngineWithOptions: %v", err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	store := newLocalTestStore(coldRoot)
+	flusher := NewParquetFlusherWithRetention(engine, store, prefix, time.Hour)
+	compactor := NewParquetCompactor(store, prefix)
+
+	tsDay0 := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	tsDay1Early := time.Date(2026, 12, 9, 4, 0, 0, 0, time.UTC)
+	tsDay1Mid := time.Date(2026, 12, 9, 12, 30, 0, 0, time.UTC)
+	tsDay1Late := time.Date(2026, 12, 9, 20, 0, 0, 0, time.UTC)
+	tsDay2Cold := time.Date(2026, 12, 10, 1, 15, 0, 0, time.UTC)
+	tsDay2Hot := time.Date(2026, 12, 10, 3, 15, 0, 0, time.UTC)
+
+	if err := engine.FlushBatch(ctx, ingest.Batch{
+		Spans: []ingest.Span{
+			{TraceID: "tr-d0", SpanID: "sp-d0", ServiceName: "svc-d0", Name: "d0", StartTime: tsDay0, EndTime: tsDay0.Add(time.Millisecond), DurationMs: 1},
+			{TraceID: "tr-d1e", SpanID: "sp-d1e", ServiceName: "svc-d1-early", Name: "d1e", StartTime: tsDay1Early, EndTime: tsDay1Early.Add(time.Millisecond), DurationMs: 1},
+			{TraceID: "tr-d1m", SpanID: "sp-d1m", ServiceName: "svc-d1-mid", Name: "d1m", StartTime: tsDay1Mid, EndTime: tsDay1Mid.Add(time.Millisecond), DurationMs: 1},
+			{TraceID: "tr-d1l", SpanID: "sp-d1l", ServiceName: "svc-d1-late", Name: "d1l", StartTime: tsDay1Late, EndTime: tsDay1Late.Add(time.Millisecond), DurationMs: 1},
+			{TraceID: "tr-d2c", SpanID: "sp-d2c", ServiceName: "svc-d2-cold", Name: "d2c", StartTime: tsDay2Cold, EndTime: tsDay2Cold.Add(time.Millisecond), DurationMs: 1},
+			{TraceID: "tr-d2h", SpanID: "sp-d2h", ServiceName: "svc-d2-hot", Name: "d2h", StartTime: tsDay2Hot, EndTime: tsDay2Hot.Add(time.Millisecond), DurationMs: 1},
+		},
+		Metrics: []ingest.MetricPoint{
+			{Name: "m.d1m", ServiceName: "svc-d1-mid", Type: "gauge", Timestamp: tsDay1Mid, Value: 42},
+		},
+		Logs: []ingest.LogRecord{
+			{Timestamp: tsDay1Mid, ServiceName: "svc-d1-mid", Severity: "INFO", Body: "mid-day log"},
+		},
+	}); err != nil {
+		t.Fatalf("FlushBatch: %v", err)
+	}
+
+	if err := flusher.FlushOnce(ctx, now); err != nil {
+		t.Fatalf("FlushOnce: %v", err)
+	}
+	if err := compactor.CompactCompletedDays(ctx, now); err != nil {
+		t.Fatalf("CompactCompletedDays: %v", err)
+	}
+
+	// Mid-day query on compacted day 2026-12-09 (10:00..15:00) must include hr=all/day.parquet
+	// and return only sp-d1m (not sp-d0, sp-d1e, sp-d1l, sp-d2c, sp-d2h).
+	qStart := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	qEnd := time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC)
+	midSpans, err := engine.QuerySpans(ctx, QueryParams{Start: qStart, End: qEnd})
+	if err != nil {
+		t.Fatalf("QuerySpans(mid-day compacted): %v", err)
+	}
+	if len(midSpans) != 1 || midSpans[0].SpanID != "sp-d1m" {
+		t.Fatalf("mid-day compacted spans = %+v, want only sp-d1m", midSpans)
+	}
+
+	midMetrics, err := engine.QueryMetrics(ctx, QueryParams{Start: qStart, End: qEnd})
+	if err != nil || len(midMetrics) != 1 || midMetrics[0].Name != "m.d1m" {
+		t.Fatalf("mid-day compacted metrics = (%+v, %v), want [m.d1m]", midMetrics, err)
+	}
+	midLogs, err := engine.QueryLogs(ctx, QueryParams{Start: qStart, End: qEnd})
+	if err != nil || len(midLogs) != 1 || midLogs[0].Body != "mid-day log" {
+		t.Fatalf("mid-day compacted logs = (%+v, %v), want [mid-day log]", midLogs, err)
+	}
+
+	midSvcs, err := engine.ServicesWithParams(ctx, QueryParams{Start: qStart, End: qEnd})
+	if err != nil || !reflect.DeepEqual(midSvcs, []string{"svc-d1-mid"}) {
+		t.Fatalf("mid-day compacted ServicesWithParams = (%v, %v), want [svc-d1-mid]", midSvcs, err)
+	}
+
+	// Full query across compacted days (hr=all) + uncompacted hourly day + hot DuckDB returns all 6 spans.
+	allSpans, err := engine.QuerySpans(ctx, QueryParams{Start: tsDay0.Add(-time.Hour), End: now})
+	if err != nil || len(allSpans) != 6 {
+		t.Fatalf("full federated spans across compacted+hourly+hot = (%d, %v), want 6", len(allSpans), err)
+	}
+}
+
+type localTestStore struct {
+	root string
+}
+
+func newLocalTestStore(root string) *localTestStore {
+	return &localTestStore{root: root}
+}
+
+func (s *localTestStore) PutObject(_ context.Context, key string, body io.Reader, _ int64) error {
+	dst := filepath.Join(s.root, filepath.FromSlash(key))
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	data, err := io.ReadAll(body)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, 0o600)
+}
+
+func (s *localTestStore) GetObject(_ context.Context, key string) (io.ReadCloser, error) {
+	return os.Open(filepath.Join(s.root, filepath.FromSlash(key)))
+}
+
+func (s *localTestStore) ListObjects(_ context.Context, prefix string) ([]ObjectInfo, error) {
+	var out []ObjectInfo
+	err := filepath.WalkDir(s.root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(s.root, p)
+		if err != nil {
+			return err
+		}
+		key := filepath.ToSlash(rel)
+		if prefix != "" && !strings.HasPrefix(key, prefix) {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		out = append(out, ObjectInfo{Key: key, Size: info.Size()})
+		return nil
+	})
+	return out, err
+}
+
+func (s *localTestStore) DeleteObject(_ context.Context, key string) error {
+	err := os.Remove(filepath.Join(s.root, filepath.FromSlash(key)))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
 }
 
 func TestDuckDBEngineServicesWhenOnlyOneColdSignalHasFiles(t *testing.T) {

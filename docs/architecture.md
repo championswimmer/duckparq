@@ -18,21 +18,29 @@
 ## 2. Hot Buffer & Embedded DuckDB (`internal/ingest/buffer.go`, `internal/storage/duckdb.go`)
 
 - **In-Memory Buffer**: Lock-protected slice/ring buffer absorbs bursty writes in microseconds and flushes on a timer (`DUCKPARQ_FLUSH_INTERVAL`) or batch threshold (`DUCKPARQ_FLUSH_MAX_BATCH`).
-- **Embedded DuckDB**: Receives bulk inserts from the buffer into local hot tables (`spans`, `metrics`, `logs`). Serving recent queries (e.g., last 15–60 minutes) directly from local DuckDB avoids S3 round-trips.
+- **Embedded DuckDB**: Receives bulk inserts from the buffer into local hot tables (`spans`, `metrics`, `logs`). Serving recent queries (the current still-open UTC hour + `DUCKPARQ_PARQUET_EXPORT_GRACE` plus exported rows kept for `DUCKPARQ_HOT_RETENTION`, default `24h`) directly from local DuckDB avoids S3 round-trips.
 
-## 3. Parquet Export & S3-Compatible Storage (`internal/storage/parquet.go`, `internal/storage/s3.go`)
+## 3. Parquet Export, Daily Compaction & S3-Compatible Storage (`internal/storage/parquet.go`, `internal/storage/compaction.go`, `internal/storage/s3.go`)
 
-- Periodically (`DUCKPARQ_PARQUET_FLUSH_INTERVAL`), completed time windows are exported via DuckDB `COPY (...) TO ... (FORMAT PARQUET, COMPRESSION ZSTD)` and uploaded to object storage.
+- **Closed-Hour Export**: Periodically (`DUCKPARQ_PARQUET_FLUSH_INTERVAL`, default `5m`), `ParquetFlusher` exports only closed UTC hour windows that ended at least `DUCKPARQ_PARQUET_EXPORT_GRACE` (default `5m`) ago (`cutoff = (now - grace).Truncate(1h)`). This produces at most one ZSTD-compressed Parquet file per signal per closed hour (`24/day` instead of `~288/day`), while keeping the current open hour hot in DuckDB.
+- **Daily Compaction**: Once a day (at `00:30 UTC` or after `export_grace + flush_interval + 5m`, controlled by `DUCKPARQ_PARQUET_COMPACTION_ENABLED`, default `true`), `ParquetCompactor` merges each completed previous UTC day's files per signal into a single timestamp-sorted Parquet file (`ROW_GROUP_SIZE 122880`, ZSTD compression), uploads `day.parquet`, and deletes the hourly source objects only after the upload succeeds.
 - **Hive Partitioning Layout**:
-  ```
-  <prefix>/<signal>/dt=YYYY-MM-DD/hr=HH/<batch_id>.parquet
-  ```
-  Examples:
-  - `telemetry/traces/dt=2026-12-09/hr=21/01JABC.parquet`
-  - `telemetry/metrics/dt=2026-12-09/hr=21/01JABD.parquet`
-  - `telemetry/logs/dt=2026-12-09/hr=21/01JABE.parquet`
+  - Hourly closed-window files:
+    ```
+    <prefix>/<signal>/dt=YYYY-MM-DD/hr=HH/<batch_id>.parquet
+    ```
+    Examples:
+    - `telemetry/traces/dt=2026-12-09/hr=21/01JABC.parquet`
+    - `telemetry/metrics/dt=2026-12-09/hr=21/01JABD.parquet`
+    - `telemetry/logs/dt=2026-12-09/hr=21/01JABE.parquet`
+  - Daily compacted files:
+    ```
+    <prefix>/<signal>/dt=YYYY-MM-DD/hr=all/day.parquet
+    ```
+    Example:
+    - `telemetry/traces/dt=2026-12-09/hr=all/day.parquet`
 - **Provider Support**: Works identically with Railway Buckets (Tigris), Cloudflare R2, AWS S3, and local MinIO.
-- **Federated Queries**: Historical queries combine local hot DuckDB tables with `read_parquet('s3://.../dt=.../*.parquet', hive_partitioning=true)` via DuckDB `httpfs`.
+- **Federated Queries**: Historical queries combine local hot DuckDB tables with `read_parquet('.../dt=*/hr=*/*.parquet', hive_partitioning=true, union_by_name=true)` via DuckDB `httpfs`. Hive partition pruning narrows `dt=` and `hr=` while always matching `hr=all` on compacted days so timestamp-sorted row-group min/max stats can skip within the day.
 
 ## 4. Query API & Frontend (`internal/query/`, `web/`)
 
