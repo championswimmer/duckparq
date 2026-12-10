@@ -1,6 +1,6 @@
 K8S_OVERLAY ?= external-s3
 
-.PHONY: build run test ui-install ui-dev ui-build \
+.PHONY: build run test test\:e2e ui-install ui-dev ui-build \
 	compose-up compose-dev compose-down \
 	k8s-apply-external k8s-apply-local \
 	railway-plan railway-apply \
@@ -18,6 +18,9 @@ run:
 test:
 	go vet ./...
 	go test -v ./...
+
+test\:e2e:
+	./scripts/e2e-collection-parity.sh
 
 ui-install:
 	cd web && bun install
