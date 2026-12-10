@@ -266,6 +266,160 @@ func TestParquetFlusherPreservesLateArrivingRowsDuringUpload(t *testing.T) {
 	}
 }
 
+func TestParquetFlusherHotRetentionDecouplesArchivalFromPruning(t *testing.T) {
+	ctx := t.Context()
+	engine := newTestDuckDB(t, ":memory:")
+	store := newFakeObjectStore()
+
+	flusher := NewParquetFlusherWithRetention(engine, store, "telemetry", time.Hour)
+
+	now := time.Date(2026, 12, 10, 14, 30, 0, 0, time.UTC)
+	agedTS := now.Add(-2 * time.Hour)     // 12:30Z -> older than 1h retention
+	recentTS := now.Add(-20 * time.Minute) // 14:10Z -> within 1h retention
+
+	if err := engine.FlushBatch(ctx, ingest.Batch{
+		Spans: []ingest.Span{
+			{TraceID: "tr-aged", SpanID: "sp-aged", ServiceName: "aged-svc", Name: "aged", StartTime: agedTS, EndTime: agedTS.Add(time.Millisecond), DurationMs: 1},
+			{TraceID: "tr-recent", SpanID: "sp-recent", ServiceName: "recent-svc", Name: "recent", StartTime: recentTS, EndTime: recentTS.Add(time.Millisecond), DurationMs: 1},
+		},
+		Metrics: []ingest.MetricPoint{
+			{Name: "m.aged", ServiceName: "aged-svc", Type: "gauge", Timestamp: agedTS, Value: 1},
+			{Name: "m.recent", ServiceName: "recent-svc", Type: "gauge", Timestamp: recentTS, Value: 2},
+		},
+		Logs: []ingest.LogRecord{
+			{Timestamp: agedTS, ServiceName: "aged-svc", Severity: "INFO", Body: "aged"},
+			{Timestamp: recentTS, ServiceName: "recent-svc", Severity: "INFO", Body: "recent"},
+		},
+	}); err != nil {
+		t.Fatalf("FlushBatch(): %v", err)
+	}
+
+	// First flush: both aged and recent rows are uploaded to S3, but only aged rows are pruned.
+	if err := flusher.FlushOnce(ctx, now); err != nil {
+		t.Fatalf("FlushOnce(1): %v", err)
+	}
+	if len(store.objects) != 6 {
+		t.Fatalf("uploaded objects after FlushOnce(1) = %d, want 6 (keys=%v)", len(store.objects), keysOf(store.objects))
+	}
+
+	hotSpans, err := engine.QuerySpans(ctx, QueryParams{})
+	if err != nil || len(hotSpans) != 1 || hotSpans[0].SpanID != "sp-recent" {
+		t.Fatalf("expected only recent span hot, got (%+v, %v)", hotSpans, err)
+	}
+	hotMetrics, err := engine.QueryMetrics(ctx, QueryParams{})
+	if err != nil || len(hotMetrics) != 1 || hotMetrics[0].Name != "m.recent" {
+		t.Fatalf("expected only recent metric hot, got (%+v, %v)", hotMetrics, err)
+	}
+	hotLogs, err := engine.QueryLogs(ctx, QueryParams{})
+	if err != nil || len(hotLogs) != 1 || hotLogs[0].Body != "recent" {
+		t.Fatalf("expected only recent log hot, got (%+v, %v)", hotLogs, err)
+	}
+
+	// Repeated FlushOnce while recent row is still inside retention must NOT re-export it.
+	if err := flusher.FlushOnce(ctx, now.Add(5*time.Minute)); err != nil {
+		t.Fatalf("FlushOnce(2): %v", err)
+	}
+	if len(store.objects) != 6 {
+		t.Fatalf("repeated FlushOnce created duplicate objects: got %d, want 6", len(store.objects))
+	}
+
+	// Late-arriving row in the already-exported 14:xx hour exports ONLY that new row.
+	lateTS := recentTS.Add(time.Minute)
+	if err := engine.InsertSpans(ctx, []ingest.Span{{
+		TraceID: "tr-late", SpanID: "sp-late", ServiceName: "recent-svc", Name: "late",
+		StartTime: lateTS, EndTime: lateTS.Add(time.Millisecond), DurationMs: 1,
+	}}); err != nil {
+		t.Fatalf("InsertSpans(late): %v", err)
+	}
+	if err := flusher.FlushOnce(ctx, now.Add(10*time.Minute)); err != nil {
+		t.Fatalf("FlushOnce(3): %v", err)
+	}
+	if len(store.objects) != 7 {
+		t.Fatalf("expected 1 new parquet object for late arrival (total 7), got %d", len(store.objects))
+	}
+
+	// Verify the new object contains ONLY sp-late (not duplicated sp-recent).
+	totalArchivedSpans := int64(0)
+	reader := openRawDuckDB(t, ":memory:")
+	verifyDir := t.TempDir()
+	idx := 0
+	for k, data := range store.objects {
+		if !strings.Contains(k, "/traces/") {
+			continue
+		}
+		idx++
+		p := filepath.Join(verifyDir, string(rune('a'+idx))+".parquet")
+		if err := os.WriteFile(p, data, 0o600); err != nil {
+			t.Fatalf("write parquet: %v", err)
+		}
+		var cnt int64
+		if err := reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM read_parquet(?)", p).Scan(&cnt); err != nil {
+			t.Fatalf("count parquet %s: %v", k, err)
+		}
+		totalArchivedSpans += cnt
+	}
+	if totalArchivedSpans != 3 {
+		t.Fatalf("total archived span rows across S3 = %d, want 3 (no duplicate exports)", totalArchivedSpans)
+	}
+
+	// Once clock advances past HotRetention for recentTS (now+50m -> 15:20Z, prune cutoff 14:20Z),
+	// previously-exported recent rows are pruned cleanly without re-exporting.
+	if err := flusher.FlushOnce(ctx, now.Add(50*time.Minute)); err != nil {
+		t.Fatalf("FlushOnce(4): %v", err)
+	}
+	if len(store.objects) != 7 {
+		t.Fatalf("aging prune should not upload duplicates: got %d objects, want 7", len(store.objects))
+	}
+	if rem, err := engine.QuerySpans(ctx, QueryParams{}); err != nil || len(rem) != 0 {
+		t.Fatalf("expected all aged spans pruned, got (%+v, %v)", rem, err)
+	}
+	if rem, err := engine.QueryMetrics(ctx, QueryParams{}); err != nil || len(rem) != 0 {
+		t.Fatalf("expected all aged metrics pruned, got (%+v, %v)", rem, err)
+	}
+	if rem, err := engine.QueryLogs(ctx, QueryParams{}); err != nil || len(rem) != 0 {
+		t.Fatalf("expected all aged logs pruned, got (%+v, %v)", rem, err)
+	}
+}
+
+func TestParquetFlusherNeverPrunesUnexportedRowsOlderThanRetention(t *testing.T) {
+	ctx := t.Context()
+	engine := newTestDuckDB(t, ":memory:")
+	store := newFakeObjectStore()
+	store.putErr = errors.New("s3 down")
+
+	flusher := NewParquetFlusherWithRetention(engine, store, "telemetry", time.Hour)
+	now := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
+	agedTS := now.Add(-3 * time.Hour)
+
+	if err := engine.InsertSpans(ctx, []ingest.Span{{
+		TraceID: "tr-safe", SpanID: "sp-safe", ServiceName: "svc", Name: "op",
+		StartTime: agedTS, EndTime: agedTS.Add(time.Millisecond), DurationMs: 1,
+	}}); err != nil {
+		t.Fatalf("InsertSpans: %v", err)
+	}
+
+	if err := flusher.FlushOnce(ctx, now); err == nil {
+		t.Fatal("expected FlushOnce error when S3 PutObject fails")
+	}
+	// Even though agedTS < now - 1h, row must NOT be pruned because upload failed.
+	spans, err := engine.QuerySpans(ctx, QueryParams{})
+	if err != nil || len(spans) != 1 || spans[0].SpanID != "sp-safe" {
+		t.Fatalf("unexported old span was lost or missing: (%+v, %v)", spans, err)
+	}
+
+	// Recover S3 and flush again -> now it uploads and prunes.
+	store.putErr = nil
+	if err := flusher.FlushOnce(ctx, now); err != nil {
+		t.Fatalf("retry FlushOnce: %v", err)
+	}
+	if len(store.objects) != 1 {
+		t.Fatalf("expected 1 uploaded object after recovery, got %d", len(store.objects))
+	}
+	if spans, err := engine.QuerySpans(ctx, QueryParams{}); err != nil || len(spans) != 0 {
+		t.Fatalf("expected span pruned after successful recovery upload, got (%+v, %v)", spans, err)
+	}
+}
+
 func keysOf(m map[string][]byte) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {

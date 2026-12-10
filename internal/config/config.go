@@ -24,6 +24,7 @@ type Config struct {
 	BufferMaxRecords     int
 	CORSAllowedOrigins   []string
 	ParquetFlushInterval time.Duration
+	HotRetention         time.Duration
 	S3                   S3Config
 }
 
@@ -80,6 +81,7 @@ func LoadFromEnv() Config {
 		BufferMaxRecords:     envInt("DUCKPARQ_BUFFER_MAX_RECORDS", 100000),
 		CORSAllowedOrigins:   loadCORSAllowedOrigins(),
 		ParquetFlushInterval: envDuration("DUCKPARQ_PARQUET_FLUSH_INTERVAL", 5*time.Minute),
+		HotRetention:         envNonNegativeDuration("DUCKPARQ_HOT_RETENTION", 24*time.Hour),
 		S3: S3Config{
 			Endpoint:        firstEnv("DUCKPARQ_S3_ENDPOINT", "AWS_ENDPOINT_URL", "ENDPOINT"),
 			Bucket:          firstEnv("DUCKPARQ_S3_BUCKET", "AWS_S3_BUCKET", "BUCKET"),
@@ -111,6 +113,15 @@ func firstEnvDefault(def string, keys ...string) string {
 func envDuration(key string, def time.Duration) time.Duration {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			return d
+		}
+	}
+	return def
+}
+
+func envNonNegativeDuration(key string, def time.Duration) time.Duration {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d >= 0 {
 			return d
 		}
 	}

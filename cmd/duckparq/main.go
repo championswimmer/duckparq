@@ -38,7 +38,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	engine, err := storage.NewDuckDBEngine(cfg.DuckDBPath)
+	engine, err := storage.NewDuckDBEngineWithOptions(cfg.DuckDBPath, storage.DuckDBOptions{
+		S3:           cfg.S3,
+		HotRetention: cfg.HotRetention,
+	})
 	if err != nil {
 		log.Fatalf("error initializing duckdb engine (%s): %v", cfg.DuckDBPath, err)
 	}
@@ -60,7 +63,10 @@ func main() {
 			log.Fatalf("error initializing s3 object store: %v", err)
 		}
 		s3Enabled = true
-		parquetFlusher = storage.NewParquetFlusher(engine, store, cfg.S3.Prefix)
+		parquetFlusher = storage.NewParquetFlusherWithRetention(engine, store, cfg.S3.Prefix, cfg.HotRetention)
+		if httpfsErr := engine.HTTPFSError(); httpfsErr != nil {
+			log.Printf("duckdb httpfs cold query disabled (%v); serving hot DuckDB queries only", httpfsErr)
+		}
 	}
 
 	bgCtx, bgCancel := context.WithCancel(context.Background())
@@ -150,7 +156,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("duckparq listening on %s (s3_configured=%v)", cfg.HTTPAddr, s3Enabled)
+		log.Printf("duckparq listening on %s (s3_configured=%v, cold_query_ready=%v, hot_retention=%s)", cfg.HTTPAddr, s3Enabled, engine.ColdQueryReady(), cfg.HotRetention)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("http server error: %v", err)
 		}

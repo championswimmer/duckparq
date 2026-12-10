@@ -22,6 +22,8 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	t.Setenv("BUCKET", "")
 	t.Setenv("DUCKPARQ_BUFFER_MAX_RECORDS", "")
 	t.Setenv("DUCKPARQ_CORS_ALLOWED_ORIGINS", "")
+	t.Setenv("DUCKPARQ_PARQUET_FLUSH_INTERVAL", "")
+	t.Setenv("DUCKPARQ_HOT_RETENTION", "")
 
 	cfg := LoadFromEnv()
 	if cfg.HTTPAddr != ":8080" {
@@ -54,9 +56,45 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	if !reflect.DeepEqual(cfg.CORSAllowedOrigins, []string{"*"}) {
 		t.Fatalf("expected default CORSAllowedOrigins [*], got %v", cfg.CORSAllowedOrigins)
 	}
+	if cfg.ParquetFlushInterval != 5*time.Minute {
+		t.Fatalf("expected 5m parquet flush interval, got %v", cfg.ParquetFlushInterval)
+	}
+	if cfg.HotRetention != 24*time.Hour {
+		t.Fatalf("expected 24h hot retention, got %v", cfg.HotRetention)
+	}
 	if cfg.S3.Region != "auto" {
 		t.Fatalf("expected default region auto, got %q", cfg.S3.Region)
 	}
+}
+
+func TestLoadFromEnvHotRetention(t *testing.T) {
+	t.Run("custom positive duration", func(t *testing.T) {
+		t.Setenv("DUCKPARQ_HOT_RETENTION", "1h30m")
+		cfg := LoadFromEnv()
+		if cfg.HotRetention != 90*time.Minute {
+			t.Fatalf("HotRetention = %v, want 1h30m", cfg.HotRetention)
+		}
+	})
+
+	t.Run("zero allows immediate prune", func(t *testing.T) {
+		for _, raw := range []string{"0", "0s", "0h"} {
+			t.Setenv("DUCKPARQ_HOT_RETENTION", raw)
+			cfg := LoadFromEnv()
+			if cfg.HotRetention != 0 {
+				t.Fatalf("HotRetention(%q) = %v, want 0", raw, cfg.HotRetention)
+			}
+		}
+	})
+
+	t.Run("negative or invalid falls back to 24h", func(t *testing.T) {
+		for _, raw := range []string{"-1h", "not-a-duration"} {
+			t.Setenv("DUCKPARQ_HOT_RETENTION", raw)
+			cfg := LoadFromEnv()
+			if cfg.HotRetention != 24*time.Hour {
+				t.Fatalf("HotRetention(%q) = %v, want 24h", raw, cfg.HotRetention)
+			}
+		}
+	})
 }
 
 func TestLoadFromEnvBufferAndCORS(t *testing.T) {
