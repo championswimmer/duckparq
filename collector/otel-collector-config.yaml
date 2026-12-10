@@ -64,9 +64,8 @@ exporters:
     timeout: 15s
     compression: gzip
     headers:
-      # Sends Authorization: Bearer <token> when DUCKPARQ_INGEST_TOKEN is set.
-      # When unset/empty and duckparq has no ingest keys configured
-      # (DUCKPARQ_INGEST_AUTH_REQUIRED=false), duckparq allows private-network ingest.
+      # Sends Authorization: Bearer <token>. duckparq always enforces ingest auth, so
+      # DUCKPARQ_INGEST_TOKEN must be set here and match a key configured in duckparq.
       Authorization: "Bearer ${env:DUCKPARQ_INGEST_TOKEN}"
     retry_on_failure:
       enabled: true

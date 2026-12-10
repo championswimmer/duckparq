@@ -21,7 +21,6 @@ type Config struct {
 	AdminPassword       string
 	SessionTTL          time.Duration
 	IngestAPIKeys       []string
-	IngestAuthRequired  bool
 	FlushInterval       time.Duration
 	FlushMaxBatch       int
 	BufferMaxRecords    int
@@ -94,7 +93,6 @@ func LoadFromEnv() Config {
 		AdminPassword:       adminPassword,
 		SessionTTL:          envDuration("DUCKPARQ_SESSION_TTL", 7*24*time.Hour),
 		IngestAPIKeys:       loadIngestAPIKeys(),
-		IngestAuthRequired:  envBool("DUCKPARQ_INGEST_AUTH_REQUIRED", false),
 		FlushInterval:       envDuration("DUCKPARQ_FLUSH_INTERVAL", time.Minute),
 		FlushMaxBatch:       envInt("DUCKPARQ_FLUSH_MAX_BATCH", 5000),
 		BufferMaxRecords:    envInt("DUCKPARQ_BUFFER_MAX_RECORDS", 100000),

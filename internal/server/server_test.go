@@ -33,6 +33,10 @@ func testRegistry(t *testing.T, store *auth.SQLiteStore) *tags.Registry {
 	return reg
 }
 
+// testIngestKey is the env-configured ingest key used by tests that need to write telemetry.
+// Ingest authentication is always enforced, so every ingest request needs a key.
+const testIngestKey = "test-ingest-key"
+
 func newTestServerDeps(t *testing.T) (http.Handler, *ingest.Buffer, *auth.Service) {
 	t.Helper()
 	engine := storage.NewMemoryStubEngine()
@@ -47,6 +51,7 @@ func newTestServerDeps(t *testing.T) (http.Handler, *ingest.Buffer, *auth.Servic
 	api.SetIngestStats(buf)
 
 	authSvc := auth.NewService(authStore, time.Hour)
+	authSvc.ConfigureIngestAuth([]string{testIngestKey})
 	authHandler := auth.NewHandler(authSvc)
 	dd := ingest.NewDatadogHandler(buf)
 	return NewHandlerWithOptions(otlp, api, authHandler, Options{Datadog: dd}), buf, authSvc
@@ -76,13 +81,21 @@ func TestServerPublicAndTOFUFlow(t *testing.T) {
 		t.Fatalf("unexpected health status: %+v", health)
 	}
 
+	// OTLP ingest requires a key even before admin setup; without one it is rejected.
 	for _, path := range []string{"/v1/traces", "/v1/metrics", "/v1/logs"} {
-		ingReq := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
-		ingReq.Header.Set("Content-Type", "application/json")
-		ingRec := httptest.NewRecorder()
-		h.ServeHTTP(ingRec, ingReq)
-		if ingRec.Code != http.StatusOK {
-			t.Fatalf("POST %s status = %d, want 200", path, ingRec.Code)
+		for _, withKey := range []bool{false, true} {
+			ingReq := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
+			ingReq.Header.Set("Content-Type", "application/json")
+			want := http.StatusUnauthorized
+			if withKey {
+				ingReq.Header.Set("Authorization", "Bearer "+testIngestKey)
+				want = http.StatusOK
+			}
+			ingRec := httptest.NewRecorder()
+			h.ServeHTTP(ingRec, ingReq)
+			if ingRec.Code != want {
+				t.Fatalf("POST %s (key=%v) status = %d, want %d", path, withKey, ingRec.Code, want)
+			}
 		}
 	}
 
@@ -214,6 +227,7 @@ func TestServerEnvBootstrapFlow(t *testing.T) {
 	}
 
 	ingReq := httptest.NewRequest(http.MethodPost, "/v1/traces", strings.NewReader("{}"))
+	ingReq.Header.Set("Authorization", "Bearer "+testIngestKey)
 	ingReq.Header.Set("Content-Type", "application/json")
 	ingRec := httptest.NewRecorder()
 	h.ServeHTTP(ingRec, ingReq)
@@ -283,6 +297,7 @@ func TestServerOTLPEndToEndIngestAndQuery(t *testing.T) {
 	_ = gz.Close()
 
 	traceReq := httptest.NewRequest(http.MethodPost, "/v1/traces", &traceGz)
+	traceReq.Header.Set("Authorization", "Bearer "+testIngestKey)
 	traceReq.Header.Set("Content-Type", "application/x-protobuf")
 	traceReq.Header.Set("Content-Encoding", "gzip")
 	traceRec := httptest.NewRecorder()
@@ -305,6 +320,7 @@ func TestServerOTLPEndToEndIngestAndQuery(t *testing.T) {
 		}]
 	}`
 	metricReq := httptest.NewRequest(http.MethodPost, "/v1/metrics", strings.NewReader(metricJSON))
+	metricReq.Header.Set("Authorization", "Bearer "+testIngestKey)
 	metricReq.Header.Set("Content-Type", "application/json")
 	metricRec := httptest.NewRecorder()
 	h.ServeHTTP(metricRec, metricReq)
@@ -331,6 +347,7 @@ func TestServerOTLPEndToEndIngestAndQuery(t *testing.T) {
 	_ = gzLog.Close()
 
 	logReq := httptest.NewRequest(http.MethodPost, "/v1/logs", &logGz)
+	logReq.Header.Set("Authorization", "Bearer "+testIngestKey)
 	logReq.Header.Set("Content-Type", "application/json; charset=utf-8")
 	logReq.Header.Set("Content-Encoding", "gzip")
 	logRec := httptest.NewRecorder()
@@ -449,7 +466,7 @@ func TestServerIngestAPIKeyAuth(t *testing.T) {
 	}
 
 	// 2. Env key active
-	authSvc.ConfigureIngestAuth([]string{"collector-secret"}, false)
+	authSvc.ConfigureIngestAuth([]string{"collector-secret"})
 	assertOTLP401("", "")
 	assertOTLP401("Authorization", "Bearer wrong")
 	assertOTLP401("X-API-Key", "wrong")
@@ -458,13 +475,13 @@ func TestServerIngestAPIKeyAuth(t *testing.T) {
 	assertHealth200()
 
 	// 3. Required=true with no keys rejects all ingest while health stays 200
-	authSvc.ConfigureIngestAuth(nil, true)
+	authSvc.ConfigureIngestAuth(nil)
 	assertOTLP401("", "")
 	assertOTLP401("Authorization", "Bearer collector-secret")
 	assertHealth200()
 
 	// 4. SQLite-managed key lifecycle via admin HTTP endpoints
-	authSvc.ConfigureIngestAuth(nil, false)
+	authSvc.ConfigureIngestAuth(nil)
 	setupReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/setup", strings.NewReader(`{"password":"admin-password-123"}`))
 	setupRec := httptest.NewRecorder()
 	h.ServeHTTP(setupRec, setupReq)
@@ -546,6 +563,7 @@ func TestServerBrowserCORSPreflightAndAllowedOrigins(t *testing.T) {
 		t.Cleanup(func() { _ = authStore.Close() })
 		api := query.NewAPI(engine, false, testRegistry(t, authStore))
 		authSvc := auth.NewService(authStore, time.Hour)
+		authSvc.ConfigureIngestAuth([]string{testIngestKey})
 		h := NewHandlerWithOptions(otlp, api, auth.NewHandler(authSvc), Options{
 			CORSAllowedOrigins: []string{"https://allowed.example.com", "http://localhost:5173"},
 		})
@@ -589,11 +607,13 @@ func TestServerBufferBackpressure429AndStatsEndpoints(t *testing.T) {
 	api := query.NewAPI(engine, false, testRegistry(t, authStore))
 	api.SetIngestStats(buf)
 	authSvc := auth.NewService(authStore, time.Hour)
+	authSvc.ConfigureIngestAuth([]string{testIngestKey})
 	h := NewHandler(otlp, api, auth.NewHandler(authSvc), "")
 
 	traceJSON := `{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"api"}}]},"scopeSpans":[{"spans":[{"traceId":"0102030405060708090a0b0c0d0e0f10","spanId":"0102030405060708","name":"op"}]}]}]}`
 
 	req1 := httptest.NewRequest(http.MethodPost, "/v1/traces", strings.NewReader(traceJSON))
+	req1.Header.Set("Authorization", "Bearer "+testIngestKey)
 	req1.Header.Set("Content-Type", "application/json")
 	rec1 := httptest.NewRecorder()
 	h.ServeHTTP(rec1, req1)
@@ -602,6 +622,7 @@ func TestServerBufferBackpressure429AndStatsEndpoints(t *testing.T) {
 	}
 
 	req2 := httptest.NewRequest(http.MethodPost, "/v1/traces", strings.NewReader(traceJSON))
+	req2.Header.Set("Authorization", "Bearer "+testIngestKey)
 	req2.Header.Set("Content-Type", "application/json")
 	rec2 := httptest.NewRecorder()
 	h.ServeHTTP(rec2, req2)
@@ -677,6 +698,7 @@ func TestServerDuckLakeFullFidelityEndToEnd(t *testing.T) {
 	api := query.NewAPI(engine, false, testRegistry(t, authStore))
 	api.SetIngestStats(buf)
 	authSvc := auth.NewService(authStore, time.Hour)
+	authSvc.ConfigureIngestAuth([]string{testIngestKey})
 	h := NewHandler(otlp, api, auth.NewHandler(authSvc), "")
 
 	// Ingest trace with exception event, status_message, and link
@@ -712,6 +734,7 @@ func TestServerDuckLakeFullFidelityEndToEnd(t *testing.T) {
 		}]
 	}`
 	traceReq := httptest.NewRequest(http.MethodPost, "/v1/traces", strings.NewReader(traceJSON))
+	traceReq.Header.Set("Authorization", "Bearer "+testIngestKey)
 	traceReq.Header.Set("Content-Type", "application/json")
 	traceRec := httptest.NewRecorder()
 	h.ServeHTTP(traceRec, traceReq)
@@ -746,6 +769,7 @@ func TestServerDuckLakeFullFidelityEndToEnd(t *testing.T) {
 		}]
 	}`
 	metricReq := httptest.NewRequest(http.MethodPost, "/v1/metrics", strings.NewReader(metricJSON))
+	metricReq.Header.Set("Authorization", "Bearer "+testIngestKey)
 	metricReq.Header.Set("Content-Type", "application/json")
 	metricRec := httptest.NewRecorder()
 	h.ServeHTTP(metricRec, metricReq)
@@ -772,6 +796,7 @@ func TestServerDuckLakeFullFidelityEndToEnd(t *testing.T) {
 		}]
 	}`
 	logReq := httptest.NewRequest(http.MethodPost, "/v1/logs", strings.NewReader(logJSON))
+	logReq.Header.Set("Authorization", "Bearer "+testIngestKey)
 	logReq.Header.Set("Content-Type", "application/json")
 	logRec := httptest.NewRecorder()
 	h.ServeHTTP(logRec, logReq)
@@ -853,7 +878,8 @@ func TestServerDatadogEndToEndAndAuth(t *testing.T) {
 	api := query.NewAPI(engine, false, testRegistry(t, authStore))
 	api.SetIngestStats(buf)
 	authSvc := auth.NewService(authStore, time.Hour)
-	authSvc.ConfigureIngestAuth([]string{"dd-secret-key"}, true)
+	authSvc.ConfigureIngestAuth([]string{testIngestKey})
+	authSvc.ConfigureIngestAuth([]string{"dd-secret-key"})
 
 	h := NewHandlerWithOptions(otlp, api, auth.NewHandler(authSvc), Options{Datadog: dd})
 
@@ -1034,5 +1060,52 @@ func TestServerDatadogEndToEndAndAuth(t *testing.T) {
 	}
 	if !correlated {
 		t.Fatalf("expected correlated trace_id/span_id between span (%v/%v) and logs (%+v)", sp["trace_id"], sp["span_id"], logs["logs"])
+	}
+}
+
+// TestServerIngestRejectedWhenNoKeysConfigured guards the fail-closed invariant:
+// with no env keys and no SQLite keys, no ingest route accepts a request, with or
+// without credentials. There must be no "open" mode that a public deployment can
+// fall into by forgetting to configure a key.
+func TestServerIngestRejectedWhenNoKeysConfigured(t *testing.T) {
+	h, _, authSvc := newTestServerDeps(t)
+	authSvc.ConfigureIngestAuth(nil)
+
+	routes := []struct{ method, path string }{
+		{http.MethodPost, "/v1/traces"},
+		{http.MethodPost, "/v1/metrics"},
+		{http.MethodPost, "/v1/logs"},
+		{http.MethodGet, "/api/v1/validate"},
+		{http.MethodGet, "/info"},
+		{http.MethodPost, "/api/v2/logs"},
+		{http.MethodPost, "/v1/input"},
+		{http.MethodPost, "/v1/input/anything"},
+		{http.MethodPost, "/api/v2/series"},
+		{http.MethodPost, "/api/v1/series"},
+		{http.MethodPost, "/api/v1/distribution_points"},
+		{http.MethodPost, "/api/v1/sketches"},
+		{http.MethodPost, "/v0.4/traces"},
+		{http.MethodPut, "/v0.4/traces"},
+		{http.MethodPost, "/v0.3/traces"},
+		{http.MethodPut, "/v0.3/traces"},
+	}
+	for _, rt := range routes {
+		for _, hdr := range []map[string]string{
+			nil,
+			{"Authorization": "Bearer "},
+			{"Authorization": "Bearer anything"},
+			{"X-API-Key": "anything"},
+			{"DD-API-KEY": "anything"},
+		} {
+			req := httptest.NewRequest(rt.method, rt.path, strings.NewReader("{}"))
+			for k, v := range hdr {
+				req.Header.Set(k, v)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("%s %s with %v and no keys configured = %d, want 401", rt.method, rt.path, hdr, rec.Code)
+			}
+		}
 	}
 }

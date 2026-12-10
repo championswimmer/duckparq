@@ -10,8 +10,10 @@
    kubectl create namespace duckparq --dry-run=client -o yaml | kubectl apply -f -
    kubectl -n duckparq create secret generic duckparq-s3-credentials \
      --from-literal=DUCKPARQ_S3_ACCESS_KEY_ID='...' \
-     --from-literal=DUCKPARQ_S3_SECRET_ACCESS_KEY='...'
+     --from-literal=DUCKPARQ_S3_SECRET_ACCESS_KEY='...' \
+     --from-literal=DUCKPARQ_INGEST_TOKEN="$(openssl rand -hex 32)"
    ```
+   Ingest authentication is always enforced. `DUCKPARQ_INGEST_TOKEN` is used by both `duckparq` and `otel-collector`; without it (and without a key created in the web UI) all ingest requests get 401.
 3. Apply the overlay:
    ```bash
    make deploy:k8s

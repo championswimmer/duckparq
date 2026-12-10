@@ -95,9 +95,8 @@ export function buildDuckparqProject(
       DUCKPARQ_S3_ACCESS_KEY_ID: ref(storage, "ACCESS_KEY_ID"),
       DUCKPARQ_S3_SECRET_ACCESS_KEY: ref(storage, "SECRET_ACCESS_KEY"),
       DUCKPARQ_ADMIN_PASSWORD: preserve(),
-      // Secure-by-default ingest auth: require a valid bearer/API key on /v1/{traces,metrics,logs}
+      // Ingest auth is always enforced by the server: require a valid bearer/API key on /v1/{traces,metrics,logs}
       // and Datadog HTTP intake endpoints, with an auto-generated shared token for otel-collector.
-      DUCKPARQ_INGEST_AUTH_REQUIRED: "true",
       DUCKPARQ_INGEST_TOKEN: {
         generator: "${{secret(48)}}",
         preserveExisting: true,

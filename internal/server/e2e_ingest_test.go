@@ -86,7 +86,7 @@ func newE2EHarness(t *testing.T, now time.Time, retention time.Duration, envKeys
 	t.Cleanup(func() { _ = authStore.Close() })
 
 	authSvc := auth.NewService(authStore, time.Hour)
-	authSvc.ConfigureIngestAuth(envKeys, true)
+	authSvc.ConfigureIngestAuth(envKeys)
 
 	otlp := ingest.NewOTLPHandler(buf)
 	dd := ingest.NewDatadogHandler(buf)
@@ -155,8 +155,8 @@ func (h *e2eHarness) doJSON(t *testing.T, method, path string, body []byte, head
 
 func TestE2ECollectionParityIngestAuthCORSAndParquetReadBack(t *testing.T) {
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
-	tsCold := now.Add(-3 * time.Hour)     // 2026-12-10 09:00 UTC -> exported & pruned
-	tsHot := now.Add(-10 * time.Minute)   // 2026-12-10 11:50 UTC -> stays in hot DuckDB
+	tsCold := now.Add(-3 * time.Hour)   // 2026-12-10 09:00 UTC -> exported & pruned
+	tsHot := now.Add(-10 * time.Minute) // 2026-12-10 11:50 UTC -> stays in hot DuckDB
 	envKey := "dpq_env_parity_secret_01"
 
 	h := newE2EHarness(t, now, time.Hour, []string{envKey}, []string{"https://browser-sdk.example.com"})

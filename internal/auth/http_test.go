@@ -199,12 +199,12 @@ func TestHTTPIngestKeyManagementAndMiddleware(t *testing.T) {
 	}
 	adminCookie := setupRec.Result().Cookies()[0]
 
-	// Unconfigured ingest allows dev requests.
+	// Unconfigured ingest is rejected (fail closed; there is no open dev mode).
 	devIngestReq := httptest.NewRequest(http.MethodPost, "/v1/ingest-test", nil)
 	devIngestRec := httptest.NewRecorder()
 	mux.ServeHTTP(devIngestRec, devIngestReq)
-	if devIngestRec.Code != http.StatusOK {
-		t.Fatalf("unconfigured ingest = %d, want 200", devIngestRec.Code)
+	if devIngestRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unconfigured ingest = %d, want 401", devIngestRec.Code)
 	}
 
 	// Empty name rejected with 400.
@@ -253,15 +253,13 @@ func TestHTTPIngestKeyManagementAndMiddleware(t *testing.T) {
 		t.Fatalf("list response leaked secret/hash: %s", listRec.Body.String())
 	}
 	var listResp struct {
-		Keys               []IngestKey `json:"keys"`
-		EnvKeyCount        int         `json:"envKeyCount"`
-		IngestAuthRequired bool        `json:"ingestAuthRequired"`
-		IngestAuthActive   bool        `json:"ingestAuthActive"`
+		Keys        []IngestKey `json:"keys"`
+		EnvKeyCount int         `json:"envKeyCount"`
 	}
 	if err := json.Unmarshal(listRec.Body.Bytes(), &listResp); err != nil {
 		t.Fatalf("unmarshal list response: %v", err)
 	}
-	if len(listResp.Keys) != 1 || !listResp.IngestAuthActive || listResp.EnvKeyCount != 0 || listResp.IngestAuthRequired {
+	if len(listResp.Keys) != 1 || listResp.EnvKeyCount != 0 {
 		t.Fatalf("unexpected list response: %+v", listResp)
 	}
 
@@ -341,8 +339,8 @@ func TestHTTPIngestKeyManagementAndMiddleware(t *testing.T) {
 		t.Fatalf("POST revoke existing key = %d, want 200", reRevokeRec.Code)
 	}
 
-	// Env key and DUCKPARQ_INGEST_AUTH_REQUIRED=true via middleware.
-	svc.ConfigureIngestAuth([]string{"static-env-key"}, true)
+	// Env key via middleware.
+	svc.ConfigureIngestAuth([]string{"static-env-key"})
 	envOK := httptest.NewRequest(http.MethodPost, "/v1/ingest-test", nil)
 	envOK.Header.Set("X-API-Key", "static-env-key")
 	envOKRec := httptest.NewRecorder()
@@ -355,23 +353,16 @@ func TestHTTPIngestKeyManagementAndMiddleware(t *testing.T) {
 func TestHTTPDatadogAPIKeyAndValidate(t *testing.T) {
 	_, svc, mux := newTestAuthMux(t)
 
-	// Unconfigured dev mode: /api/v1/validate returns 200 {"valid": true}.
+	// With no keys configured, /api/v1/validate returns 401.
 	devValReq := httptest.NewRequest(http.MethodGet, "/api/v1/validate", nil)
 	devValRec := httptest.NewRecorder()
 	mux.ServeHTTP(devValRec, devValReq)
-	if devValRec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/validate in dev mode = %d, want 200", devValRec.Code)
-	}
-	if devValRec.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("expected Cache-Control: no-store, got %q", devValRec.Header().Get("Cache-Control"))
-	}
-	var devBody map[string]bool
-	if err := json.Unmarshal(devValRec.Body.Bytes(), &devBody); err != nil || !devBody["valid"] {
-		t.Fatalf("unexpected validate response: %s", devValRec.Body.String())
+	if devValRec.Code != http.StatusUnauthorized {
+		t.Fatalf("GET /api/v1/validate with no keys = %d, want 401", devValRec.Code)
 	}
 
 	// Enable ingest auth with env key + SQLite key.
-	svc.ConfigureIngestAuth([]string{"dd-env-secret"}, true)
+	svc.ConfigureIngestAuth([]string{"dd-env-secret"})
 	_, dbKey, err := svc.CreateIngestKey(t.Context(), "dd-agent")
 	if err != nil {
 		t.Fatalf("CreateIngestKey: %v", err)

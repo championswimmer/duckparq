@@ -68,6 +68,5 @@ type Store interface {
 	ListIngestKeys(ctx context.Context) ([]IngestKey, error)
 	GetIngestKeyByTokenHash(ctx context.Context, tokenHash string) (IngestKey, error)
 	RevokeIngestKey(ctx context.Context, id string, revokedAt time.Time) (IngestKey, error)
-	HasAnyIngestKey(ctx context.Context) (bool, error)
 	Close() error
 }

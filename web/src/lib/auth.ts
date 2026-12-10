@@ -92,8 +92,6 @@ export interface IngestKey {
 export interface IngestKeysStatus {
   keys: IngestKey[];
   envKeyCount: number;
-  ingestAuthRequired: boolean;
-  ingestAuthActive: boolean;
 }
 
 export interface CreateIngestKeyResponse {
@@ -122,8 +120,6 @@ export async function fetchIngestKeys(): Promise<IngestKeysStatus> {
   return {
     keys: Array.isArray(data.keys) ? data.keys : [],
     envKeyCount: typeof data.envKeyCount === "number" ? data.envKeyCount : 0,
-    ingestAuthRequired: Boolean(data.ingestAuthRequired),
-    ingestAuthActive: Boolean(data.ingestAuthActive),
   };
 }
 

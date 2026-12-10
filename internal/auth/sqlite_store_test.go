@@ -194,11 +194,6 @@ func TestSQLiteStoreIngestKeysLifecycleAndPersistence(t *testing.T) {
 		t.Fatalf("NewSQLiteStore error: %v", err)
 	}
 
-	has, err := store.HasAnyIngestKey(ctx)
-	if err != nil || has {
-		t.Fatalf("HasAnyIngestKey = (%v, %v), want (false, nil)", has, err)
-	}
-
 	keys, err := store.ListIngestKeys(ctx)
 	if err != nil {
 		t.Fatalf("ListIngestKeys empty error: %v", err)
@@ -235,11 +230,6 @@ func TestSQLiteStoreIngestKeysLifecycleAndPersistence(t *testing.T) {
 		t.Fatalf("CreateIngestKey k2 error: %v", err)
 	}
 
-	has, err = store.HasAnyIngestKey(ctx)
-	if err != nil || !has {
-		t.Fatalf("HasAnyIngestKey = (%v, %v), want (true, nil)", has, err)
-	}
-
 	got, err := store.GetIngestKeyByTokenHash(ctx, "hash-1")
 	if err != nil {
 		t.Fatalf("GetIngestKeyByTokenHash error: %v", err)
@@ -269,13 +259,9 @@ func TestSQLiteStoreIngestKeysLifecycleAndPersistence(t *testing.T) {
 		t.Fatalf("expected original revokedAt=%v preserved, got %v", revokedAt1, revokedAgain.RevokedAt)
 	}
 
-	// Revoke k2 as well and verify HasAnyIngestKey stays true (fail-closed).
+	// Revoke k2 as well.
 	if _, err := store.RevokeIngestKey(ctx, "key-2", revokedAt1.Add(2*time.Minute)); err != nil {
 		t.Fatalf("RevokeIngestKey k2 error: %v", err)
-	}
-	has, err = store.HasAnyIngestKey(ctx)
-	if err != nil || !has {
-		t.Fatalf("HasAnyIngestKey after all revoked = (%v, %v), want (true, nil)", has, err)
 	}
 
 	if err := store.Close(); err != nil {
