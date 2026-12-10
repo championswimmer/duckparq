@@ -105,6 +105,7 @@ func main() {
 	}()
 
 	authService := auth.NewService(authStore, cfg.SessionTTL)
+	authService.ConfigureIngestAuth(cfg.IngestAPIKeys, cfg.IngestAuthRequired)
 	bootstrapped, err := authService.BootstrapFromEnv(ctx, cfg.AdminPassword)
 	if err != nil {
 		log.Fatalf("error bootstrapping admin auth: %v", err)
@@ -119,6 +120,16 @@ func main() {
 		if !initialized {
 			log.Println("admin onboarding is pending: open the duckparq web UI to set the admin password")
 		}
+	}
+
+	ingestAuthActive, err := authService.IsIngestAuthActive(ctx)
+	if err != nil {
+		log.Fatalf("error checking ingest auth state: %v", err)
+	}
+	if !ingestAuthActive {
+		log.Println("WARNING: OTLP ingest endpoints (/v1/{traces,metrics,logs}) are unauthenticated (no ingest keys configured and DUCKPARQ_INGEST_AUTH_REQUIRED=false). Suitable only for local dev or private networking; set DUCKPARQ_INGEST_TOKEN / DUCKPARQ_INGEST_API_KEYS, create a key via /api/v1/auth/ingest-keys, or set DUCKPARQ_INGEST_AUTH_REQUIRED=true before exposing ingest publicly.")
+	} else {
+		log.Printf("OTLP ingest authentication enabled (env_keys=%d, required=%v)", authService.EnvIngestKeyCount(), authService.IngestAuthRequired())
 	}
 
 	otlpHandler := ingest.NewOTLPHandler(buffer)

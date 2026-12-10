@@ -1,3 +1,10 @@
+# Optional: enable bearertokenauth on the collector's public OTLP receiver when
+# exposing collector ports 4317/4318 externally (also add `bearertokenauth` to
+# `service.extensions` and `auth: { authenticator: bearertokenauth }` on `receivers.otlp.protocols.{grpc,http}`):
+# extensions:
+#   bearertokenauth:
+#     token: "${env:OTEL_COLLECTOR_BEARER_TOKEN}"
+
 receivers:
   otlp:
     protocols:
@@ -32,6 +39,11 @@ exporters:
   otlphttp/duckparq:
     endpoint: ${env:DUCKPARQ_ENDPOINT}
     compression: gzip
+    headers:
+      # Sends Authorization: Bearer <token> when DUCKPARQ_INGEST_TOKEN is set.
+      # When unset/empty and duckparq has no ingest keys configured
+      # (DUCKPARQ_INGEST_AUTH_REQUIRED=false), duckparq allows private-network ingest.
+      Authorization: "Bearer ${env:DUCKPARQ_INGEST_TOKEN}"
 
   # Useful during local debugging; remove or guard in production
   debug:

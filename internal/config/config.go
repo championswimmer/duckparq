@@ -17,6 +17,8 @@ type Config struct {
 	AuthDBPath           string
 	AdminPassword        string
 	SessionTTL           time.Duration
+	IngestAPIKeys        []string
+	IngestAuthRequired   bool
 	FlushInterval        time.Duration
 	FlushMaxBatch        int
 	ParquetFlushInterval time.Duration
@@ -69,6 +71,8 @@ func LoadFromEnv() Config {
 		AuthDBPath:           authDBPath,
 		AdminPassword:        adminPassword,
 		SessionTTL:           envDuration("DUCKPARQ_SESSION_TTL", 7*24*time.Hour),
+		IngestAPIKeys:        loadIngestAPIKeys(),
+		IngestAuthRequired:   envBool("DUCKPARQ_INGEST_AUTH_REQUIRED", false),
 		FlushInterval:        envDuration("DUCKPARQ_FLUSH_INTERVAL", 5*time.Second),
 		FlushMaxBatch:        envInt("DUCKPARQ_FLUSH_MAX_BATCH", 5000),
 		ParquetFlushInterval: envDuration("DUCKPARQ_PARQUET_FLUSH_INTERVAL", 5*time.Minute),
@@ -125,4 +129,30 @@ func envBool(key string, def bool) bool {
 		}
 	}
 	return def
+}
+
+func loadIngestAPIKeys() []string {
+	var keys []string
+	seen := make(map[string]struct{})
+	addKey := func(raw string) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return
+		}
+		if _, exists := seen[trimmed]; exists {
+			return
+		}
+		seen[trimmed] = struct{}{}
+		keys = append(keys, trimmed)
+	}
+
+	if token := os.Getenv("DUCKPARQ_INGEST_TOKEN"); token != "" {
+		addKey(token)
+	}
+	if multi := os.Getenv("DUCKPARQ_INGEST_API_KEYS"); multi != "" {
+		for _, part := range strings.Split(multi, ",") {
+			addKey(part)
+		}
+	}
+	return keys
 }

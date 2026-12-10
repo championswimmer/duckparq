@@ -184,3 +184,118 @@ func TestSQLiteStoreSessionLifecycle(t *testing.T) {
 		t.Fatalf("expected active session deleted, got err=%v", err)
 	}
 }
+
+func TestSQLiteStoreIngestKeysLifecycleAndPersistence(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "ingest_auth.db")
+
+	store, err := NewSQLiteStore(dbPath)
+	if err != nil {
+		t.Fatalf("NewSQLiteStore error: %v", err)
+	}
+
+	has, err := store.HasAnyIngestKey(ctx)
+	if err != nil || has {
+		t.Fatalf("HasAnyIngestKey = (%v, %v), want (false, nil)", has, err)
+	}
+
+	keys, err := store.ListIngestKeys(ctx)
+	if err != nil {
+		t.Fatalf("ListIngestKeys empty error: %v", err)
+	}
+	if keys == nil || len(keys) != 0 {
+		t.Fatalf("expected non-nil empty slice, got %#v", keys)
+	}
+
+	if _, err := store.RevokeIngestKey(ctx, "missing", time.Now().UTC()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("RevokeIngestKey missing = %v, want ErrNotFound", err)
+	}
+
+	t1 := time.Date(2026, 12, 10, 1, 0, 0, 0, time.UTC)
+	k1 := IngestKey{
+		ID:        "key-1",
+		Name:      "prod-collector",
+		KeyPrefix: "dpq_abcdef12",
+		TokenHash: "hash-1",
+		CreatedAt: t1,
+	}
+	if err := store.CreateIngestKey(ctx, k1); err != nil {
+		t.Fatalf("CreateIngestKey k1 error: %v", err)
+	}
+
+	t2 := t1.Add(time.Minute)
+	k2 := IngestKey{
+		ID:        "key-2",
+		Name:      "staging-collector",
+		KeyPrefix: "dpq_98765432",
+		TokenHash: "hash-2",
+		CreatedAt: t2,
+	}
+	if err := store.CreateIngestKey(ctx, k2); err != nil {
+		t.Fatalf("CreateIngestKey k2 error: %v", err)
+	}
+
+	has, err = store.HasAnyIngestKey(ctx)
+	if err != nil || !has {
+		t.Fatalf("HasAnyIngestKey = (%v, %v), want (true, nil)", has, err)
+	}
+
+	got, err := store.GetIngestKeyByTokenHash(ctx, "hash-1")
+	if err != nil {
+		t.Fatalf("GetIngestKeyByTokenHash error: %v", err)
+	}
+	if got.ID != "key-1" || got.Name != "prod-collector" || got.RevokedAt != nil {
+		t.Fatalf("unexpected key: %+v", got)
+	}
+	if _, err := store.GetIngestKeyByTokenHash(ctx, "unknown"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("GetIngestKeyByTokenHash unknown = %v, want ErrNotFound", err)
+	}
+
+	// Revoke k1 and verify idempotent re-revoke preserves original timestamp.
+	revokedAt1 := t2.Add(time.Minute)
+	revoked, err := store.RevokeIngestKey(ctx, "key-1", revokedAt1)
+	if err != nil {
+		t.Fatalf("RevokeIngestKey error: %v", err)
+	}
+	if revoked.RevokedAt == nil || !revoked.RevokedAt.Equal(revokedAt1) {
+		t.Fatalf("expected revokedAt=%v, got %v", revokedAt1, revoked.RevokedAt)
+	}
+
+	revokedAgain, err := store.RevokeIngestKey(ctx, "key-1", revokedAt1.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("second RevokeIngestKey error: %v", err)
+	}
+	if revokedAgain.RevokedAt == nil || !revokedAgain.RevokedAt.Equal(revokedAt1) {
+		t.Fatalf("expected original revokedAt=%v preserved, got %v", revokedAt1, revokedAgain.RevokedAt)
+	}
+
+	// Revoke k2 as well and verify HasAnyIngestKey stays true (fail-closed).
+	if _, err := store.RevokeIngestKey(ctx, "key-2", revokedAt1.Add(2*time.Minute)); err != nil {
+		t.Fatalf("RevokeIngestKey k2 error: %v", err)
+	}
+	has, err = store.HasAnyIngestKey(ctx)
+	if err != nil || !has {
+		t.Fatalf("HasAnyIngestKey after all revoked = (%v, %v), want (true, nil)", has, err)
+	}
+
+	if err := store.Close(); err != nil {
+		t.Fatalf("Close error: %v", err)
+	}
+
+	reopened, err := NewSQLiteStore(dbPath)
+	if err != nil {
+		t.Fatalf("reopen NewSQLiteStore error: %v", err)
+	}
+	defer reopened.Close()
+
+	list, err := reopened.ListIngestKeys(ctx)
+	if err != nil {
+		t.Fatalf("ListIngestKeys after reopen error: %v", err)
+	}
+	if len(list) != 2 || list[0].ID != "key-2" || list[1].ID != "key-1" {
+		t.Fatalf("unexpected key order after reopen: %+v", list)
+	}
+	if list[0].RevokedAt == nil || list[1].RevokedAt == nil {
+		t.Fatalf("expected revoked timestamps preserved across reopen: %+v", list)
+	}
+}

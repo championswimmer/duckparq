@@ -47,6 +47,10 @@ type passwordRequest struct {
 	Password string `json:"password"`
 }
 
+type createIngestKeyRequest struct {
+	Name string `json:"name"`
+}
+
 // HandleStatus returns whether initial admin setup has completed and whether the caller
 // has an active session. Unauthenticated callers never see envPasswordActive.
 func (h *Handler) HandleStatus(w http.ResponseWriter, r *http.Request) {
@@ -179,6 +183,117 @@ func (h *Handler) RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 			"message": "authentication required",
 		})
 	}
+}
+
+// RequireIngestAuth protects OTLP ingest endpoints using Authorization: Bearer <token>
+// or X-API-Key: <token> when ingest authentication is active.
+func (h *Handler) RequireIngestAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token := extractIngestToken(r)
+		if err := h.service.VerifyIngestToken(r.Context(), token); err != nil {
+			if errors.Is(err, ErrInvalidCredentials) {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="duckparq"`)
+				writeJSON(w, http.StatusUnauthorized, map[string]string{
+					"error":   "unauthorized",
+					"message": "valid ingest API key required",
+				})
+				return
+			}
+			writeJSONError(w, http.StatusInternalServerError, "failed to verify ingest credentials")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// HandleListIngestKeys returns SQLite-managed ingest API keys and active auth metadata.
+func (h *Handler) HandleListIngestKeys(w http.ResponseWriter, r *http.Request) {
+	setNoStore(w)
+
+	keys, err := h.service.ListIngestKeys(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "failed to list ingest keys")
+		return
+	}
+	active, err := h.service.IsIngestAuthActive(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "failed to check ingest auth state")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"keys":               keys,
+		"envKeyCount":        h.service.EnvIngestKeyCount(),
+		"ingestAuthRequired": h.service.IngestAuthRequired(),
+		"ingestAuthActive":   active,
+	})
+}
+
+// HandleCreateIngestKey creates a new SQLite-managed ingest API key and returns the raw token once.
+func (h *Handler) HandleCreateIngestKey(w http.ResponseWriter, r *http.Request) {
+	setNoStore(w)
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxAuthBodyBytes)
+	var req createIngestKeyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid JSON request body")
+		return
+	}
+
+	key, rawToken, err := h.service.CreateIngestKey(r.Context(), req.Name)
+	if err != nil {
+		if errors.Is(err, ErrInvalidIngestKeyName) {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSONError(w, http.StatusInternalServerError, "failed to create ingest key")
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"key":   key,
+		"token": rawToken,
+	})
+}
+
+// HandleRevokeIngestKey revokes a SQLite-managed ingest API key by ID.
+func (h *Handler) HandleRevokeIngestKey(w http.ResponseWriter, r *http.Request) {
+	setNoStore(w)
+
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeJSONError(w, http.StatusBadRequest, "ingest key id is required")
+		return
+	}
+
+	key, err := h.service.RevokeIngestKey(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			writeJSONError(w, http.StatusNotFound, "ingest key not found")
+			return
+		}
+		writeJSONError(w, http.StatusInternalServerError, "failed to revoke ingest key")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"key": key,
+	})
+}
+
+func extractIngestToken(r *http.Request) string {
+	if authHeader := strings.TrimSpace(r.Header.Get("Authorization")); authHeader != "" {
+		scheme, creds, ok := strings.Cut(authHeader, " ")
+		if ok && strings.EqualFold(scheme, "Bearer") {
+			if token := strings.TrimSpace(creds); token != "" {
+				return token
+			}
+		}
+	}
+	if apiKey := strings.TrimSpace(r.Header.Get("X-API-Key")); apiKey != "" {
+		return apiKey
+	}
+	return ""
 }
 
 func (h *Handler) authenticatedPayload(user User) map[string]any {
