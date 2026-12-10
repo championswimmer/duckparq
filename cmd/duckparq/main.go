@@ -24,9 +24,16 @@ import (
 
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "probe local /api/v1/health endpoint and exit")
+	installExtensions := flag.Bool("install-extensions", false, "install and verify DuckDB extensions (httpfs, ducklake) and exit")
 	flag.Parse()
 
 	cfg := config.LoadFromEnv()
+	if *installExtensions {
+		if err := storage.InstallDuckDBExtensions(context.Background(), cfg.DuckDBExtensionDir); err != nil {
+			log.Fatalf("install duckdb extensions failed: %v", err)
+		}
+		return
+	}
 	if *healthcheck {
 		if err := runHealthcheck(cfg.HTTPAddr); err != nil {
 			log.Printf("healthcheck failed: %v", err)
@@ -38,42 +45,37 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	engine, err := storage.NewDuckDBEngineWithOptions(cfg.DuckDBPath, storage.DuckDBOptions{
-		S3:           cfg.S3,
-		HotRetention: cfg.HotRetention,
-	})
-	if err != nil {
-		log.Fatalf("error initializing duckdb engine (%s): %v", cfg.DuckDBPath, err)
-	}
-	defer func() {
-		if err := engine.Close(); err != nil {
-			log.Printf("error closing storage engine: %v", err)
-		}
-	}()
-
 	var (
-		s3Enabled        bool
-		parquetFlusher   *storage.ParquetFlusher
-		parquetCompactor *storage.ParquetCompactor
+		s3Enabled   bool
+		backupStore storage.ObjectStore
 	)
 	if err := storage.ValidateS3Config(cfg.S3); err != nil {
-		log.Printf("s3 archival disabled (%v); keeping telemetry in local DuckDB only", err)
+		log.Printf("s3 storage disabled (%v); storing DuckLake Parquet files locally in %q", err, cfg.DuckLakeDataPath)
 	} else {
 		store, err := storage.NewS3ObjectStore(cfg.S3)
 		if err != nil {
 			log.Fatalf("error initializing s3 object store: %v", err)
 		}
 		s3Enabled = true
-		parquetFlusher = storage.NewParquetFlusherWithRetention(engine, store, cfg.S3.Prefix, cfg.HotRetention)
-		parquetFlusher.SetExportGrace(cfg.ParquetExportGrace)
-		if cfg.ParquetCompactionEnabled {
-			parquetCompactor = storage.NewParquetCompactor(store, cfg.S3.Prefix)
-			parquetCompactor.SetExportGrace(cfg.ParquetExportGrace)
-		}
-		if httpfsErr := engine.HTTPFSError(); httpfsErr != nil {
-			log.Printf("duckdb httpfs cold query disabled (%v); serving hot DuckDB queries only", httpfsErr)
-		}
+		backupStore = store
 	}
+
+	engine, err := storage.NewDuckLakeEngine(storage.DuckLakeOptions{
+		CatalogPath:        cfg.DuckLakeCatalogPath,
+		DataPath:           cfg.DuckLakeDataPath,
+		S3:                 cfg.S3,
+		ExtensionDir:       cfg.DuckDBExtensionDir,
+		Retention:          cfg.Retention,
+		CatalogBackupStore: backupStore,
+	})
+	if err != nil {
+		log.Fatalf("error initializing ducklake engine (%s): %v", cfg.DuckLakeCatalogPath, err)
+	}
+	defer func() {
+		if err := engine.Close(); err != nil {
+			log.Printf("error closing storage engine: %v", err)
+		}
+	}()
 
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	var bgWG sync.WaitGroup
@@ -87,47 +89,34 @@ func main() {
 		}
 	}()
 
-	if parquetFlusher != nil {
-		bgWG.Add(1)
-		go func() {
-			defer bgWG.Done()
-			flushTicker := time.NewTicker(cfg.ParquetFlushInterval)
-			defer flushTicker.Stop()
+	bgWG.Add(1)
+	go func() {
+		defer bgWG.Done()
+		maintTimer := time.NewTimer(time.Until(storage.NextDailyMaintenanceTime(time.Now(), storage.DefaultMaintenanceOffset)))
+		defer maintTimer.Stop()
 
-			var (
-				compactOffset time.Duration
-				compactTimer  *time.Timer
-				compactCh     <-chan time.Time
-			)
-			if parquetCompactor != nil {
-				compactOffset = storage.CompactionOffset(cfg.ParquetExportGrace, cfg.ParquetFlushInterval)
-				compactTimer = time.NewTimer(time.Until(storage.NextDailyCompactionTime(time.Now(), compactOffset)))
-				defer compactTimer.Stop()
-				compactCh = compactTimer.C
-			}
-
-			for {
-				select {
-				case <-bgCtx.Done():
-					return
-				case now := <-flushTicker.C:
-					if err := parquetFlusher.FlushOnce(bgCtx, now); err != nil && !errors.Is(err, context.Canceled) {
-						log.Printf("parquet flush error: %v", err)
+		for {
+			select {
+			case <-bgCtx.Done():
+				return
+			case now := <-maintTimer.C:
+				report, err := engine.RunMaintenance(bgCtx, now)
+				if err != nil {
+					if !errors.Is(err, context.Canceled) {
+						log.Printf("ducklake maintenance error: %v", err)
 					}
-				case now := <-compactCh:
-					if err := parquetFlusher.FlushOnce(bgCtx, now); err != nil && !errors.Is(err, context.Canceled) {
-						log.Printf("parquet flush error before compaction: %v", err)
-					}
-					if bgCtx.Err() == nil {
-						if err := parquetCompactor.CompactCompletedDays(bgCtx, now); err != nil && !errors.Is(err, context.Canceled) {
-							log.Printf("parquet compaction error: %v", err)
-						}
-					}
-					compactTimer.Reset(time.Until(storage.NextDailyCompactionTime(time.Now(), compactOffset)))
+				} else {
+					log.Printf(
+						"ducklake maintenance completed (deleted_spans=%d, deleted_metrics=%d, deleted_logs=%d, rewritten=%d, merged=%d, expired_snapshots=%d, cleaned_files=%d, catalog_backed_up=%v)",
+						report.SpansDeleted, report.MetricsDeleted, report.LogsDeleted,
+						report.FilesRewritten, report.FilesMerged, report.SnapshotsExpired,
+						report.FilesCleaned, report.CatalogBackedUp,
+					)
 				}
+				maintTimer.Reset(time.Until(storage.NextDailyMaintenanceTime(time.Now(), storage.DefaultMaintenanceOffset)))
 			}
-		}()
-	}
+		}
+	}()
 
 	authStore, err := auth.NewSQLiteStore(cfg.AuthDBPath)
 	if err != nil {
@@ -186,8 +175,8 @@ func main() {
 
 	go func() {
 		log.Printf(
-			"duckparq listening on %s (s3_configured=%v, cold_query_ready=%v, hot_retention=%s, export_grace=%s, compaction_enabled=%v)",
-			cfg.HTTPAddr, s3Enabled, engine.ColdQueryReady(), cfg.HotRetention, cfg.ParquetExportGrace, cfg.ParquetCompactionEnabled,
+			"duckparq listening on %s (s3_configured=%v, s3_ready=%v, retention=%s, flush_interval=%s)",
+			cfg.HTTPAddr, s3Enabled, engine.S3Ready(), cfg.Retention, cfg.FlushInterval,
 		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("http server error: %v", err)

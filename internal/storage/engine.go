@@ -1,0 +1,328 @@
+package storage
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/championswimmer/duckparq/internal/config"
+	"github.com/championswimmer/duckparq/internal/ingest"
+)
+
+// DefaultMaintenanceOffset is the default UTC time-of-day (00:30 UTC) when
+// daily DuckLake maintenance runs.
+const DefaultMaintenanceOffset = 30 * time.Minute
+
+// QueryParams filters telemetry queries from the REST API.
+type QueryParams struct {
+	Service    string
+	Limit      int
+	Start      time.Time
+	End        time.Time
+	TraceID    string
+	MetricName string
+	Severity   string
+}
+
+// ServiceQueryer is an optional Engine extension supporting time-bounded service discovery.
+type ServiceQueryer interface {
+	ServicesWithParams(ctx context.Context, params QueryParams) ([]string, error)
+}
+
+// Engine defines the embedded telemetry storage interface.
+type Engine interface {
+	ingest.Flusher
+	InsertSpans(ctx context.Context, spans []ingest.Span) error
+	InsertMetrics(ctx context.Context, metrics []ingest.MetricPoint) error
+	InsertLogs(ctx context.Context, logs []ingest.LogRecord) error
+	Services(ctx context.Context) ([]string, error)
+	QuerySpans(ctx context.Context, params QueryParams) ([]ingest.Span, error)
+	QueryMetrics(ctx context.Context, params QueryParams) ([]ingest.MetricPoint, error)
+	QueryLogs(ctx context.Context, params QueryParams) ([]ingest.LogRecord, error)
+	Close() error
+}
+
+var errEngineClosed = errors.New("storage engine is closed")
+
+var allSignals = []ingest.Signal{
+	ingest.SignalTraces,
+	ingest.SignalMetrics,
+	ingest.SignalLogs,
+}
+
+type signalSpec struct {
+	table        string
+	tsCol        string
+	exportCols   string
+	defaultLimit int
+}
+
+var signalSpecs = map[ingest.Signal]signalSpec{
+	ingest.SignalTraces: {
+		table:        "spans",
+		tsCol:        "start_time",
+		exportCols:   "trace_id, span_id, parent_span_id, service_name, name, kind, start_time, end_time, duration_ms, status_code, attributes, trace_state, status_message, scope_name, scope_version, events, links",
+		defaultLimit: 100,
+	},
+	ingest.SignalMetrics: {
+		table:        "metrics",
+		tsCol:        "timestamp",
+		exportCols:   "name, service_name, type, timestamp, value, unit, attributes, start_time, aggregation_temporality, is_monotonic, scope_name, scope_version, histogram",
+		defaultLimit: 500,
+	},
+	ingest.SignalLogs: {
+		table:        "logs",
+		tsCol:        "timestamp",
+		exportCols:   "timestamp, service_name, severity, body, trace_id, span_id, attributes, observed_timestamp, severity_number, event_name, scope_name, scope_version",
+		defaultLimit: 200,
+	},
+}
+
+func specForSignal(signal ingest.Signal) (signalSpec, error) {
+	spec, ok := signalSpecs[signal]
+	if !ok {
+		return signalSpec{}, fmt.Errorf("unsupported signal %q", signal)
+	}
+	return spec, nil
+}
+
+// NextDailyMaintenanceTime returns the next UTC instant at 00:00 + offset
+// strictly after now.
+func NextDailyMaintenanceTime(now time.Time, offset time.Duration) time.Time {
+	if offset <= 0 {
+		offset = DefaultMaintenanceOffset
+	}
+	utc := now.UTC()
+	dayStart := time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)
+	next := dayStart.Add(offset)
+	if !next.After(utc) {
+		next = dayStart.Add(24 * time.Hour).Add(offset)
+	}
+	return next
+}
+
+// BuildS3SecretSQL generates the DuckDB CREATE OR REPLACE SECRET statement for an S3-compatible store.
+func BuildS3SecretSQL(cfg config.S3Config) (string, error) {
+	keyID, err := escapeDuckDBString(strings.TrimSpace(cfg.AccessKeyID))
+	if err != nil {
+		return "", fmt.Errorf("invalid s3 access key id: %w", err)
+	}
+	secret, err := escapeDuckDBString(strings.TrimSpace(cfg.SecretAccessKey))
+	if err != nil {
+		return "", fmt.Errorf("invalid s3 secret access key: %w", err)
+	}
+	regionVal := strings.TrimSpace(cfg.Region)
+	if regionVal == "" {
+		regionVal = "auto"
+	}
+	region, err := escapeDuckDBString(regionVal)
+	if err != nil {
+		return "", fmt.Errorf("invalid s3 region: %w", err)
+	}
+
+	urlStyle := "vhost"
+	if cfg.ForcePathStyle {
+		urlStyle = "path"
+	}
+
+	endpoint, useSSL := parseS3Endpoint(cfg.Endpoint)
+	var b strings.Builder
+	b.WriteString("CREATE OR REPLACE SECRET duckparq_s3 (\n")
+	b.WriteString("\tTYPE S3,\n")
+	fmt.Fprintf(&b, "\tKEY_ID '%s',\n", keyID)
+	fmt.Fprintf(&b, "\tSECRET '%s',\n", secret)
+	fmt.Fprintf(&b, "\tREGION '%s',\n", region)
+	if endpoint != "" {
+		escapedEndpoint, err := escapeDuckDBString(endpoint)
+		if err != nil {
+			return "", fmt.Errorf("invalid s3 endpoint: %w", err)
+		}
+		fmt.Fprintf(&b, "\tENDPOINT '%s',\n", escapedEndpoint)
+		fmt.Fprintf(&b, "\tUSE_SSL %t,\n", useSSL)
+	}
+	fmt.Fprintf(&b, "\tURL_STYLE '%s'\n", urlStyle)
+	b.WriteString(")")
+	return b.String(), nil
+}
+
+func parseS3Endpoint(raw string) (hostPort string, useSSL bool) {
+	ep := strings.TrimSpace(raw)
+	if ep == "" {
+		return "", true
+	}
+	lower := strings.ToLower(ep)
+	switch {
+	case strings.HasPrefix(lower, "http://"):
+		useSSL = false
+		ep = ep[len("http://"):]
+	case strings.HasPrefix(lower, "https://"):
+		useSSL = true
+		ep = ep[len("https://"):]
+	default:
+		useSSL = true
+	}
+	ep = strings.TrimRight(ep, "/")
+	return ep, useSSL
+}
+
+func signalFilterClauses(signal ingest.Signal, spec signalSpec, params QueryParams) ([]string, []any) {
+	var conds []string
+	var args []any
+
+	if params.Service != "" {
+		conds = append(conds, "service_name = ?")
+		args = append(args, params.Service)
+	}
+	if !params.Start.IsZero() {
+		conds = append(conds, spec.tsCol+" >= ?")
+		args = append(args, params.Start.UTC().Truncate(time.Microsecond))
+	}
+	if !params.End.IsZero() {
+		conds = append(conds, spec.tsCol+" <= ?")
+		args = append(args, params.End.UTC().Truncate(time.Microsecond))
+	}
+
+	switch signal {
+	case ingest.SignalTraces:
+		if params.TraceID != "" {
+			conds = append(conds, "trace_id = ?")
+			args = append(args, params.TraceID)
+		}
+	case ingest.SignalMetrics:
+		if params.MetricName != "" {
+			conds = append(conds, "name = ?")
+			args = append(args, params.MetricName)
+		}
+	case ingest.SignalLogs:
+		if params.Severity != "" {
+			conds = append(conds, "UPPER(severity) = UPPER(?)")
+			args = append(args, params.Severity)
+		}
+		if params.TraceID != "" {
+			conds = append(conds, "trace_id = ?")
+			args = append(args, params.TraceID)
+		}
+	}
+	return conds, args
+}
+
+func formatTimestampLiteral(t time.Time) string {
+	return fmt.Sprintf("TIMESTAMP '%s'", t.UTC().Format("2006-01-02 15:04:05.000000"))
+}
+
+func escapeDuckDBString(s string) (string, error) {
+	if strings.ContainsRune(s, '\x00') {
+		return "", errors.New("path contains NUL byte")
+	}
+	return strings.ReplaceAll(s, "'", "''"), nil
+}
+
+func encodeAttributes(attrs map[string]string) (string, error) {
+	if len(attrs) == 0 {
+		return "{}", nil
+	}
+	b, err := json.Marshal(attrs)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func decodeAttributes(raw string) (map[string]string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
+		return nil, nil
+	}
+	var attrs map[string]string
+	if err := json.Unmarshal([]byte(trimmed), &attrs); err != nil {
+		return nil, err
+	}
+	if len(attrs) == 0 {
+		return nil, nil
+	}
+	return attrs, nil
+}
+
+func nullableTimeValue(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.UTC()
+}
+
+func encodeJSONSlice[T any](items []T) (string, error) {
+	if len(items) == 0 {
+		return "[]", nil
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func decodeSpanEvents(raw string) ([]ingest.SpanEvent, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "[]" || trimmed == "null" {
+		return nil, nil
+	}
+	var events []ingest.SpanEvent
+	if err := json.Unmarshal([]byte(trimmed), &events); err != nil {
+		return nil, err
+	}
+	if len(events) == 0 {
+		return nil, nil
+	}
+	for i := range events {
+		events[i].Timestamp = events[i].Timestamp.UTC()
+	}
+	return events, nil
+}
+
+func decodeSpanLinks(raw string) ([]ingest.SpanLink, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "[]" || trimmed == "null" {
+		return nil, nil
+	}
+	var links []ingest.SpanLink
+	if err := json.Unmarshal([]byte(trimmed), &links); err != nil {
+		return nil, err
+	}
+	if len(links) == 0 {
+		return nil, nil
+	}
+	return links, nil
+}
+
+func encodeHistogram(h *ingest.HistogramData) (string, error) {
+	if h == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(h)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func decodeHistogram(raw string) (*ingest.HistogramData, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
+		return nil, nil
+	}
+	var h ingest.HistogramData
+	if err := json.Unmarshal([]byte(trimmed), &h); err != nil {
+		return nil, err
+	}
+	return &h, nil
+}
+
+func normalizeLimit(limit, def int) int {
+	if limit <= 0 {
+		return def
+	}
+	return limit
+}

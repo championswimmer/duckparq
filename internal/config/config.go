@@ -9,25 +9,25 @@ import (
 )
 
 // Config holds runtime configuration for the duckparq server, ingest buffer,
-// embedded DuckDB instance, authentication store, and S3-compatible Parquet object storage.
+// embedded DuckLake storage, authentication store, and S3-compatible object storage.
 type Config struct {
-	HTTPAddr             string
-	StaticDir            string
-	DuckDBPath           string
-	AuthDBPath           string
-	AdminPassword        string
-	SessionTTL           time.Duration
-	IngestAPIKeys        []string
-	IngestAuthRequired   bool
-	FlushInterval        time.Duration
-	FlushMaxBatch        int
-	BufferMaxRecords     int
-	CORSAllowedOrigins   []string
-	ParquetFlushInterval     time.Duration
-	ParquetExportGrace       time.Duration
-	ParquetCompactionEnabled bool
-	HotRetention             time.Duration
-	S3                   S3Config
+	HTTPAddr            string
+	StaticDir           string
+	DuckDBPath          string
+	DuckLakeCatalogPath string
+	DuckLakeDataPath    string
+	DuckDBExtensionDir  string
+	AuthDBPath          string
+	AdminPassword       string
+	SessionTTL          time.Duration
+	IngestAPIKeys       []string
+	IngestAuthRequired  bool
+	FlushInterval       time.Duration
+	FlushMaxBatch       int
+	BufferMaxRecords    int
+	CORSAllowedOrigins  []string
+	Retention           time.Duration
+	S3                  S3Config
 }
 
 // S3Config configures an S3-compatible object store (Tigris, R2, S3, or MinIO).
@@ -64,28 +64,42 @@ func LoadFromEnv() Config {
 		}
 	}
 
+	catalogPath := firstEnv("DUCKPARQ_DUCKLAKE_CATALOG_PATH")
+	if catalogPath == "" {
+		if duckDBPath == ":memory:" {
+			catalogPath = ":memory:"
+		} else {
+			catalogPath = filepath.Join(filepath.Dir(duckDBPath), "catalog.ducklake")
+		}
+	}
+
+	dataPath := firstEnv("DUCKPARQ_DUCKLAKE_DATA_PATH")
+	if dataPath == "" && catalogPath != ":memory:" {
+		dataPath = filepath.Join(filepath.Dir(catalogPath), "ducklake_data")
+	}
+
 	adminPassword := os.Getenv("DUCKPARQ_ADMIN_PASSWORD")
 	if strings.TrimSpace(adminPassword) == "" {
 		adminPassword = ""
 	}
 
 	return Config{
-		HTTPAddr:             httpAddr,
-		StaticDir:            firstEnvDefault("./web/dist", "DUCKPARQ_STATIC_DIR"),
-		DuckDBPath:           duckDBPath,
-		AuthDBPath:           authDBPath,
-		AdminPassword:        adminPassword,
-		SessionTTL:           envDuration("DUCKPARQ_SESSION_TTL", 7*24*time.Hour),
-		IngestAPIKeys:        loadIngestAPIKeys(),
-		IngestAuthRequired:   envBool("DUCKPARQ_INGEST_AUTH_REQUIRED", false),
-		FlushInterval:        envDuration("DUCKPARQ_FLUSH_INTERVAL", 5*time.Second),
-		FlushMaxBatch:        envInt("DUCKPARQ_FLUSH_MAX_BATCH", 5000),
-		BufferMaxRecords:     envInt("DUCKPARQ_BUFFER_MAX_RECORDS", 100000),
-		CORSAllowedOrigins:   loadCORSAllowedOrigins(),
-		ParquetFlushInterval:     envDuration("DUCKPARQ_PARQUET_FLUSH_INTERVAL", 5*time.Minute),
-		ParquetExportGrace:       envNonNegativeDuration("DUCKPARQ_PARQUET_EXPORT_GRACE", 5*time.Minute),
-		ParquetCompactionEnabled: envBool("DUCKPARQ_PARQUET_COMPACTION_ENABLED", true),
-		HotRetention:             envNonNegativeDuration("DUCKPARQ_HOT_RETENTION", 24*time.Hour),
+		HTTPAddr:            httpAddr,
+		StaticDir:           firstEnvDefault("./web/dist", "DUCKPARQ_STATIC_DIR"),
+		DuckDBPath:          duckDBPath,
+		DuckLakeCatalogPath: catalogPath,
+		DuckLakeDataPath:    dataPath,
+		DuckDBExtensionDir:  firstEnv("DUCKPARQ_DUCKDB_EXTENSION_DIR"),
+		AuthDBPath:          authDBPath,
+		AdminPassword:       adminPassword,
+		SessionTTL:          envDuration("DUCKPARQ_SESSION_TTL", 7*24*time.Hour),
+		IngestAPIKeys:       loadIngestAPIKeys(),
+		IngestAuthRequired:  envBool("DUCKPARQ_INGEST_AUTH_REQUIRED", false),
+		FlushInterval:       envDuration("DUCKPARQ_FLUSH_INTERVAL", time.Minute),
+		FlushMaxBatch:       envInt("DUCKPARQ_FLUSH_MAX_BATCH", 5000),
+		BufferMaxRecords:    envInt("DUCKPARQ_BUFFER_MAX_RECORDS", 100000),
+		CORSAllowedOrigins:  loadCORSAllowedOrigins(),
+		Retention:           envNonNegativeDuration("DUCKPARQ_RETENTION", 720*time.Hour),
 		S3: S3Config{
 			Endpoint:        firstEnv("DUCKPARQ_S3_ENDPOINT", "AWS_ENDPOINT_URL", "ENDPOINT"),
 			Bucket:          firstEnv("DUCKPARQ_S3_BUCKET", "AWS_S3_BUCKET", "BUCKET"),

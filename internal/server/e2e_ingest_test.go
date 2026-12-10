@@ -7,15 +7,13 @@ import (
 	"compress/zlib"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -39,108 +37,34 @@ import (
 	"github.com/championswimmer/duckparq/internal/storage"
 )
 
-// e2eObjectStore records uploaded Parquet keys in memory and mirrors them to a
-// local directory so DuckDB's ColdRoot federation reads the exact archived objects.
-type e2eObjectStore struct {
-	mu      sync.Mutex
-	rootDir string
-	objects map[string][]byte
-}
-
-func newE2EObjectStore(rootDir string) *e2eObjectStore {
-	return &e2eObjectStore{
-		rootDir: rootDir,
-		objects: make(map[string][]byte),
-	}
-}
-
-func (s *e2eObjectStore) PutObject(_ context.Context, key string, body io.Reader, size int64) error {
-	data, err := io.ReadAll(body)
-	if err != nil {
-		return err
-	}
-	if size >= 0 && int64(len(data)) != size {
-		return fmt.Errorf("size mismatch: got %d, want %d", len(data), size)
-	}
-
-	dst := filepath.Join(s.rootDir, filepath.FromSlash(key))
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(dst, data, 0o600); err != nil {
-		return err
-	}
-
-	s.mu.Lock()
-	s.objects[key] = data
-	s.mu.Unlock()
-	return nil
-}
-
-func (s *e2eObjectStore) GetObject(_ context.Context, key string) (io.ReadCloser, error) {
-	return os.Open(filepath.Join(s.rootDir, filepath.FromSlash(key)))
-}
-
-func (s *e2eObjectStore) ListObjects(_ context.Context, prefix string) ([]storage.ObjectInfo, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]storage.ObjectInfo, 0, len(s.objects))
-	for k, v := range s.objects {
-		if prefix == "" || strings.HasPrefix(k, prefix) {
-			out = append(out, storage.ObjectInfo{Key: k, Size: int64(len(v))})
-		}
-	}
-	slices.SortFunc(out, func(a, b storage.ObjectInfo) int {
-		return strings.Compare(a.Key, b.Key)
-	})
-	return out, nil
-}
-
-func (s *e2eObjectStore) DeleteObject(_ context.Context, key string) error {
-	s.mu.Lock()
-	delete(s.objects, key)
-	s.mu.Unlock()
-	if err := os.Remove(filepath.Join(s.rootDir, filepath.FromSlash(key))); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
 type e2eHarness struct {
 	srv     *httptest.Server
 	client  *http.Client
-	engine  *storage.DuckDBEngine
-	store   *e2eObjectStore
-	flusher *storage.ParquetFlusher
+	engine  *storage.DuckLakeEngine
+	dataDir string
 	buffer  *ingest.Buffer
 	authSvc *auth.Service
 	now     time.Time
-	prefix  string
 }
 
-func newE2EHarness(t *testing.T, now time.Time, hotRetention time.Duration, envKeys []string, corsOrigins []string) *e2eHarness {
+func newE2EHarness(t *testing.T, now time.Time, retention time.Duration, envKeys []string, corsOrigins []string) *e2eHarness {
 	t.Helper()
 
 	tmpDir := t.TempDir()
-	coldRoot := filepath.Join(tmpDir, "s3")
-	prefix := "telemetry"
-	coldPrefixDir := filepath.Join(coldRoot, prefix)
+	catalogPath := filepath.Join(tmpDir, "catalog.ducklake")
+	dataDir := filepath.Join(tmpDir, "ducklake_data")
 
-	engine, err := storage.NewDuckDBEngineWithOptions(filepath.Join(tmpDir, "duckparq.duckdb"), storage.DuckDBOptions{
-		HotRetention: hotRetention,
-		ColdRoot:     coldPrefixDir,
-		NowFunc:      func() time.Time { return now },
+	engine, err := storage.NewDuckLakeEngine(storage.DuckLakeOptions{
+		CatalogPath: catalogPath,
+		DataPath:    dataDir,
+		Retention:   retention,
+		NowFunc:     func() time.Time { return now },
 	})
 	if err != nil {
-		t.Fatalf("NewDuckDBEngineWithOptions: %v", err)
+		t.Fatalf("NewDuckLakeEngine: %v", err)
 	}
 	t.Cleanup(func() { _ = engine.Close() })
-	if !engine.ColdQueryReady() {
-		t.Fatal("expected ColdQueryReady() = true")
-	}
 
-	store := newE2EObjectStore(coldRoot)
-	flusher := storage.NewParquetFlusherWithRetention(engine, store, prefix, hotRetention)
 	buf := ingest.NewBufferWithMaxRecords(500, 10000, 25*time.Millisecond, engine)
 
 	bgCtx, bgCancel := context.WithCancel(t.Context())
@@ -166,7 +90,7 @@ func newE2EHarness(t *testing.T, now time.Time, hotRetention time.Duration, envK
 
 	otlp := ingest.NewOTLPHandler(buf)
 	dd := ingest.NewDatadogHandler(buf)
-	api := query.NewAPI(engine, true)
+	api := query.NewAPI(engine, false)
 	api.SetIngestStats(buf)
 	authHandler := auth.NewHandler(authSvc)
 
@@ -182,12 +106,10 @@ func newE2EHarness(t *testing.T, now time.Time, hotRetention time.Duration, envK
 		srv:     srv,
 		client:  srv.Client(),
 		engine:  engine,
-		store:   store,
-		flusher: flusher,
+		dataDir: dataDir,
 		buffer:  buf,
 		authSvc: authSvc,
 		now:     now,
-		prefix:  prefix,
 	}
 }
 
@@ -700,7 +622,7 @@ func TestE2ECollectionParityIngestAuthCORSAndParquetReadBack(t *testing.T) {
 		t.Fatalf("POST /v1/input/{apiKey} = %d: %s", c, string(b))
 	}
 
-	// 8. Also ingest recent hot-window signals (within HotRetention=1h) to test hot vs cold split.
+	// 8. Also ingest recent signals (within Retention=1h) alongside older ones to test time-window filtering and maintenance retention.
 	hotTraceJSON := fmt.Sprintf(`{
 		"resourceSpans": [{"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "hot-live-svc"}}]},
 		"scopeSpans": [{"spans": [{"traceId": "MDAwMDAwMDAwMDAwMDAwMQ==", "spanId": "MDAwMDAwMDAwMQ==", "name": "hot-op", "startTimeUnixNano": "%d", "endTimeUnixNano": "%d"}]}]}]
@@ -709,46 +631,44 @@ func TestE2ECollectionParityIngestAuthCORSAndParquetReadBack(t *testing.T) {
 		t.Fatalf("POST hot /v1/traces = %d: %s", c, string(b))
 	}
 
-	// 9. Flush buffer -> export Hive-partitioned Parquet -> prune aged hot rows -> verify federated read-back!
+	// 9. Flush buffer -> DuckLake writes day-partitioned Parquet files -> verify full-fidelity read-back!
 	if err := h.buffer.Flush(t.Context()); err != nil {
 		t.Fatalf("buffer.Flush: %v", err)
 	}
-	if err := h.flusher.FlushOnce(t.Context(), now); err != nil {
-		t.Fatalf("flusher.FlushOnce: %v", err)
-	}
 
-	objs, err := h.store.ListObjects(t.Context(), h.prefix)
-	if err != nil {
-		t.Fatalf("ListObjects: %v", err)
-	}
-	var seenTraceCold, seenMetricCold, seenLogCold bool
-	for _, obj := range objs {
-		if strings.HasPrefix(obj.Key, "telemetry/traces/dt=2026-12-10/hr=09/") && strings.HasSuffix(obj.Key, ".parquet") {
-			seenTraceCold = true
+	var parquetFiles []string
+	var seenSpansParquet, seenMetricsParquet, seenLogsParquet bool
+	if err := filepath.WalkDir(h.dataDir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
 		}
-		if strings.HasPrefix(obj.Key, "telemetry/metrics/dt=2026-12-10/hr=09/") && strings.HasSuffix(obj.Key, ".parquet") {
-			seenMetricCold = true
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".parquet") {
+			return nil
 		}
-		if strings.HasPrefix(obj.Key, "telemetry/logs/dt=2026-12-10/hr=09/") && strings.HasSuffix(obj.Key, ".parquet") {
-			seenLogCold = true
-		}
-	}
-	if !seenTraceCold || !seenMetricCold || !seenLogCold {
-		t.Fatalf("missing expected Hive-partitioned cold Parquet objects: %+v", objs)
-	}
-
-	// Verify FlushOnce already pruned all aged exported rows from hot DuckDB.
-	for _, sig := range []ingest.Signal{ingest.SignalTraces, ingest.SignalMetrics, ingest.SignalLogs} {
-		prunedAgain, err := h.engine.PruneExportedBefore(t.Context(), sig, now.Add(-time.Hour))
+		rel, err := filepath.Rel(h.dataDir, path)
 		if err != nil {
-			t.Fatalf("PruneExportedBefore(%s): %v", sig, err)
+			return err
 		}
-		if prunedAgain != 0 {
-			t.Fatalf("expected 0 unpruned cold %s rows remaining in hot DuckDB, got %d", sig, prunedAgain)
+		relSlash := filepath.ToSlash(rel)
+		parquetFiles = append(parquetFiles, relSlash)
+		if strings.HasPrefix(relSlash, "main/spans/year=2026/month=12/day=10/") {
+			seenSpansParquet = true
 		}
+		if strings.HasPrefix(relSlash, "main/metrics/year=2026/month=12/day=10/") {
+			seenMetricsParquet = true
+		}
+		if strings.HasPrefix(relSlash, "main/logs/year=2026/month=12/day=10/") {
+			seenLogsParquet = true
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("WalkDir(%s): %v", h.dataDir, err)
+	}
+	if !seenSpansParquet || !seenMetricsParquet || !seenLogsParquet {
+		t.Fatalf("missing expected day-partitioned DuckLake Parquet files: %v", parquetFiles)
 	}
 
-	// Hot window query (last 30m) must only return hot-live-svc, proving aged cold rows were pruned from hot DuckDB.
+	// Recent window query (last 30m) must only return hot-live-svc.
 	hotSvcCode, hotSvcBody := h.doJSON(t, http.MethodGet, fmt.Sprintf("/api/v1/services?start=%s&end=%s", now.Add(-30*time.Minute).Format(time.RFC3339), now.Format(time.RFC3339)), nil, nil, adminCookies...)
 	if hotSvcCode != http.StatusOK {
 		t.Fatalf("GET hot services = %d", hotSvcCode)
@@ -757,7 +677,7 @@ func TestE2ECollectionParityIngestAuthCORSAndParquetReadBack(t *testing.T) {
 		t.Fatalf("hot-window services = %v, want [hot-live-svc]", got)
 	}
 
-	// Full window query spans cold Parquet + hot DuckDB.
+	// Full window query returns all services across all signals.
 	allSvcCode, allSvcBody := h.doJSON(t, http.MethodGet, "/api/v1/services", nil, nil, adminCookies...)
 	if allSvcCode != http.StatusOK {
 		t.Fatalf("GET /api/v1/services = %d", allSvcCode)
@@ -868,7 +788,7 @@ func TestE2ECollectionParityIngestAuthCORSAndParquetReadBack(t *testing.T) {
 
 	// Verify /api/v1/health & /api/v1/stats reflect s3Enabled and live ingest counts.
 	healthCode, healthBody := h.doJSON(t, http.MethodGet, "/api/v1/health", nil, nil)
-	if healthCode != http.StatusOK || healthBody["s3Enabled"] != true {
+	if healthCode != http.StatusOK || healthBody["s3Enabled"] != false {
 		t.Fatalf("GET /api/v1/health = (%d, %+v)", healthCode, healthBody)
 	}
 	statsCode, statsBody := h.doJSON(t, http.MethodGet, "/api/v1/stats", nil, nil, adminCookies...)
@@ -878,6 +798,27 @@ func TestE2ECollectionParityIngestAuthCORSAndParquetReadBack(t *testing.T) {
 	ingStats := statsBody["ingest"].(map[string]any)
 	if ingStats["accepted_spans"] != float64(5) || ingStats["accepted_metrics"] != float64(8) || ingStats["accepted_logs"] != float64(5) {
 		t.Fatalf("unexpected ingest stats = %+v, want spans=5 metrics=8 logs=5", ingStats)
+	}
+
+	// 10. Run DuckLake maintenance (Retention=1h) and verify expired rows are deleted while recent data survives.
+	report, err := h.engine.RunMaintenance(t.Context(), now)
+	if err != nil {
+		t.Fatalf("RunMaintenance: %v", err)
+	}
+	if report.SpansDeleted != 4 || report.MetricsDeleted != 8 || report.LogsDeleted != 5 {
+		t.Fatalf("unexpected RunMaintenance deletions: %+v", report)
+	}
+
+	postMaintSvcCode, postMaintSvcBody := h.doJSON(t, http.MethodGet, "/api/v1/services", nil, nil, adminCookies...)
+	if postMaintSvcCode != http.StatusOK {
+		t.Fatalf("GET /api/v1/services after maintenance = %d", postMaintSvcCode)
+	}
+	if got := toStringSlice(postMaintSvcBody["services"]); !reflect.DeepEqual(got, []string{"hot-live-svc"}) {
+		t.Fatalf("post-maintenance services = %v, want [hot-live-svc]", got)
+	}
+	postMaintTracesCode, postMaintTraces := h.doJSON(t, http.MethodGet, "/api/v1/traces", nil, nil, adminCookies...)
+	if postMaintTracesCode != http.StatusOK || postMaintTraces["count"] != float64(1) {
+		t.Fatalf("post-maintenance traces = (%d, %+v), want count=1", postMaintTracesCode, postMaintTraces)
 	}
 }
 

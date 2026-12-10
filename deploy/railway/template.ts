@@ -42,14 +42,14 @@ export function buildDuckparqProject(
     region: options.bucketRegion ?? "iad",
   });
 
-  // 2. Persistent block volume for hot embedded DuckDB storage.
+  // 2. Persistent block volume for DuckLake metadata catalog, auth DB, and optional local data.
   //    Single-replica stateful mount prevents concurrent DuckDB writer conflicts.
   const dataVolume = volume("duckparq-data", {
     sizeMB: options.volumeSizeMB ?? 5000,
     ...(options.volumeRegion ? { region: options.volumeRegion } : {}),
   });
 
-  // 3. Main duckparq Go server + embedded DuckDB + React/uPlot UI
+  // 3. Main duckparq Go server + embedded DuckDB/DuckLake + React/uPlot UI
   const duckparq = service("duckparq", {
     source: github(repo, {
       branch,
@@ -84,12 +84,9 @@ export function buildDuckparqProject(
       DUCKPARQ_HTTP_ADDR: ":8080",
       DUCKPARQ_STATIC_DIR: "/app/web/dist",
       DUCKPARQ_DB_PATH: "/app/data/duckparq.duckdb",
-      DUCKPARQ_FLUSH_INTERVAL: "5s",
+      DUCKPARQ_RETENTION: "720h",
+      DUCKPARQ_FLUSH_INTERVAL: "1m",
       DUCKPARQ_FLUSH_MAX_BATCH: "5000",
-      DUCKPARQ_PARQUET_FLUSH_INTERVAL: "5m",
-      DUCKPARQ_PARQUET_EXPORT_GRACE: "5m",
-      DUCKPARQ_PARQUET_COMPACTION_ENABLED: "true",
-      DUCKPARQ_HOT_RETENTION: "24h",
       DUCKPARQ_S3_PREFIX: "telemetry",
       DUCKPARQ_S3_FORCE_PATH_STYLE: "false",
       DUCKPARQ_S3_ENDPOINT: ref(storage, "ENDPOINT"),
