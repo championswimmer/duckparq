@@ -13,6 +13,10 @@ services:
       DUCKPARQ_DB_PATH: "/app/data/duckparq.duckdb"
       # Trust on First Use is recommended when left unset (set password via UI on first visit)
       DUCKPARQ_ADMIN_PASSWORD: "${DUCKPARQ_ADMIN_PASSWORD:-}"
+      # Optional ingest API key authentication for /v1/{traces,metrics,logs}
+      DUCKPARQ_INGEST_TOKEN: "${DUCKPARQ_INGEST_TOKEN:-}"
+      DUCKPARQ_INGEST_API_KEYS: "${DUCKPARQ_INGEST_API_KEYS:-}"
+      DUCKPARQ_INGEST_AUTH_REQUIRED: "${DUCKPARQ_INGEST_AUTH_REQUIRED:-false}"
       DUCKPARQ_FLUSH_INTERVAL: "${DUCKPARQ_FLUSH_INTERVAL:-5s}"
       DUCKPARQ_FLUSH_MAX_BATCH: "${DUCKPARQ_FLUSH_MAX_BATCH:-5000}"
       DUCKPARQ_PARQUET_FLUSH_INTERVAL: "${DUCKPARQ_PARQUET_FLUSH_INTERVAL:-5m}"
@@ -42,6 +46,7 @@ services:
     restart: unless-stopped
     environment:
       DUCKPARQ_ENDPOINT: "http://duckparq:8080"
+      DUCKPARQ_INGEST_TOKEN: "${DUCKPARQ_INGEST_TOKEN:-}"
     ports:
       - "${DUCKPARQ_BIND_ADDR:-127.0.0.1}:4317:4317"     # OTLP gRPC
       - "${DUCKPARQ_BIND_ADDR:-127.0.0.1}:4318:4318"     # OTLP HTTP

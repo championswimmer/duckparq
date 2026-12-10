@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -20,15 +21,22 @@ const (
 	AdminRole = "admin"
 
 	defaultSessionTTL = 7 * 24 * time.Hour
+
+	ingestKeyTokenPrefix      = "dpq_"
+	ingestKeyDisplayPrefixLen = 12
+	maxIngestKeyNameLen       = 128
 )
 
-// Service coordinates single-admin onboarding, env-var bootstrapping, login, and sessions.
+// Service coordinates single-admin onboarding, env-var bootstrapping, login, sessions,
+// and OTLP ingest API key management.
 type Service struct {
-	store             Store
-	sessionTTL        time.Duration
-	mu                sync.RWMutex
-	envPasswordActive bool
-	now               func() time.Time
+	store                Store
+	sessionTTL           time.Duration
+	mu                   sync.RWMutex
+	envPasswordActive    bool
+	envIngestKeyDigests  [][]byte
+	ingestAuthRequired   bool
+	now                  func() time.Time
 }
 
 // NewService constructs an auth Service backed by store.
@@ -210,6 +218,159 @@ func (s *Service) Logout(ctx context.Context, rawToken string) error {
 		return nil
 	}
 	return s.store.DeleteSessionByTokenHash(ctx, hashToken(rawToken))
+}
+
+// ConfigureIngestAuth configures static environment ingest API keys and whether
+// authentication is strictly required even before any keys are created.
+// Only SHA-256 digests are retained in memory; raw tokens are discarded immediately.
+func (s *Service) ConfigureIngestAuth(envKeys []string, required bool) {
+	seen := make(map[[sha256.Size]byte]struct{}, len(envKeys))
+	var digests [][]byte
+	for _, raw := range envKeys {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		sum := sha256.Sum256([]byte(trimmed))
+		if _, exists := seen[sum]; exists {
+			continue
+		}
+		seen[sum] = struct{}{}
+		digest := make([]byte, sha256.Size)
+		copy(digest, sum[:])
+		digests = append(digests, digest)
+	}
+
+	s.mu.Lock()
+	s.envIngestKeyDigests = digests
+	s.ingestAuthRequired = required
+	s.mu.Unlock()
+}
+
+// EnvIngestKeyCount returns the number of unique environment-configured ingest keys.
+func (s *Service) EnvIngestKeyCount() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.envIngestKeyDigests)
+}
+
+// IngestAuthRequired reports whether DUCKPARQ_INGEST_AUTH_REQUIRED is enabled.
+func (s *Service) IngestAuthRequired() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.ingestAuthRequired
+}
+
+// IsIngestAuthActive reports whether OTLP ingest endpoints require a valid API key.
+// It is active when DUCKPARQ_INGEST_AUTH_REQUIRED is true, when env keys exist,
+// or once any ingest key has been created in the auth store (even if later revoked).
+func (s *Service) IsIngestAuthActive(ctx context.Context) (bool, error) {
+	s.mu.RLock()
+	active := s.ingestAuthRequired || len(s.envIngestKeyDigests) > 0
+	s.mu.RUnlock()
+	if active {
+		return true, nil
+	}
+	return s.store.HasAnyIngestKey(ctx)
+}
+
+// VerifyIngestToken validates an OTLP ingest API key against environment-configured
+// keys and persisted SQLite ingest keys using SHA-256 digests and constant-time checks.
+func (s *Service) VerifyIngestToken(ctx context.Context, rawToken string) error {
+	s.mu.RLock()
+	required := s.ingestAuthRequired
+	envDigests := s.envIngestKeyDigests
+	s.mu.RUnlock()
+
+	if len(envDigests) > 0 {
+		if rawToken == "" {
+			return ErrInvalidCredentials
+		}
+		sum := sha256.Sum256([]byte(rawToken))
+		var matched int
+		for _, envDigest := range envDigests {
+			matched |= subtle.ConstantTimeCompare(sum[:], envDigest)
+		}
+		if matched == 1 {
+			return nil
+		}
+		return s.verifyStoredIngestKey(ctx, hex.EncodeToString(sum[:]))
+	}
+
+	hasDBKeys, err := s.store.HasAnyIngestKey(ctx)
+	if err != nil {
+		return err
+	}
+	if !required && !hasDBKeys {
+		return nil
+	}
+	if rawToken == "" || !hasDBKeys {
+		return ErrInvalidCredentials
+	}
+	return s.verifyStoredIngestKey(ctx, hashToken(rawToken))
+}
+
+func (s *Service) verifyStoredIngestKey(ctx context.Context, tokenHash string) error {
+	key, err := s.store.GetIngestKeyByTokenHash(ctx, tokenHash)
+	if errors.Is(err, ErrNotFound) {
+		return ErrInvalidCredentials
+	}
+	if err != nil {
+		return err
+	}
+	if key.RevokedAt != nil {
+		return ErrInvalidCredentials
+	}
+	if subtle.ConstantTimeCompare([]byte(key.TokenHash), []byte(tokenHash)) != 1 {
+		return ErrInvalidCredentials
+	}
+	return nil
+}
+
+// CreateIngestKey generates and persists a new SQLite-backed ingest API key,
+// returning the metadata record and the one-time raw token.
+func (s *Service) CreateIngestKey(ctx context.Context, name string) (IngestKey, string, error) {
+	trimmedName := strings.TrimSpace(name)
+	if trimmedName == "" || len(trimmedName) > maxIngestKeyNameLen {
+		return IngestKey{}, "", ErrInvalidIngestKeyName
+	}
+
+	tokenBytes := make([]byte, 32)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		return IngestKey{}, "", fmt.Errorf("generate ingest key token: %w", err)
+	}
+	rawToken := ingestKeyTokenPrefix + base64.RawURLEncoding.EncodeToString(tokenBytes)
+
+	id, err := randomHexID(16)
+	if err != nil {
+		return IngestKey{}, "", err
+	}
+
+	key := IngestKey{
+		ID:        id,
+		Name:      trimmedName,
+		KeyPrefix: rawToken[:ingestKeyDisplayPrefixLen],
+		TokenHash: hashToken(rawToken),
+		CreatedAt: s.now(),
+	}
+	if err := s.store.CreateIngestKey(ctx, key); err != nil {
+		return IngestKey{}, "", fmt.Errorf("persist ingest key: %w", err)
+	}
+	return key, rawToken, nil
+}
+
+// ListIngestKeys returns all SQLite-managed ingest API keys (newest first).
+func (s *Service) ListIngestKeys(ctx context.Context) ([]IngestKey, error) {
+	return s.store.ListIngestKeys(ctx)
+}
+
+// RevokeIngestKey revokes an existing SQLite-managed ingest API key immediately.
+func (s *Service) RevokeIngestKey(ctx context.Context, id string) (IngestKey, error) {
+	trimmedID := strings.TrimSpace(id)
+	if trimmedID == "" {
+		return IngestKey{}, ErrNotFound
+	}
+	return s.store.RevokeIngestKey(ctx, trimmedID, s.now())
 }
 
 func (s *Service) issueSession(ctx context.Context, userID string, now time.Time) (string, time.Time, error) {

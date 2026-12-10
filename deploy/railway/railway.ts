@@ -2,6 +2,7 @@ import {
   bucket,
   defineRailway,
   github,
+  preserve,
   project,
   ref,
   service,
@@ -65,6 +66,12 @@ export default defineRailway((ctx) => {
       DUCKPARQ_S3_REGION: ref(storage, "REGION"),
       DUCKPARQ_S3_ACCESS_KEY_ID: ref(storage, "ACCESS_KEY_ID"),
       DUCKPARQ_S3_SECRET_ACCESS_KEY: ref(storage, "SECRET_ACCESS_KEY"),
+      // Optional ingest API key auth for public /v1/{traces,metrics,logs} endpoints.
+      // Either set a shared DUCKPARQ_INGEST_TOKEN on duckparq + otel-collector,
+      // or manage DB-backed keys via /api/v1/auth/ingest-keys.
+      DUCKPARQ_INGEST_TOKEN: preserve(),
+      DUCKPARQ_INGEST_API_KEYS: preserve(),
+      DUCKPARQ_INGEST_AUTH_REQUIRED: preserve(),
     },
   });
 
@@ -89,6 +96,7 @@ export default defineRailway((ctx) => {
     },
     env: {
       DUCKPARQ_ENDPOINT: "http://${{duckparq.RAILWAY_PRIVATE_DOMAIN}}:8080",
+      DUCKPARQ_INGEST_TOKEN: preserve(),
     },
   });
 

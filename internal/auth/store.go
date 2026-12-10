@@ -17,6 +17,8 @@ var (
 	ErrSetupRequired = errors.New("admin setup required")
 	// ErrWeakPassword indicates a password fails strength/length validation.
 	ErrWeakPassword = errors.New("weak password")
+	// ErrInvalidIngestKeyName indicates an ingest key name is empty or exceeds length limits.
+	ErrInvalidIngestKeyName = errors.New("invalid ingest key name")
 )
 
 // User represents an authenticated user account in the auth database.
@@ -40,7 +42,18 @@ type Session struct {
 	CreatedAt time.Time
 }
 
-// Store abstracts persistence for users and sessions.
+// IngestKey represents an API key for authenticating OTLP ingestion endpoints.
+// Only the SHA-256 hash and a non-secret prefix are stored.
+type IngestKey struct {
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	KeyPrefix string     `json:"keyPrefix"`
+	TokenHash string     `json:"-"`
+	CreatedAt time.Time  `json:"createdAt"`
+	RevokedAt *time.Time `json:"revokedAt,omitempty"`
+}
+
+// Store abstracts persistence for users, sessions, and ingest API keys.
 type Store interface {
 	HasAnyUser(ctx context.Context) (bool, error)
 	CreateInitialAdmin(ctx context.Context, user User) error
@@ -51,5 +64,10 @@ type Store interface {
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error
 	DeleteUserSessions(ctx context.Context, userID string) error
 	DeleteExpiredSessions(ctx context.Context, now time.Time) error
+	CreateIngestKey(ctx context.Context, key IngestKey) error
+	ListIngestKeys(ctx context.Context) ([]IngestKey, error)
+	GetIngestKeyByTokenHash(ctx context.Context, tokenHash string) (IngestKey, error)
+	RevokeIngestKey(ctx context.Context, id string, revokedAt time.Time) (IngestKey, error)
+	HasAnyIngestKey(ctx context.Context) (bool, error)
 	Close() error
 }

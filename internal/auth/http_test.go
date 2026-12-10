@@ -24,6 +24,13 @@ func newTestAuthMux(t *testing.T) (*Handler, *Service, *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/setup", h.HandleSetup)
 	mux.HandleFunc("POST /api/v1/auth/login", h.HandleLogin)
 	mux.HandleFunc("POST /api/v1/auth/logout", h.HandleLogout)
+	mux.HandleFunc("GET /api/v1/auth/ingest-keys", h.RequireAuth(h.HandleListIngestKeys))
+	mux.HandleFunc("POST /api/v1/auth/ingest-keys", h.RequireAuth(h.HandleCreateIngestKey))
+	mux.HandleFunc("DELETE /api/v1/auth/ingest-keys/{id}", h.RequireAuth(h.HandleRevokeIngestKey))
+	mux.HandleFunc("POST /api/v1/auth/ingest-keys/{id}/revoke", h.RequireAuth(h.HandleRevokeIngestKey))
+	mux.HandleFunc("POST /v1/ingest-test", h.RequireIngestAuth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
 	mux.HandleFunc("GET /api/v1/protected", h.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		u, ok := UserFromContext(r.Context())
 		if !ok {
@@ -155,5 +162,188 @@ func TestHTTPLoginRateLimit(t *testing.T) {
 	}
 	if rec.Header().Get("Retry-After") == "" {
 		t.Fatalf("expected Retry-After header on 429 response")
+	}
+}
+
+func TestHTTPIngestKeyManagementAndMiddleware(t *testing.T) {
+	_, svc, mux := newTestAuthMux(t)
+
+	// Unauthenticated admin endpoints fail with 401.
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodGet, "/api/v1/auth/ingest-keys", ""},
+		{http.MethodPost, "/api/v1/auth/ingest-keys", `{"name":"prod"}`},
+		{http.MethodDelete, "/api/v1/auth/ingest-keys/key-1", ""},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s %s without admin auth = %d, want 401", tc.method, tc.path, rec.Code)
+		}
+	}
+
+	// Setup admin session.
+	setupReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/setup", strings.NewReader(`{"password":"strong-password-1"}`))
+	setupRec := httptest.NewRecorder()
+	mux.ServeHTTP(setupRec, setupReq)
+	if setupRec.Code != http.StatusCreated {
+		t.Fatalf("setup = %d, want 201", setupRec.Code)
+	}
+	adminCookie := setupRec.Result().Cookies()[0]
+
+	// Unconfigured ingest allows dev requests.
+	devIngestReq := httptest.NewRequest(http.MethodPost, "/v1/ingest-test", nil)
+	devIngestRec := httptest.NewRecorder()
+	mux.ServeHTTP(devIngestRec, devIngestReq)
+	if devIngestRec.Code != http.StatusOK {
+		t.Fatalf("unconfigured ingest = %d, want 200", devIngestRec.Code)
+	}
+
+	// Empty name rejected with 400.
+	badCreateReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/ingest-keys", strings.NewReader(`{"name":"  "}`))
+	badCreateReq.AddCookie(adminCookie)
+	badCreateRec := httptest.NewRecorder()
+	mux.ServeHTTP(badCreateRec, badCreateReq)
+	if badCreateRec.Code != http.StatusBadRequest {
+		t.Fatalf("create blank name = %d, want 400", badCreateRec.Code)
+	}
+
+	// Create key -> 201 + no-store + one-time token.
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/ingest-keys", strings.NewReader(`{"name":"prod-collector"}`))
+	createReq.AddCookie(adminCookie)
+	createRec := httptest.NewRecorder()
+	mux.ServeHTTP(createRec, createReq)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create key = %d, want 201 (%s)", createRec.Code, createRec.Body.String())
+	}
+	if createRec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("expected Cache-Control: no-store, got %q", createRec.Header().Get("Cache-Control"))
+	}
+	var createResp struct {
+		Key   IngestKey `json:"key"`
+		Token string    `json:"token"`
+	}
+	if err := json.Unmarshal(createRec.Body.Bytes(), &createResp); err != nil {
+		t.Fatalf("unmarshal create response: %v", err)
+	}
+	if createResp.Key.ID == "" || createResp.Key.Name != "prod-collector" || createResp.Token == "" {
+		t.Fatalf("unexpected create response: %+v", createResp)
+	}
+	if !strings.HasPrefix(createResp.Token, createResp.Key.KeyPrefix) {
+		t.Fatalf("expected token %q to have prefix %q", createResp.Token, createResp.Key.KeyPrefix)
+	}
+
+	// List returns metadata without raw token or tokenHash.
+	listReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/ingest-keys", nil)
+	listReq.AddCookie(adminCookie)
+	listRec := httptest.NewRecorder()
+	mux.ServeHTTP(listRec, listReq)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list keys = %d, want 200", listRec.Code)
+	}
+	if strings.Contains(listRec.Body.String(), createResp.Token) || strings.Contains(listRec.Body.String(), "tokenHash") {
+		t.Fatalf("list response leaked secret/hash: %s", listRec.Body.String())
+	}
+	var listResp struct {
+		Keys               []IngestKey `json:"keys"`
+		EnvKeyCount        int         `json:"envKeyCount"`
+		IngestAuthRequired bool        `json:"ingestAuthRequired"`
+		IngestAuthActive   bool        `json:"ingestAuthActive"`
+	}
+	if err := json.Unmarshal(listRec.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("unmarshal list response: %v", err)
+	}
+	if len(listResp.Keys) != 1 || !listResp.IngestAuthActive || listResp.EnvKeyCount != 0 || listResp.IngestAuthRequired {
+		t.Fatalf("unexpected list response: %+v", listResp)
+	}
+
+	// Valid headers: Bearer, case-insensitive bearer, X-API-Key.
+	for _, hdr := range []struct {
+		name string
+		val  string
+	}{
+		{"Authorization", "Bearer " + createResp.Token},
+		{"Authorization", "bearer " + createResp.Token},
+		{"X-API-Key", createResp.Token},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/v1/ingest-test", nil)
+		req.Header.Set(hdr.name, hdr.val)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("ingest with %s = %d, want 200", hdr.name, rec.Code)
+		}
+	}
+
+	// Missing, invalid, or Basic auth header -> 401 with WWW-Authenticate.
+	for _, tc := range []struct {
+		name string
+		val  string
+	}{
+		{"", ""},
+		{"Authorization", "Bearer wrong-token"},
+		{"Authorization", "Basic dXNlcjpwYXNz"},
+		{"X-API-Key", "wrong-token"},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/v1/ingest-test", nil)
+		if tc.name != "" {
+			req.Header.Set(tc.name, tc.val)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("invalid ingest (%s=%q) = %d, want 401", tc.name, tc.val, rec.Code)
+		}
+		if !strings.HasPrefix(rec.Header().Get("WWW-Authenticate"), "Bearer") {
+			t.Fatalf("expected WWW-Authenticate Bearer header, got %q", rec.Header().Get("WWW-Authenticate"))
+		}
+	}
+
+	// Revoke via DELETE -> 200, and token immediately rejected.
+	delReq := httptest.NewRequest(http.MethodDelete, "/api/v1/auth/ingest-keys/"+createResp.Key.ID, nil)
+	delReq.AddCookie(adminCookie)
+	delRec := httptest.NewRecorder()
+	mux.ServeHTTP(delRec, delReq)
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("DELETE ingest key = %d, want 200", delRec.Code)
+	}
+
+	revokedReq := httptest.NewRequest(http.MethodPost, "/v1/ingest-test", nil)
+	revokedReq.Header.Set("Authorization", "Bearer "+createResp.Token)
+	revokedRec := httptest.NewRecorder()
+	mux.ServeHTTP(revokedRec, revokedReq)
+	if revokedRec.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked token = %d, want 401", revokedRec.Code)
+	}
+
+	// Revoking unknown key -> 404; POST .../revoke also works for existing key.
+	notFoundReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/ingest-keys/does-not-exist/revoke", nil)
+	notFoundReq.AddCookie(adminCookie)
+	notFoundRec := httptest.NewRecorder()
+	mux.ServeHTTP(notFoundRec, notFoundReq)
+	if notFoundRec.Code != http.StatusNotFound {
+		t.Fatalf("revoke missing key = %d, want 404", notFoundRec.Code)
+	}
+
+	reRevokeReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/ingest-keys/"+createResp.Key.ID+"/revoke", nil)
+	reRevokeReq.AddCookie(adminCookie)
+	reRevokeRec := httptest.NewRecorder()
+	mux.ServeHTTP(reRevokeRec, reRevokeReq)
+	if reRevokeRec.Code != http.StatusOK {
+		t.Fatalf("POST revoke existing key = %d, want 200", reRevokeRec.Code)
+	}
+
+	// Env key and DUCKPARQ_INGEST_AUTH_REQUIRED=true via middleware.
+	svc.ConfigureIngestAuth([]string{"static-env-key"}, true)
+	envOK := httptest.NewRequest(http.MethodPost, "/v1/ingest-test", nil)
+	envOK.Header.Set("X-API-Key", "static-env-key")
+	envOKRec := httptest.NewRecorder()
+	mux.ServeHTTP(envOKRec, envOK)
+	if envOKRec.Code != http.StatusOK {
+		t.Fatalf("env key ingest = %d, want 200", envOKRec.Code)
 	}
 }

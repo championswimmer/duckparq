@@ -26,6 +26,12 @@ spec:
           env:
             - name: DUCKPARQ_ENDPOINT
               value: "http://duckparq.duckparq.svc.cluster.local:8080"
+            - name: DUCKPARQ_INGEST_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: duckparq-s3-credentials
+                  key: DUCKPARQ_INGEST_TOKEN
+                  optional: true
           ports:
             - name: otlp-grpc
               containerPort: 4317

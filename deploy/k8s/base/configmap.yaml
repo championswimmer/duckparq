@@ -15,6 +15,7 @@ data:
   DUCKPARQ_S3_REGION: "auto"
   DUCKPARQ_S3_PREFIX: "telemetry"
   DUCKPARQ_S3_FORCE_PATH_STYLE: "false"
+  DUCKPARQ_INGEST_AUTH_REQUIRED: "false"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -55,6 +56,8 @@ data:
       otlphttp/duckparq:
         endpoint: ${env:DUCKPARQ_ENDPOINT}
         compression: gzip
+        headers:
+          Authorization: "Bearer ${env:DUCKPARQ_INGEST_TOKEN}"
 
     service:
       pipelines:

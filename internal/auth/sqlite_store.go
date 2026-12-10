@@ -75,6 +75,15 @@ CREATE TABLE IF NOT EXISTS sessions (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+CREATE TABLE IF NOT EXISTS ingest_keys (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  key_prefix TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ingest_keys_created_at ON ingest_keys(created_at);
 `
 	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("initialize auth schema: %w", err)
@@ -232,6 +241,137 @@ func (s *SQLiteStore) DeleteUserSessions(ctx context.Context, userID string) err
 func (s *SQLiteStore) DeleteExpiredSessions(ctx context.Context, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, formatTimestamp(now))
 	return err
+}
+
+func (s *SQLiteStore) CreateIngestKey(ctx context.Context, key IngestKey) error {
+	var revokedAt sql.NullString
+	if key.RevokedAt != nil {
+		revokedAt = sql.NullString{String: formatTimestamp(*key.RevokedAt), Valid: true}
+	}
+	_, err := s.db.ExecContext(
+		ctx,
+		`INSERT INTO ingest_keys (id, name, key_prefix, token_hash, created_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		key.ID,
+		key.Name,
+		key.KeyPrefix,
+		key.TokenHash,
+		formatTimestamp(key.CreatedAt),
+		revokedAt,
+	)
+	return err
+}
+
+func (s *SQLiteStore) ListIngestKeys(ctx context.Context) ([]IngestKey, error) {
+	rows, err := s.db.QueryContext(
+		ctx,
+		`SELECT id, name, key_prefix, token_hash, created_at, revoked_at
+		 FROM ingest_keys
+		 ORDER BY created_at DESC, id ASC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	keys := make([]IngestKey, 0)
+	for rows.Next() {
+		k, err := scanIngestKey(rows)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return keys, nil
+}
+
+func (s *SQLiteStore) GetIngestKeyByTokenHash(ctx context.Context, tokenHash string) (IngestKey, error) {
+	row := s.db.QueryRowContext(
+		ctx,
+		`SELECT id, name, key_prefix, token_hash, created_at, revoked_at
+		 FROM ingest_keys
+		 WHERE token_hash = ?`,
+		tokenHash,
+	)
+	k, err := scanIngestKey(row)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return IngestKey{}, ErrNotFound
+		}
+		return IngestKey{}, err
+	}
+	return k, nil
+}
+
+func (s *SQLiteStore) RevokeIngestKey(ctx context.Context, id string, revokedAt time.Time) (IngestKey, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return IngestKey{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE ingest_keys SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`,
+		formatTimestamp(revokedAt),
+		id,
+	); err != nil {
+		return IngestKey{}, err
+	}
+
+	row := tx.QueryRowContext(
+		ctx,
+		`SELECT id, name, key_prefix, token_hash, created_at, revoked_at
+		 FROM ingest_keys
+		 WHERE id = ?`,
+		id,
+	)
+	k, err := scanIngestKey(row)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return IngestKey{}, ErrNotFound
+		}
+		return IngestKey{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return IngestKey{}, err
+	}
+	return k, nil
+}
+
+func (s *SQLiteStore) HasAnyIngestKey(ctx context.Context) (bool, error) {
+	var exists bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ingest_keys)`).Scan(&exists); err != nil {
+		return false, err
+	}
+	return exists, nil
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanIngestKey(s rowScanner) (IngestKey, error) {
+	var k IngestKey
+	var createdStr string
+	var revokedStr sql.NullString
+	if err := s.Scan(&k.ID, &k.Name, &k.KeyPrefix, &k.TokenHash, &createdStr, &revokedStr); err != nil {
+		return IngestKey{}, err
+	}
+	var err error
+	if k.CreatedAt, err = parseTimestamp(createdStr); err != nil {
+		return IngestKey{}, err
+	}
+	if revokedStr.Valid {
+		t, err := parseTimestamp(revokedStr.String)
+		if err != nil {
+			return IngestKey{}, err
+		}
+		k.RevokedAt = &t
+	}
+	return k, nil
 }
 
 func (s *SQLiteStore) Close() error {

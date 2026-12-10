@@ -377,3 +377,123 @@ func TestServerOTLPEndToEndIngestAndQuery(t *testing.T) {
 		t.Fatalf("unexpected logs response: %+v", logs)
 	}
 }
+
+func TestServerIngestAPIKeyAuth(t *testing.T) {
+	h, authSvc := newTestServer(t)
+
+	otlpPaths := []string{"/v1/traces", "/v1/metrics", "/v1/logs"}
+	postOTLP := func(headerName, headerVal string) {
+		t.Helper()
+		for _, path := range otlpPaths {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
+			req.Header.Set("Content-Type", "application/json")
+			if headerName != "" {
+				req.Header.Set(headerName, headerVal)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("POST %s (%s) = %d, want 200 (%s)", path, headerName, rec.Code, rec.Body.String())
+			}
+		}
+	}
+	assertOTLP401 := func(headerName, headerVal string) {
+		t.Helper()
+		for _, path := range otlpPaths {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
+			req.Header.Set("Content-Type", "application/json")
+			if headerName != "" {
+				req.Header.Set(headerName, headerVal)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("POST %s (%s) = %d, want 401", path, headerName, rec.Code)
+			}
+		}
+	}
+	assertHealth200 := func() {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/health = %d, want 200", rec.Code)
+		}
+	}
+
+	// 1. CORS preflight includes DELETE and X-API-Key
+	optReq := httptest.NewRequest(http.MethodOptions, "/api/v1/auth/ingest-keys/123", nil)
+	optRec := httptest.NewRecorder()
+	h.ServeHTTP(optRec, optReq)
+	if optRec.Code != http.StatusNoContent {
+		t.Fatalf("OPTIONS = %d, want 204", optRec.Code)
+	}
+	if !strings.Contains(optRec.Header().Get("Access-Control-Allow-Methods"), "DELETE") {
+		t.Fatalf("expected DELETE in Allow-Methods, got %q", optRec.Header().Get("Access-Control-Allow-Methods"))
+	}
+	if !strings.Contains(optRec.Header().Get("Access-Control-Allow-Headers"), "X-API-Key") {
+		t.Fatalf("expected X-API-Key in Allow-Headers, got %q", optRec.Header().Get("Access-Control-Allow-Headers"))
+	}
+
+	// 2. Env key active
+	authSvc.ConfigureIngestAuth([]string{"collector-secret"}, false)
+	assertOTLP401("", "")
+	assertOTLP401("Authorization", "Bearer wrong")
+	assertOTLP401("X-API-Key", "wrong")
+	postOTLP("Authorization", "Bearer collector-secret")
+	postOTLP("X-API-Key", "collector-secret")
+	assertHealth200()
+
+	// 3. Required=true with no keys rejects all ingest while health stays 200
+	authSvc.ConfigureIngestAuth(nil, true)
+	assertOTLP401("", "")
+	assertOTLP401("Authorization", "Bearer collector-secret")
+	assertHealth200()
+
+	// 4. SQLite-managed key lifecycle via admin HTTP endpoints
+	authSvc.ConfigureIngestAuth(nil, false)
+	setupReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/setup", strings.NewReader(`{"password":"admin-password-123"}`))
+	setupRec := httptest.NewRecorder()
+	h.ServeHTTP(setupRec, setupReq)
+	if setupRec.Code != http.StatusCreated {
+		t.Fatalf("setup = %d, want 201", setupRec.Code)
+	}
+	cookie := setupRec.Result().Cookies()[0]
+
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/ingest-keys", strings.NewReader(`{"name":"external-app"}`))
+	createReq.AddCookie(cookie)
+	createRec := httptest.NewRecorder()
+	h.ServeHTTP(createRec, createReq)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create ingest key = %d, want 201 (%s)", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		Key struct {
+			ID string `json:"id"`
+		} `json:"key"`
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(createRec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("unmarshal created key: %v", err)
+	}
+
+	assertOTLP401("", "")
+	postOTLP("Authorization", "Bearer "+created.Token)
+	postOTLP("X-API-Key", created.Token)
+	assertHealth200()
+
+	// Revoke immediately rejects on all 3 endpoints; health stays 200
+	delReq := httptest.NewRequest(http.MethodDelete, "/api/v1/auth/ingest-keys/"+created.Key.ID, nil)
+	delReq.AddCookie(cookie)
+	delRec := httptest.NewRecorder()
+	h.ServeHTTP(delRec, delReq)
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("DELETE ingest key = %d, want 200", delRec.Code)
+	}
+
+	assertOTLP401("Authorization", "Bearer "+created.Token)
+	assertOTLP401("X-API-Key", created.Token)
+	assertOTLP401("", "")
+	assertHealth200()
+}
