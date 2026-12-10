@@ -24,6 +24,33 @@ for (const addr of expected) {
   }
 }
 
+const servicesByAddress = new Map(
+  resources
+    .filter((r) => r.type === "service")
+    .map((r) => [r.address, r]),
+);
+
+const duckparqService = servicesByAddress.get("service.duckparq");
+if (
+  duckparqService?.networking?.customDomains?.["app.duckparq.com"]?.port !== 8080
+) {
+  throw new Error(
+    "service.duckparq must declare custom domain app.duckparq.com on port 8080",
+  );
+}
+
+const siteService = servicesByAddress.get("service.duckparq-site");
+const siteDomains = siteService?.networking?.customDomains;
+if (
+  !siteDomains ||
+  !("duckparq.com" in siteDomains) ||
+  siteDomains["duckparq.com"]?.port != null
+) {
+  throw new Error(
+    "service.duckparq-site must declare custom domain duckparq.com without a target port",
+  );
+}
+
 console.log(
   `Railway IaC validated (${def.name}): ${addresses.join(", ")}`
 );
