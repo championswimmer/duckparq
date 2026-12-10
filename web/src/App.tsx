@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   FileText,
   GitBranch,
+  KeyRound,
   LineChart,
   Loader2,
   LogOut,
@@ -15,11 +16,12 @@ import { Overview } from "./pages/Overview";
 import { Traces } from "./pages/Traces";
 import { Metrics } from "./pages/Metrics";
 import { Logs } from "./pages/Logs";
+import { Connect } from "./pages/Connect";
 import { Onboarding } from "./pages/Onboarding";
 import { Login } from "./pages/Login";
 import { type AuthStatus, fetchAuthStatus, logoutAdmin } from "./lib/auth";
 
-type Tab = "overview" | "traces" | "metrics" | "logs";
+type Tab = "overview" | "traces" | "metrics" | "logs" | "connect";
 
 interface HealthState {
   status: string;
@@ -31,6 +33,7 @@ const NAV_ITEMS: { id: Tab; label: string; icon: typeof Activity }[] = [
   { id: "traces", label: "Traces", icon: GitBranch },
   { id: "metrics", label: "Metrics", icon: LineChart },
   { id: "logs", label: "Logs", icon: FileText },
+  { id: "connect", label: "Connect", icon: KeyRound },
 ];
 
 export function App() {
@@ -258,6 +261,7 @@ export function App() {
         {tab === "traces" && <Traces />}
         {tab === "metrics" && <Metrics />}
         {tab === "logs" && <Logs />}
+        {tab === "connect" && <Connect />}
       </main>
     </div>
   );

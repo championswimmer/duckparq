@@ -81,10 +81,67 @@ export function loginAdmin(password: string): Promise<AuthStatus> {
   );
 }
 
+export interface IngestKey {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  createdAt: string;
+  revokedAt?: string;
+}
+
+export interface IngestKeysStatus {
+  keys: IngestKey[];
+  envKeyCount: number;
+  ingestAuthRequired: boolean;
+  ingestAuthActive: boolean;
+}
+
+export interface CreateIngestKeyResponse {
+  key: IngestKey;
+  token: string;
+}
+
+export interface RevokeIngestKeyResponse {
+  key: IngestKey;
+}
+
 export async function logoutAdmin(): Promise<void> {
   await requestJson<{ ok: boolean }>(
     "/api/v1/auth/logout",
     { method: "POST" },
     "Failed to sign out",
+  );
+}
+
+export async function fetchIngestKeys(): Promise<IngestKeysStatus> {
+  const data = await requestJson<Partial<IngestKeysStatus>>(
+    "/api/v1/auth/ingest-keys",
+    { method: "GET" },
+    "Failed to load ingest keys",
+  );
+  return {
+    keys: Array.isArray(data.keys) ? data.keys : [],
+    envKeyCount: typeof data.envKeyCount === "number" ? data.envKeyCount : 0,
+    ingestAuthRequired: Boolean(data.ingestAuthRequired),
+    ingestAuthActive: Boolean(data.ingestAuthActive),
+  };
+}
+
+export function createIngestKey(name: string): Promise<CreateIngestKeyResponse> {
+  return requestJson<CreateIngestKeyResponse>(
+    "/api/v1/auth/ingest-keys",
+    {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    },
+    "Failed to create ingest key",
+  );
+}
+
+export function revokeIngestKey(id: string): Promise<RevokeIngestKeyResponse> {
+  return requestJson<RevokeIngestKeyResponse>(
+    `/api/v1/auth/ingest-keys/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+    "Failed to revoke ingest key",
   );
 }

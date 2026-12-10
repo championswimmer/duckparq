@@ -2,13 +2,23 @@
 
 `duckparq` uses Railway's native Infrastructure as Code ([`deploy/railway/railway.ts`](railway.ts)) via the `railway/iac` TypeScript SDK rather than legacy single-service `railway.toml`.
 
-## Provisioned Resources
+## Files
+
+- [`template.ts`](template.ts) — Parameterized `buildDuckparqProject` builder.
+- [`railway.ts`](railway.ts) — Turnkey generic Railway template (no personal custom domains or landing page service).
+- [`production.ts`](production.ts) — Personal production overrides (`app.duckparq.com`, `duckparq-site` on `duckparq.com`, `europe-west4-drams3a` volume region).
+- [`validate.ts`](validate.ts) — Offline graph validation for both `railway.ts` and `production.ts`.
+
+## Provisioned Resources (Generic Template)
 
 1. **`duckparq-storage`** (`bucket`): Railway Storage Bucket (Tigris S3-compatible) for Hive-partitioned Parquet files.
 2. **`duckparq-data`** (`volume`): 5 GB persistent volume mounted at `/app/data` for embedded DuckDB.
-3. **`duckparq`** (`service`): Built from root `Dockerfile`, single replica, `/api/v1/health` healthcheck, custom domain `app.duckparq.com` (port `8080`), wired to `duckparq-storage` via `ref(...)`.
-4. **`otel-collector`** (`service`): Built from `collector/Dockerfile`, forwarding OTLP/Datadog/DogStatsD to `duckparq` over Railway private networking.
-5. **`duckparq-site`** (`service` / Website): Static landing page built from `site/` via Railpack with Railway edge CDN (`cdn.enabled = true`) and custom domain `duckparq.com`, initially created via `railway up --website`.
+3. **`duckparq`** (`service`): Built from root `Dockerfile`, single replica (`numReplicas: 1`), `/api/v1/health` healthcheck on port `8080`, `DUCKPARQ_HOT_RETENTION=24h`, wired to `duckparq-storage` via `ref(...)`.
+4. **`otel-collector`** (`service`): Private internal service built from `collector/Dockerfile`, healthcheck `/` on port `13133`, forwarding OTLP/Datadog/DogStatsD to `http://${{duckparq.RAILWAY_PRIVATE_DOMAIN}}:8080`.
+
+### Secure-by-Default Ingest Auth
+
+The template sets `DUCKPARQ_INGEST_AUTH_REQUIRED=true` on `duckparq`, auto-provisions a shared `DUCKPARQ_INGEST_TOKEN`, and wires `otel-collector` to reference `ref(duckparq, "DUCKPARQ_INGEST_TOKEN")`. This keeps public `/v1/{traces,metrics,logs}` and Datadog HTTP intake locked down out of the box while ensuring `otel-collector` stays authenticated even as you create per-app database ingest keys in the **Connect** tab of the web UI.
 
 ## Usage
 
@@ -17,7 +27,7 @@
 railway login
 railway init
 
-# Preview infrastructure diff
+# Preview infrastructure diff (generic template)
 make deploy:railway:plan
 # or: railway config plan --file deploy/railway/railway.ts
 
@@ -25,20 +35,58 @@ make deploy:railway:plan
 make deploy:railway
 # or: railway config apply --file deploy/railway/railway.ts
 
-# Deploy or update the static landing page directly as a Railway Website
-make deploy:site
-# or: railway up ./site --path-as-root --website --service duckparq-site --environment production
+# Generate a public *.up.railway.app domain for the duckparq service (port 8080)
+railway domain --service duckparq
 ```
 
-## Connecting Other Railway Services in the Same Project
+For personal production with custom domains and `duckparq-site`:
 
-Point your side-project apps at the collector over Railway's private network:
+```bash
+railway config plan --file deploy/railway/production.ts
+railway config apply --file deploy/railway/production.ts
+make deploy:site
+```
+
+## Connecting Apps & Telemetry Sources
+
+### 1. Apps in the Same Railway Project (Private Network)
+
+Point services in the same Railway project at `otel-collector` over Railway's private network (no public internet hop required):
 
 ```env
+# OpenTelemetry SDKs (OTLP/HTTP or OTLP/gRPC)
 OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.railway.internal:4318
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+# Or for OTLP gRPC:
+# OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.railway.internal:4317
+# OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+
+# Datadog APM / Metrics / DogStatsD
 DD_TRACE_AGENT_URL=http://otel-collector.railway.internal:8126
+DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125
 ```
+
+### 2. External Webapps & Servers (Public HTTPS)
+
+External workloads send telemetry directly over HTTPS to your `duckparq` public URL (`https://<duckparq-domain>`).
+
+1. Sign in to the `duckparq` web UI and open the **Connect** tab.
+2. Create a named ingest API key (`dpq_...`) for your app.
+3. Copy the pre-filled **OTLP/HTTP**, **External OTel Collector**, or **Datadog HTTP** snippet (authenticates with `Authorization: Bearer <token>`, `X-API-Key: <token>`, or `DD-API-KEY: <token>`).
+
+```env
+OTEL_EXPORTER_OTLP_ENDPOINT=https://<duckparq-domain>
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer <dpq_ingest_token>
+```
+
+### 3. External OTLP gRPC (Optional Collector TCP Proxy)
+
+If external services require **OTLP gRPC** (`4317`) instead of OTLP/HTTP (`4318`):
+
+1. Enable a Railway **TCP Proxy** on `otel-collector` targeting port `4317` (via Railway dashboard networking or `tcpProxies: { "4317": {} }`).
+2. Configure `OTEL_COLLECTOR_BEARER_TOKEN` (see `collector/README.md`) so public collector ingress requires bearer authentication.
+3. Point external OTLP gRPC clients at the Railway TCP proxy host and port with `Authorization: Bearer <OTEL_COLLECTOR_BEARER_TOKEN>`.
 
 ## Local Validation
 
