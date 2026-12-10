@@ -185,10 +185,6 @@ func withinTimeRange(ts, start, end time.Time) bool {
 	return true
 }
 
-func (e *MemoryStubEngine) ExportParquet(_ context.Context, _ ingest.Signal, _ string) (int64, error) {
-	return 0, nil
-}
-
 func (e *MemoryStubEngine) Close() error {
 	return nil
 }

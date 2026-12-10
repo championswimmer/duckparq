@@ -39,19 +39,14 @@ func (a *API) SetIngestStats(provider IngestStatsProvider) {
 }
 
 func (a *API) HandleHealth(w http.ResponseWriter, r *http.Request) {
-	payload := map[string]any{
-		"status":    "ok",
-		"service":   "duckparq",
-		"s3Enabled": a.s3Enabled,
-		"timestamp": time.Now().UTC(),
-	}
-	if a.stats != nil {
-		payload["ingest"] = a.stats.Stats()
-	}
-	writeJSON(w, http.StatusOK, payload)
+	writeJSON(w, http.StatusOK, a.statusPayload())
 }
 
 func (a *API) HandleStats(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, a.statusPayload())
+}
+
+func (a *API) statusPayload() map[string]any {
 	payload := map[string]any{
 		"status":    "ok",
 		"service":   "duckparq",
@@ -61,7 +56,7 @@ func (a *API) HandleStats(w http.ResponseWriter, r *http.Request) {
 	if a.stats != nil {
 		payload["ingest"] = a.stats.Stats()
 	}
-	writeJSON(w, http.StatusOK, payload)
+	return payload
 }
 
 func (a *API) HandleServices(w http.ResponseWriter, r *http.Request) {

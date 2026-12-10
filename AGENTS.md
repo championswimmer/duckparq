@@ -4,14 +4,14 @@
 
 `duckparq` is a lightweight, self-contained observability tool (OTel + Datadog replacement for 2–3 side projects on Railway).
 
-Pipeline: `OTel Collector (+ DD compat) -> Go Server (In-Memory Buffer -> DuckDB) -> Parquet on S3/Tigris/R2 -> React + uPlot UI`.
+Pipeline: `OTel Collector (+ DD compat) -> Go Server (In-Memory Buffer -> DuckLake Catalog + Parquet on S3/Tigris/R2 or local disk) -> React + uPlot UI`.
 
 ## Repository Layout
 
-- `cmd/duckparq/` — Go entrypoint (`main.go`)
-- `internal/config/` — Env-based configuration (server, buffer, DuckDB, S3/Tigris/R2)
-- `internal/ingest/` — OTLP HTTP handlers, domain models, in-memory flush buffer
-- `internal/storage/` — DuckDB engine interface, Parquet Hive partitioning, S3 object store interface
+- `cmd/duckparq/` — Go entrypoint (`main.go`, including `-install-extensions`)
+- `internal/config/` — Env-based configuration (server, buffer, DuckLake, S3/Tigris/R2)
+- `internal/ingest/` — OTLP & Datadog HTTP handlers, domain models, in-memory flush buffer
+- `internal/storage/` — Storage `Engine` interface (`engine.go`), DuckLake lakehouse engine (`ducklake.go`), S3 object store (`s3.go`)
 - `internal/query/` — REST API handlers (`/api/v1/*`)
 - `internal/server/` — HTTP mux, CORS, static SPA serving
 - `collector/` — OpenTelemetry Collector Contrib config (OTLP + Datadog + DogStatsD) & Dockerfile
@@ -23,9 +23,9 @@ Pipeline: `OTel Collector (+ DD compat) -> Go Server (In-Memory Buffer -> DuckDB
 
 ## Key Invariants
 
-1. **Zero external DB servers**: All query/storage state lives in embedded DuckDB + Parquet files on S3-compatible storage (Tigris, R2, S3, MinIO).
-2. **Keep the hot path non-blocking**: Ingest handlers write to the in-memory buffer; DuckDB writes happen on batch flushes.
-3. **Hive-partitioned Parquet keys**: Always use `<prefix>/<signal>/dt=YYYY-MM-DD/hr=HH/<batch_id>.parquet` so DuckDB partition pruning works automatically.
+1. **Zero external DB servers**: All query/storage state lives in an embedded DuckLake metadata catalog (`catalog.ducklake`) + Parquet files on S3-compatible storage (Tigris, R2, S3, MinIO) or local disk.
+2. **Keep the hot path non-blocking**: Ingest handlers write to the in-memory buffer; DuckLake flushes happen on batch intervals (`DUCKPARQ_FLUSH_INTERVAL`, default `1m`).
+3. **DuckLake zero-LIST layout**: `ATTACH` with `DATA_INLINING_ROW_LIMIT 0` and `(year(ts), month(ts), day(ts))` partitioning so queries prune via local catalog metadata with zero S3 `LIST` calls.
 4. **S3 provider neutrality**: Support `DUCKPARQ_S3_*` first, falling back to `AWS_*` and Railway Bucket env vars (`ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `REGION`).
 5. **High-performance charts**: Use `uplot` for time-series charts in `web/`; pass columnar arrays (`[unixSeconds, ...values]`) and always clean up `uPlot` instances on unmount.
 

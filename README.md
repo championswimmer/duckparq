@@ -23,9 +23,9 @@ A small, self-contained observability and analytics tool designed for individual
 ## Five Core Components
 
 1. **OTel Collector + Datadog Compatibility (`collector/`)**: `otel/opentelemetry-collector-contrib` configured with `otlp` (gRPC/HTTP), `datadog` (8126), and `statsd` (8125) receivers normalizing telemetry to OTLP/HTTP.
-2. **Go Server + In-Memory Buffer + DuckDB (`cmd/duckparq/`, `internal/`)**: Accepts OTLP HTTP payloads, buffers records in memory for low-latency writes, and periodically flushes batches into an embedded DuckDB database.
+2. **Go Server + In-Memory Buffer + DuckLake (`cmd/duckparq/`, `internal/`)**: Accepts OTLP & Datadog HTTP payloads, buffers records in memory for low-latency writes, and flushes batches directly into daily-partitioned DuckLake tables (`spans`, `metrics`, `logs`).
 3. **S3-Compatible Object Storage (`internal/storage/s3.go`)**: Environment-driven S3 client supporting **Tigris** (Railway Buckets), **Cloudflare R2**, **AWS S3**, and **MinIO**.
-4. **Parquet Lifecycle (`internal/storage/parquet.go`, `internal/storage/compaction.go`)**: Exports closed UTC hour windows to Hive-partitioned Parquet files (`<prefix>/<signal>/dt=YYYY-MM-DD/hr=HH/<batch_id>.parquet`) and compacts completed days daily into `<prefix>/<signal>/dt=YYYY-MM-DD/hr=all/day.parquet` for cheap cold storage and DuckDB `httpfs` querying.
+4. **DuckLake Catalog & Maintenance (`internal/storage/ducklake.go`)**: Stores Parquet files in S3 (`<prefix>/main/<table>/year=YYYY/month=M/day=D/ducklake-<uuid>.parquet`) or local disk while keeping an embedded `catalog.ducklake` metadata database on `/app/data` for zero-`LIST` partition pruning, daily 30-day retention pruning, adjacent-file compaction, snapshot expiration, file cleanup, and S3 catalog backup (`<prefix>/_catalog/catalog.ducklake`).
 5. **React + uPlot Frontend (`web/`)**: Fast, minimal React + TypeScript + Tailwind + **uPlot** dashboard built for high-density time-series OTel charts.
 
 See [docs/architecture.md](docs/architecture.md) for the full design breakdown.
@@ -89,16 +89,16 @@ For headless or automated deployments, you can optionally pre-configure the init
 | :--- | :--- | :--- |
 | `DUCKPARQ_HTTP_ADDR` | `:8080` | HTTP listen address for ingest, API, and static UI |
 | `DUCKPARQ_STATIC_DIR` | `./web/dist` | Directory containing built React assets |
-| `DUCKPARQ_DB_PATH` | `./data/duckparq.duckdb` | Local DuckDB file path |
+| `DUCKPARQ_DB_PATH` | `./data/duckparq.duckdb` | Local data directory anchor used to derive default DuckLake catalog/data paths |
+| `DUCKPARQ_DUCKLAKE_CATALOG_PATH` | `<dir(DUCKPARQ_DB_PATH)>/catalog.ducklake` | Embedded DuckLake metadata catalog path (`:memory:` when `DUCKPARQ_DB_PATH=:memory:`) |
+| `DUCKPARQ_DUCKLAKE_DATA_PATH` | `<dir(catalogPath)>/ducklake_data` | Local Parquet data directory when S3 is unconfigured (S3 uses `s3://<bucket>/<prefix>/`) |
+| `DUCKPARQ_DUCKDB_EXTENSION_DIR` | `""` (`/app/extensions` in Docker) | Pre-installed DuckDB `httpfs` + `ducklake` extension directory |
 | `DUCKPARQ_AUTH_DB_PATH` | `<dir(DUCKPARQ_DB_PATH)>/duckparq_auth.db` | Embedded SQLite path for salted password hashes and sessions |
 | `DUCKPARQ_ADMIN_PASSWORD` | `""` | Optional initial admin password (insecure plaintext env var; leave unset for recommended Trust-on-First-Use UI setup) |
 | `DUCKPARQ_SESSION_TTL` | `168h` (`7d`) | Admin session cookie lifetime |
-| `DUCKPARQ_FLUSH_INTERVAL` | `5s` | In-memory buffer flush cadence to DuckDB |
+| `DUCKPARQ_FLUSH_INTERVAL` | `1m` | In-memory buffer flush cadence to DuckLake |
 | `DUCKPARQ_FLUSH_MAX_BATCH` | `5000` | Max records buffered before immediate flush |
-| `DUCKPARQ_PARQUET_FLUSH_INTERVAL` | `5m` | Cadence for exporting closed-hour DuckDB rows to Parquet/S3 |
-| `DUCKPARQ_PARQUET_EXPORT_GRACE` | `5m` | Grace period after a UTC hour closes before exporting it to Parquet |
-| `DUCKPARQ_PARQUET_COMPACTION_ENABLED` | `true` | Merge completed previous UTC days into one timestamp-sorted Parquet file per signal (`hr=all/day.parquet`) |
-| `DUCKPARQ_HOT_RETENTION` | `24h` | How long archived telemetry remains hot in local DuckDB before pruning (`0` prunes exported closed hours immediately while keeping the open hour hot) |
+| `DUCKPARQ_RETENTION` | `720h` (`30d`) | Retention window for daily DuckLake maintenance (`0` disables retention pruning) |
 | `DUCKPARQ_S3_ENDPOINT` | `""` | S3-compatible endpoint (Tigris, R2, MinIO) |
 | `DUCKPARQ_S3_BUCKET` | `""` | Target bucket name |
 | `DUCKPARQ_S3_REGION` | `auto` | S3 region |

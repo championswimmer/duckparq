@@ -650,10 +650,12 @@ func TestServerBufferBackpressure429AndStatsEndpoints(t *testing.T) {
 	}
 }
 
-func TestServerDuckDBFullFidelityEndToEnd(t *testing.T) {
-	engine, err := storage.NewDuckDBEngine(":memory:")
+func TestServerDuckLakeFullFidelityEndToEnd(t *testing.T) {
+	engine, err := storage.NewDuckLakeEngine(storage.DuckLakeOptions{
+		CatalogPath: ":memory:",
+	})
 	if err != nil {
-		t.Fatalf("NewDuckDBEngine: %v", err)
+		t.Fatalf("NewDuckLakeEngine: %v", err)
 	}
 	t.Cleanup(func() { _ = engine.Close() })
 
@@ -825,9 +827,11 @@ func TestServerDuckDBFullFidelityEndToEnd(t *testing.T) {
 }
 
 func TestServerDatadogEndToEndAndAuth(t *testing.T) {
-	engine, err := storage.NewDuckDBEngine(":memory:")
+	engine, err := storage.NewDuckLakeEngine(storage.DuckLakeOptions{
+		CatalogPath: ":memory:",
+	})
 	if err != nil {
-		t.Fatalf("NewDuckDBEngine: %v", err)
+		t.Fatalf("NewDuckLakeEngine: %v", err)
 	}
 	t.Cleanup(func() { _ = engine.Close() })
 

@@ -83,8 +83,8 @@ assert(
   "service.duckparq must configure healthcheckPath /api/v1/health",
 );
 assert(
-  literalValue(templateDuckparq.variables?.DUCKPARQ_HOT_RETENTION) === "24h",
-  "service.duckparq must set DUCKPARQ_HOT_RETENTION=24h",
+  literalValue(templateDuckparq.variables?.DUCKPARQ_RETENTION) === "720h",
+  "service.duckparq must set DUCKPARQ_RETENTION=720h",
 );
 assert(
   literalValue(templateDuckparq.variables?.DUCKPARQ_INGEST_AUTH_REQUIRED) ===

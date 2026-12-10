@@ -13,9 +13,7 @@ DUCKPARQ_INGEST_TOKEN="${DUCKPARQ_INGEST_TOKEN:-e2e-parity-ingest-token}"
 DUCKPARQ_INGEST_AUTH_REQUIRED="${DUCKPARQ_INGEST_AUTH_REQUIRED:-true}"
 DUCKPARQ_ADMIN_PASSWORD="${DUCKPARQ_ADMIN_PASSWORD:-e2e-parity-admin-password}"
 DUCKPARQ_FLUSH_INTERVAL="${DUCKPARQ_FLUSH_INTERVAL:-1s}"
-DUCKPARQ_PARQUET_FLUSH_INTERVAL="${DUCKPARQ_PARQUET_FLUSH_INTERVAL:-2s}"
-DUCKPARQ_PARQUET_EXPORT_GRACE="${DUCKPARQ_PARQUET_EXPORT_GRACE:-5m}"
-DUCKPARQ_HOT_RETENTION="${DUCKPARQ_HOT_RETENTION:-0s}"
+DUCKPARQ_RETENTION="${DUCKPARQ_RETENTION:-720h}"
 DUCKPARQ_S3_BUCKET="${DUCKPARQ_S3_BUCKET:-duckparq}"
 DUCKPARQ_S3_PREFIX="${DUCKPARQ_S3_PREFIX:-telemetry}"
 MINIO_ROOT_USER="${MINIO_ROOT_USER:-minioadmin}"
@@ -23,8 +21,7 @@ MINIO_ROOT_PASSWORD="${MINIO_ROOT_PASSWORD:-minioadmin}"
 
 export DUCKPARQ_BIND_ADDR DUCKPARQ_HTTP_PORT DUCKPARQ_INGEST_TOKEN \
   DUCKPARQ_INGEST_AUTH_REQUIRED DUCKPARQ_ADMIN_PASSWORD \
-  DUCKPARQ_FLUSH_INTERVAL DUCKPARQ_PARQUET_FLUSH_INTERVAL \
-  DUCKPARQ_PARQUET_EXPORT_GRACE DUCKPARQ_HOT_RETENTION \
+  DUCKPARQ_FLUSH_INTERVAL DUCKPARQ_RETENTION \
   DUCKPARQ_S3_BUCKET DUCKPARQ_S3_PREFIX \
   MINIO_ROOT_USER MINIO_ROOT_PASSWORD
 
@@ -139,8 +136,7 @@ fi
 echo "[4/7] Sending telemetry via OTLP gRPC (:4317), OTLP HTTP (:4318), Direct OTLP HTTP (:8080), Datadog (:8126 & :8080), and DogStatsD (:8125/udp)..."
 
 NOW_NS="$(python3 -c 'import time; print(time.time_ns())')"
-# Stamp explicit-timestamp payloads in a closed UTC hour (now - 2h) so they archive
-# immediately under closed-hour Parquet export, while DogStatsD stays in the open hour.
+# Stamp explicit-timestamp payloads at now - 2h, while DogStatsD stays at current time.
 CLOSED_NS="$((NOW_NS - 7200 * 1000000000))"
 CLOSED_S="$((CLOSED_NS / 1000000000))"
 CLOSED_ISO="$(python3 -c "import datetime; print(datetime.datetime.fromtimestamp(${CLOSED_S}, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))")"
@@ -409,7 +405,7 @@ PY
   sleep 2
 done
 
-echo "[6/7] Waiting for Hive-partitioned Parquet archival to MinIO (${DUCKPARQ_S3_BUCKET}/${DUCKPARQ_S3_PREFIX})..."
+echo "[6/7] Waiting for DuckLake Parquet objects in MinIO (${DUCKPARQ_S3_BUCKET}/${DUCKPARQ_S3_PREFIX})..."
 deadline=$((SECONDS + 45))
 while true; do
   minio_ls="$(docker compose "${COMPOSE_ARGS[@]}" exec -T minio sh -c \
@@ -417,28 +413,25 @@ while true; do
   if python3 - "$minio_ls" "${DUCKPARQ_S3_PREFIX}" <<'PY'
 import re, sys
 listing = sys.argv[1]
-has_traces = bool(re.search(r"traces/dt=\d{4}-\d{2}-\d{2}/hr=\d{2}/[^/]+\.parquet", listing))
-has_metrics = bool(re.search(r"metrics/dt=\d{4}-\d{2}-\d{2}/hr=\d{2}/[^/]+\.parquet", listing))
-has_logs = bool(re.search(r"logs/dt=\d{4}-\d{2}-\d{2}/hr=\d{2}/[^/]+\.parquet", listing))
-if not (has_traces and has_metrics and has_logs):
+has_spans = bool(re.search(r"main/spans/year=\d{4}/month=\d{1,2}/day=\d{1,2}/[^/]+\.parquet", listing))
+has_metrics = bool(re.search(r"main/metrics/year=\d{4}/month=\d{1,2}/day=\d{1,2}/[^/]+\.parquet", listing))
+has_logs = bool(re.search(r"main/logs/year=\d{4}/month=\d{1,2}/day=\d{1,2}/[^/]+\.parquet", listing))
+if not (has_spans and has_metrics and has_logs):
     sys.exit(1)
-print("  verified Hive-partitioned Parquet objects in MinIO for traces, metrics, and logs")
+print("  verified DuckLake Parquet objects in MinIO for spans, metrics, and logs")
 PY
   then
     break
   fi
   if (( SECONDS >= deadline )); then
-    echo "timed out waiting for Parquet objects in MinIO; last listing:" >&2
+    echo "timed out waiting for DuckLake Parquet objects in MinIO; last listing:" >&2
     echo "$minio_ls" >&2
     exit 1
   fi
   sleep 2
 done
 
-# Allow one more Parquet flush/prune tick with DUCKPARQ_HOT_RETENTION=0s so hot rows are pruned.
-sleep 3
-
-echo "[7/7] Verifying all signals remain queryable after Parquet archival and hot pruning..."
+echo "[7/7] Verifying all signals remain queryable via DuckLake..."
 services_post="$(curl -fsS -b "$COOKIE_JAR" "${DUCKPARQ_URL}/api/v1/services")"
 traces_post="$(curl -fsS -b "$COOKIE_JAR" "${DUCKPARQ_URL}/api/v1/traces?limit=200")"
 metrics_post="$(curl -fsS -b "$COOKIE_JAR" "${DUCKPARQ_URL}/api/v1/metrics?limit=500")"
@@ -467,7 +460,7 @@ assert want_trace_svcs.issubset(trace_svcs), f"missing trace services after prun
 assert want_metric_svcs.issubset(metric_svcs), f"missing metric services after prune: {sorted(want_metric_svcs - metric_svcs)} (got {sorted(metric_svcs)})"
 assert want_log_svcs.issubset(log_svcs), f"missing log services after prune: {sorted(want_log_svcs - log_svcs)} (got {sorted(log_svcs)})"
 
-print(f"  post-prune federated read-back ok: services={len(services)} spans={len(spans)} metrics={len(metrics)} logs={len(logs)}")
+print(f"  DuckLake read-back ok: services={len(services)} spans={len(spans)} metrics={len(metrics)} logs={len(logs)}")
 PY
 
-echo "PASS: E2E collection parity verified across OTLP gRPC/HTTP, direct OTLP, Datadog APM/metrics/logs, DogStatsD, MinIO Parquet, and post-prune read-back."
+echo "PASS: E2E collection parity verified across OTLP gRPC/HTTP, direct OTLP, Datadog APM/metrics/logs, DogStatsD, MinIO DuckLake Parquet, and read-back."

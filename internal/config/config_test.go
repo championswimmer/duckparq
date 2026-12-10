@@ -11,21 +11,22 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	t.Setenv("DUCKPARQ_HTTP_ADDR", "")
 	t.Setenv("PORT", "")
 	t.Setenv("DUCKPARQ_DB_PATH", "")
+	t.Setenv("DUCKPARQ_DUCKLAKE_CATALOG_PATH", "")
+	t.Setenv("DUCKPARQ_DUCKLAKE_DATA_PATH", "")
+	t.Setenv("DUCKPARQ_DUCKDB_EXTENSION_DIR", "")
 	t.Setenv("DUCKPARQ_AUTH_DB_PATH", "")
 	t.Setenv("DUCKPARQ_ADMIN_PASSWORD", "")
 	t.Setenv("DUCKPARQ_SESSION_TTL", "")
 	t.Setenv("DUCKPARQ_INGEST_TOKEN", "")
 	t.Setenv("DUCKPARQ_INGEST_API_KEYS", "")
 	t.Setenv("DUCKPARQ_INGEST_AUTH_REQUIRED", "")
+	t.Setenv("DUCKPARQ_FLUSH_INTERVAL", "")
 	t.Setenv("DUCKPARQ_S3_BUCKET", "")
 	t.Setenv("AWS_S3_BUCKET", "")
 	t.Setenv("BUCKET", "")
 	t.Setenv("DUCKPARQ_BUFFER_MAX_RECORDS", "")
 	t.Setenv("DUCKPARQ_CORS_ALLOWED_ORIGINS", "")
-	t.Setenv("DUCKPARQ_PARQUET_FLUSH_INTERVAL", "")
-	t.Setenv("DUCKPARQ_PARQUET_EXPORT_GRACE", "")
-	t.Setenv("DUCKPARQ_PARQUET_COMPACTION_ENABLED", "")
-	t.Setenv("DUCKPARQ_HOT_RETENTION", "")
+	t.Setenv("DUCKPARQ_RETENTION", "")
 
 	cfg := LoadFromEnv()
 	if cfg.HTTPAddr != ":8080" {
@@ -33,6 +34,15 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	}
 	if cfg.AuthDBPath != filepath.Join("data", "duckparq_auth.db") {
 		t.Fatalf("expected default AuthDBPath %q, got %q", filepath.Join("data", "duckparq_auth.db"), cfg.AuthDBPath)
+	}
+	if cfg.DuckLakeCatalogPath != filepath.Join("data", "catalog.ducklake") {
+		t.Fatalf("expected default DuckLakeCatalogPath %q, got %q", filepath.Join("data", "catalog.ducklake"), cfg.DuckLakeCatalogPath)
+	}
+	if cfg.DuckLakeDataPath != filepath.Join("data", "ducklake_data") {
+		t.Fatalf("expected default DuckLakeDataPath %q, got %q", filepath.Join("data", "ducklake_data"), cfg.DuckLakeDataPath)
+	}
+	if cfg.DuckDBExtensionDir != "" {
+		t.Fatalf("expected empty DuckDBExtensionDir, got %q", cfg.DuckDBExtensionDir)
 	}
 	if cfg.AdminPassword != "" {
 		t.Fatalf("expected empty AdminPassword, got %q", cfg.AdminPassword)
@@ -46,8 +56,8 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	if cfg.IngestAuthRequired {
 		t.Fatalf("expected IngestAuthRequired false by default")
 	}
-	if cfg.FlushInterval != 5*time.Second {
-		t.Fatalf("expected 5s flush interval, got %v", cfg.FlushInterval)
+	if cfg.FlushInterval != time.Minute {
+		t.Fatalf("expected 1m flush interval, got %v", cfg.FlushInterval)
 	}
 	if cfg.FlushMaxBatch != 5000 {
 		t.Fatalf("expected 5000 max batch, got %d", cfg.FlushMaxBatch)
@@ -58,87 +68,88 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	if !reflect.DeepEqual(cfg.CORSAllowedOrigins, []string{"*"}) {
 		t.Fatalf("expected default CORSAllowedOrigins [*], got %v", cfg.CORSAllowedOrigins)
 	}
-	if cfg.ParquetFlushInterval != 5*time.Minute {
-		t.Fatalf("expected 5m parquet flush interval, got %v", cfg.ParquetFlushInterval)
-	}
-	if cfg.ParquetExportGrace != 5*time.Minute {
-		t.Fatalf("expected 5m parquet export grace, got %v", cfg.ParquetExportGrace)
-	}
-	if !cfg.ParquetCompactionEnabled {
-		t.Fatalf("expected ParquetCompactionEnabled true by default")
-	}
-	if cfg.HotRetention != 24*time.Hour {
-		t.Fatalf("expected 24h hot retention, got %v", cfg.HotRetention)
+	if cfg.Retention != 720*time.Hour {
+		t.Fatalf("expected 720h retention, got %v", cfg.Retention)
 	}
 	if cfg.S3.Region != "auto" {
 		t.Fatalf("expected default region auto, got %q", cfg.S3.Region)
 	}
 }
 
-func TestLoadFromEnvHotRetention(t *testing.T) {
+func TestLoadFromEnvRetention(t *testing.T) {
 	t.Run("custom positive duration", func(t *testing.T) {
-		t.Setenv("DUCKPARQ_HOT_RETENTION", "1h30m")
+		t.Setenv("DUCKPARQ_RETENTION", "168h")
 		cfg := LoadFromEnv()
-		if cfg.HotRetention != 90*time.Minute {
-			t.Fatalf("HotRetention = %v, want 1h30m", cfg.HotRetention)
+		if cfg.Retention != 168*time.Hour {
+			t.Fatalf("Retention = %v, want 168h", cfg.Retention)
 		}
 	})
 
-	t.Run("zero allows immediate prune", func(t *testing.T) {
+	t.Run("zero disables retention pruning", func(t *testing.T) {
 		for _, raw := range []string{"0", "0s", "0h"} {
-			t.Setenv("DUCKPARQ_HOT_RETENTION", raw)
+			t.Setenv("DUCKPARQ_RETENTION", raw)
 			cfg := LoadFromEnv()
-			if cfg.HotRetention != 0 {
-				t.Fatalf("HotRetention(%q) = %v, want 0", raw, cfg.HotRetention)
+			if cfg.Retention != 0 {
+				t.Fatalf("Retention(%q) = %v, want 0", raw, cfg.Retention)
 			}
 		}
 	})
 
-	t.Run("negative or invalid falls back to 24h", func(t *testing.T) {
+	t.Run("negative or invalid falls back to 720h", func(t *testing.T) {
 		for _, raw := range []string{"-1h", "not-a-duration"} {
-			t.Setenv("DUCKPARQ_HOT_RETENTION", raw)
+			t.Setenv("DUCKPARQ_RETENTION", raw)
 			cfg := LoadFromEnv()
-			if cfg.HotRetention != 24*time.Hour {
-				t.Fatalf("HotRetention(%q) = %v, want 24h", raw, cfg.HotRetention)
+			if cfg.Retention != 720*time.Hour {
+				t.Fatalf("Retention(%q) = %v, want 720h", raw, cfg.Retention)
 			}
 		}
 	})
 }
 
-func TestLoadFromEnvParquetExportAndCompaction(t *testing.T) {
-	t.Run("custom positive grace", func(t *testing.T) {
-		t.Setenv("DUCKPARQ_PARQUET_EXPORT_GRACE", "10m")
+func TestLoadFromEnvDuckLakePathsAndFlushInterval(t *testing.T) {
+	t.Run("derived from custom DUCKPARQ_DB_PATH", func(t *testing.T) {
+		t.Setenv("DUCKPARQ_DB_PATH", "/app/data/duckparq.duckdb")
+		t.Setenv("DUCKPARQ_DUCKLAKE_CATALOG_PATH", "")
+		t.Setenv("DUCKPARQ_DUCKLAKE_DATA_PATH", "")
 		cfg := LoadFromEnv()
-		if cfg.ParquetExportGrace != 10*time.Minute {
-			t.Fatalf("ParquetExportGrace = %v, want 10m", cfg.ParquetExportGrace)
+		if cfg.DuckLakeCatalogPath != "/app/data/catalog.ducklake" {
+			t.Fatalf("DuckLakeCatalogPath = %q, want /app/data/catalog.ducklake", cfg.DuckLakeCatalogPath)
+		}
+		if cfg.DuckLakeDataPath != "/app/data/ducklake_data" {
+			t.Fatalf("DuckLakeDataPath = %q, want /app/data/ducklake_data", cfg.DuckLakeDataPath)
 		}
 	})
 
-	t.Run("zero grace allowed", func(t *testing.T) {
-		for _, raw := range []string{"0", "0s"} {
-			t.Setenv("DUCKPARQ_PARQUET_EXPORT_GRACE", raw)
-			cfg := LoadFromEnv()
-			if cfg.ParquetExportGrace != 0 {
-				t.Fatalf("ParquetExportGrace(%q) = %v, want 0", raw, cfg.ParquetExportGrace)
-			}
-		}
-	})
-
-	t.Run("negative or invalid grace falls back to 5m", func(t *testing.T) {
-		for _, raw := range []string{"-5m", "bad"} {
-			t.Setenv("DUCKPARQ_PARQUET_EXPORT_GRACE", raw)
-			cfg := LoadFromEnv()
-			if cfg.ParquetExportGrace != 5*time.Minute {
-				t.Fatalf("ParquetExportGrace(%q) = %v, want 5m", raw, cfg.ParquetExportGrace)
-			}
-		}
-	})
-
-	t.Run("compaction can be disabled", func(t *testing.T) {
-		t.Setenv("DUCKPARQ_PARQUET_COMPACTION_ENABLED", "false")
+	t.Run("derived from :memory:", func(t *testing.T) {
+		t.Setenv("DUCKPARQ_DB_PATH", ":memory:")
+		t.Setenv("DUCKPARQ_DUCKLAKE_CATALOG_PATH", "")
+		t.Setenv("DUCKPARQ_DUCKLAKE_DATA_PATH", "")
 		cfg := LoadFromEnv()
-		if cfg.ParquetCompactionEnabled {
-			t.Fatalf("expected ParquetCompactionEnabled=false")
+		if cfg.DuckLakeCatalogPath != ":memory:" {
+			t.Fatalf("DuckLakeCatalogPath = %q, want :memory:", cfg.DuckLakeCatalogPath)
+		}
+		if cfg.DuckLakeDataPath != "" {
+			t.Fatalf("DuckLakeDataPath = %q, want empty", cfg.DuckLakeDataPath)
+		}
+	})
+
+	t.Run("explicit ducklake catalog, data path, extension dir, flush interval", func(t *testing.T) {
+		t.Setenv("DUCKPARQ_DUCKLAKE_CATALOG_PATH", "/var/lib/duckparq/meta.ducklake")
+		t.Setenv("DUCKPARQ_DUCKLAKE_DATA_PATH", "/mnt/parquet")
+		t.Setenv("DUCKPARQ_DUCKDB_EXTENSION_DIR", "/app/extensions")
+		t.Setenv("DUCKPARQ_FLUSH_INTERVAL", "5s")
+		cfg := LoadFromEnv()
+		if cfg.DuckLakeCatalogPath != "/var/lib/duckparq/meta.ducklake" {
+			t.Fatalf("DuckLakeCatalogPath = %q", cfg.DuckLakeCatalogPath)
+		}
+		if cfg.DuckLakeDataPath != "/mnt/parquet" {
+			t.Fatalf("DuckLakeDataPath = %q", cfg.DuckLakeDataPath)
+		}
+		if cfg.DuckDBExtensionDir != "/app/extensions" {
+			t.Fatalf("DuckDBExtensionDir = %q", cfg.DuckDBExtensionDir)
+		}
+		if cfg.FlushInterval != 5*time.Second {
+			t.Fatalf("FlushInterval = %v, want 5s", cfg.FlushInterval)
 		}
 	})
 }

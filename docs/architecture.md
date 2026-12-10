@@ -1,6 +1,6 @@
 # duckparq Architecture
 
-`duckparq` is intentionally scoped for 2–3 side projects running on a single modest host (e.g., Railway). It optimizes for **zero external database dependencies**, **predictable memory**, and **object-storage economics**.
+`duckparq` is intentionally scoped for 2–3 side projects running on a single modest host (e.g., Railway). It optimizes for **zero external database dependencies**, **predictable memory**, and **object-storage economics** using embedded DuckDB + DuckLake.
 
 ## 1. Ingestion Layer (`collector/` & `internal/ingest/`)
 
@@ -15,34 +15,59 @@
   - `POST /api/v2/logs`, `POST /v1/input`, `POST /v1/input/{apiKey}` (JSON, NDJSON, plain text, trace correlation)
 - **OTLP HTTP Receiver (`internal/ingest/otlp_handler.go`)**: Accepts `/v1/traces`, `/v1/metrics`, and `/v1/logs` and pushes decoded records into the in-memory buffer.
 
-## 2. Hot Buffer & Embedded DuckDB (`internal/ingest/buffer.go`, `internal/storage/duckdb.go`)
+## 2. In-Memory Buffer (`internal/ingest/buffer.go`)
 
-- **In-Memory Buffer**: Lock-protected slice/ring buffer absorbs bursty writes in microseconds and flushes on a timer (`DUCKPARQ_FLUSH_INTERVAL`) or batch threshold (`DUCKPARQ_FLUSH_MAX_BATCH`).
-- **Embedded DuckDB**: Receives bulk inserts from the buffer into local hot tables (`spans`, `metrics`, `logs`). Serving recent queries (the current still-open UTC hour + `DUCKPARQ_PARQUET_EXPORT_GRACE` plus exported rows kept for `DUCKPARQ_HOT_RETENTION`, default `24h`) directly from local DuckDB avoids S3 round-trips.
+- **Non-Blocking Hot Path**: Lock-protected slice buffer absorbs bursty writes in microseconds and flushes on a timer (`DUCKPARQ_FLUSH_INTERVAL`, default `1m` to avoid excessive small DuckLake snapshots) or batch threshold (`DUCKPARQ_FLUSH_MAX_BATCH`, default `5000`).
+- **Direct DuckLake Appends**: Each buffer flush writes batches directly into the partitioned DuckLake tables (`lake.spans`, `lake.metrics`, `lake.logs`) inside a single transaction using `duckdb.NewAppender`.
 
-## 3. Parquet Export, Daily Compaction & S3-Compatible Storage (`internal/storage/parquet.go`, `internal/storage/compaction.go`, `internal/storage/s3.go`)
+## 3. DuckLake Lakehouse Storage (`internal/storage/ducklake.go`, `internal/storage/engine.go`, `internal/storage/s3.go`)
 
-- **Closed-Hour Export**: Periodically (`DUCKPARQ_PARQUET_FLUSH_INTERVAL`, default `5m`), `ParquetFlusher` exports only closed UTC hour windows that ended at least `DUCKPARQ_PARQUET_EXPORT_GRACE` (default `5m`) ago (`cutoff = (now - grace).Truncate(1h)`). This produces at most one ZSTD-compressed Parquet file per signal per closed hour (`24/day` instead of `~288/day`), while keeping the current open hour hot in DuckDB.
-- **Daily Compaction**: Once a day (at `00:30 UTC` or after `export_grace + flush_interval + 5m`, controlled by `DUCKPARQ_PARQUET_COMPACTION_ENABLED`, default `true`), `ParquetCompactor` merges each completed previous UTC day's files per signal into a single timestamp-sorted Parquet file (`ROW_GROUP_SIZE 122880`, ZSTD compression), uploads `day.parquet`, and deletes the hourly source objects only after the upload succeeds.
-- **Hive Partitioning Layout**:
-  - Hourly closed-window files:
+`duckparq` uses DuckDB's **DuckLake** extension (`duckdb-go/v2 v2.20001.0` / DuckDB `v2.0.1`) as its sole storage engine:
+
+- **Embedded Local Catalog + `DATA_PATH`**:
+  - On startup, `DuckLakeEngine` creates the S3 `httpfs` secret (`BuildS3SecretSQL`, if S3 is configured) before attaching the catalog:
+    ```sql
+    ATTACH 'ducklake:<catalogPath>' AS lake (DATA_PATH '<dataPath>', DATA_INLINING_ROW_LIMIT 0)
     ```
-    <prefix>/<signal>/dt=YYYY-MM-DD/hr=HH/<batch_id>.parquet
+  - `DUCKPARQ_DUCKLAKE_CATALOG_PATH` defaults to `catalog.ducklake` alongside `DUCKPARQ_DB_PATH` (or `:memory:` for ephemeral test instances).
+  - When S3 is configured (`DUCKPARQ_S3_*`, `AWS_*`, or Railway Bucket vars), `DATA_PATH` is automatically `s3://<bucket>/<prefix>/` (or `s3://<bucket>/` when prefix is empty). Without S3, `DATA_PATH` defaults to `DUCKPARQ_DUCKLAKE_DATA_PATH` (`<dir(catalogPath)>/ducklake_data`).
+  - `DATA_INLINING_ROW_LIMIT 0` ensures every flush writes Parquet files directly to `DATA_PATH` instead of inlining small batches inside the catalog database.
+- **Daily Partitioning & Object Layout**:
+  - Each table is partitioned by UTC day (`ALTER TABLE lake.<table> SET PARTITIONED BY (year(ts), month(ts), day(ts))` on `start_time` for `spans` and `timestamp` for `metrics` and `logs`), which is idempotent across restarts.
+  - DuckLake writes ZSTD Parquet files at:
+    ```
+    <dataPath>/main/<table>/year=YYYY/month=M/day=D/ducklake-<uuid>.parquet
     ```
     Examples:
-    - `telemetry/traces/dt=2026-12-09/hr=21/01JABC.parquet`
-    - `telemetry/metrics/dt=2026-12-09/hr=21/01JABD.parquet`
-    - `telemetry/logs/dt=2026-12-09/hr=21/01JABE.parquet`
-  - Daily compacted files:
-    ```
-    <prefix>/<signal>/dt=YYYY-MM-DD/hr=all/day.parquet
-    ```
-    Example:
-    - `telemetry/traces/dt=2026-12-09/hr=all/day.parquet`
+    - `s3://my-bucket/telemetry/main/spans/year=2026/month=12/day=10/ducklake-019b....parquet`
+    - `s3://my-bucket/telemetry/main/metrics/year=2026/month=12/day=10/ducklake-019b....parquet`
+    - `s3://my-bucket/telemetry/main/logs/year=2026/month=12/day=10/ducklake-019b....parquet`
+- **Zero-`LIST` Catalog Pruning**:
+  - Because `catalog.ducklake` tracks every active Parquet file path, partition boundary, and column min/max metadata locally, time-range and service queries resolve exact object keys from local metadata and issue **zero S3 `LIST` calls**. Only matching day Parquet files are fetched via `GET` / byte-range requests.
 - **Provider Support**: Works identically with Railway Buckets (Tigris), Cloudflare R2, AWS S3, and local MinIO.
-- **Federated Queries**: Historical queries combine local hot DuckDB tables with `read_parquet('.../dt=*/hr=*/*.parquet', hive_partitioning=true, union_by_name=true)` via DuckDB `httpfs`. Hive partition pruning narrows `dt=` and `hr=` while always matching `hr=all` on compacted days so timestamp-sorted row-group min/max stats can skip within the day.
 
-## 4. Query API & Frontend (`internal/query/`, `web/`)
+## 4. Daily Maintenance & Catalog Backup (`RunMaintenance`)
+
+A background scheduler triggers `DuckLakeEngine.RunMaintenance` once daily (at `00:30 UTC` via `DefaultMaintenanceOffset = 30 * time.Minute`):
+
+1. **Retention Pruning**: If `DUCKPARQ_RETENTION > 0` (default `720h` = 30 days; `0` disables pruning), deletes rows older than `now - retention` from `lake.spans`, `lake.metrics`, and `lake.logs`. Whole-day deletes drop entire Parquet file references directly without creating delete files; partial-day deletes write `*-delete.parquet` sidecars.
+2. **Delete-File Rewrite**: Calls `CALL ducklake_rewrite_data_files('lake', delete_threshold => 0.0)` when partial-day delete files were produced so obsolete rows are physically rewritten out.
+3. **Compaction**: Calls `CALL ducklake_merge_adjacent_files('lake')` to merge small flush files within partitions into larger query-friendly Parquet files.
+4. **Snapshot Expiration**: Calls `CALL ducklake_expire_snapshots('lake', older_than => TIMESTAMP '...')` (default 24h snapshot age) to retire old metadata snapshots.
+5. **Physical File Cleanup**: Calls `CALL ducklake_cleanup_old_files('lake', cleanup_all => true)` to physically remove orphaned/expired Parquet files (on S3, issued as batch `POST /<bucket>?delete=` XML requests).
+6. **Consistent S3 Catalog Backup**: Holding the engine mutex, `DuckLakeEngine` runs `DETACH lake`, copies `catalog.ducklake` to a temporary snapshot file, immediately re-`ATTACH`es `lake`, and uploads the snapshot to `<prefix>/_catalog/catalog.ducklake` via `CatalogBackupStore`. Restoring that file onto a fresh volume recovers all surviving data without S3 `LIST` scans.
+
+## 5. Build-Time Extension Bundling
+
+- In `Dockerfile`, the `go-builder` stage runs:
+  ```sh
+  DUCKPARQ_DUCKDB_EXTENSION_DIR=/out/extensions /out/duckparq -install-extensions
+  ```
+  pre-installing and verifying `httpfs` and `ducklake` for the exact target architecture and pinned DuckDB version (`duckdb-go/v2 v2.20001.0` / DuckDB `v2.0.1`).
+- The runtime stage copies `/out/extensions` to `/app/extensions` and sets `DUCKPARQ_DUCKDB_EXTENSION_DIR=/app/extensions`.
+- At runtime, `DuckLakeEngine` sets `extension_directory` and loads `httpfs` and `ducklake` directly from disk (`LOAD`), working even with `autoinstall_known_extensions=false` and zero outbound extension downloads.
+
+## 6. Query API & Frontend (`internal/query/`, `web/`)
 
 - **Query API (`/api/v1/*`)**: Exposes health, service list, trace search, metric time-series, and log queries.
 - **Frontend (`web/`)**: React + TypeScript + Tailwind CSS + **uPlot** (`uplot`). Columnar JSON responses map cleanly to uPlot's `[timestamps[], series1[], ...]` data model so rendering tens of thousands of points stays at 60fps.

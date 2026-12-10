@@ -1,12 +1,9 @@
 package query
 
 import (
-	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -137,92 +134,115 @@ func TestAPIQueryFiltersAndTimestamps(t *testing.T) {
 	})
 }
 
-func TestAPIFederatedDuckDBColdAndHotEndToEnd(t *testing.T) {
+func TestAPIDuckLakeEndToEnd(t *testing.T) {
 	ctx := t.Context()
 	now := time.Date(2026, 12, 10, 14, 30, 0, 0, time.UTC)
-	coldRoot := t.TempDir()
-	prefix := "telemetry"
+	tmpDir := t.TempDir()
 
-	engine, err := storage.NewDuckDBEngineWithOptions(":memory:", storage.DuckDBOptions{
-		HotRetention: time.Hour,
-		ColdRoot:     filepath.Join(coldRoot, prefix),
-		NowFunc:      func() time.Time { return now },
+	engine, err := storage.NewDuckLakeEngine(storage.DuckLakeOptions{
+		CatalogPath: filepath.Join(tmpDir, "catalog.ducklake"),
+		DataPath:    filepath.Join(tmpDir, "ducklake_data"),
+		Retention:   24 * time.Hour,
+		NowFunc:     func() time.Time { return now },
 	})
 	if err != nil {
-		t.Fatalf("NewDuckDBEngineWithOptions: %v", err)
+		t.Fatalf("NewDuckLakeEngine: %v", err)
 	}
 	t.Cleanup(func() { _ = engine.Close() })
 
-	// Local directory ObjectStore writing Parquet files where DuckDB's ColdRoot reads them.
-	store := &localDirStore{root: coldRoot}
-	flusher := storage.NewParquetFlusherWithRetention(engine, store, prefix, time.Hour)
-
-	oldTS := now.Add(-2 * time.Hour)    // 12:30Z -> pruned from DuckDB after upload
-	recentTS := now.Add(-15 * time.Minute) // 14:15Z -> archived & kept hot in DuckDB
+	expiredTS := now.Add(-48 * time.Hour)
+	recentTS := now.Add(-15 * time.Minute)
 
 	if err := engine.FlushBatch(ctx, ingest.Batch{
 		Spans: []ingest.Span{
-			{TraceID: "tr-cold", SpanID: "sp-cold", ServiceName: "cold-svc", Name: "old-op", StartTime: oldTS, EndTime: oldTS.Add(time.Millisecond), DurationMs: 1},
-			{TraceID: "tr-hot", SpanID: "sp-hot", ServiceName: "hot-svc", Name: "new-op", StartTime: recentTS, EndTime: recentTS.Add(time.Millisecond), DurationMs: 1},
+			{TraceID: "tr-expired", SpanID: "sp-expired", ServiceName: "legacy-svc", Name: "old-op", StartTime: expiredTS, EndTime: expiredTS.Add(time.Millisecond), DurationMs: 1},
+			{TraceID: "tr-live", SpanID: "sp-live", ServiceName: "live-svc", Name: "new-op", StartTime: recentTS, EndTime: recentTS.Add(time.Millisecond), DurationMs: 1},
 		},
 		Metrics: []ingest.MetricPoint{
-			{Name: "cpu", ServiceName: "cold-svc", Type: "gauge", Timestamp: oldTS, Value: 10},
-			{Name: "cpu", ServiceName: "hot-svc", Type: "gauge", Timestamp: recentTS, Value: 20},
+			{Name: "cpu", ServiceName: "legacy-svc", Type: "gauge", Timestamp: expiredTS, Value: 10},
+			{Name: "cpu", ServiceName: "live-svc", Type: "gauge", Timestamp: recentTS, Value: 20},
 		},
 		Logs: []ingest.LogRecord{
-			{Timestamp: oldTS, ServiceName: "cold-svc", Severity: "ERROR", Body: "cold err", TraceID: "tr-cold"},
-			{Timestamp: recentTS, ServiceName: "hot-svc", Severity: "INFO", Body: "hot ok", TraceID: "tr-hot"},
+			{Timestamp: expiredTS, ServiceName: "legacy-svc", Severity: "ERROR", Body: "expired err", TraceID: "tr-expired"},
+			{Timestamp: recentTS, ServiceName: "live-svc", Severity: "INFO", Body: "live ok", TraceID: "tr-live"},
 		},
 	}); err != nil {
 		t.Fatalf("FlushBatch: %v", err)
 	}
 
-	if err := flusher.FlushOnce(ctx, now); err != nil {
-		t.Fatalf("FlushOnce: %v", err)
-	}
+	api := NewAPI(engine, false)
 
-	api := NewAPI(engine, true)
-
-	// 1. Default /api/v1/traces (hot-only) still returns recent (<1h) hot row without cold-only pruned row.
-	hotRec := doQuery(t, api.HandleTraces, "/api/v1/traces")
-	if hotRec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/traces status = %d: %s", hotRec.Code, hotRec.Body.String())
+	// 1. Unfiltered /api/v1/traces returns both spans newest-first.
+	allRec := doQuery(t, api.HandleTraces, "/api/v1/traces")
+	if allRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/traces status = %d: %s", allRec.Code, allRec.Body.String())
 	}
-	var hotOut struct {
+	var allOut struct {
 		Spans []ingest.Span `json:"spans"`
 		Count int           `json:"count"`
 	}
-	mustUnmarshal(t, hotRec.Body.Bytes(), &hotOut)
-	if hotOut.Count != 1 || hotOut.Spans[0].SpanID != "sp-hot" {
-		t.Fatalf("expected only hot span without start/end, got %+v", hotOut)
+	mustUnmarshal(t, allRec.Body.Bytes(), &allOut)
+	if allOut.Count != 2 || allOut.Spans[0].SpanID != "sp-live" || allOut.Spans[1].SpanID != "sp-expired" {
+		t.Fatalf("expected [sp-live, sp-expired], got %+v", allOut)
 	}
 
-	// 2. Time-range query spanning cold + hot returns BOTH without duplicating recentTS!
-	fedURL := "/api/v1/traces?start=" + oldTS.Add(-10*time.Minute).Format(time.RFC3339) + "&end=" + now.Format(time.RFC3339)
-	fedRec := doQuery(t, api.HandleTraces, fedURL)
-	if fedRec.Code != http.StatusOK {
-		t.Fatalf("GET federated traces status = %d: %s", fedRec.Code, fedRec.Body.String())
-	}
-	var fedOut struct {
-		Spans []ingest.Span `json:"spans"`
-		Count int           `json:"count"`
-	}
-	mustUnmarshal(t, fedRec.Body.Bytes(), &fedOut)
-	if fedOut.Count != 2 || fedOut.Spans[0].SpanID != "sp-hot" || fedOut.Spans[1].SpanID != "sp-cold" {
-		t.Fatalf("expected [sp-hot, sp-cold], got %+v", fedOut)
-	}
-
-	// 3. /api/v1/services discovers both cold-svc and hot-svc.
-	svcRec := doQuery(t, api.HandleServices, "/api/v1/services")
-	if svcRec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/services status = %d: %s", svcRec.Code, svcRec.Body.String())
+	// 2. Time-bounded /api/v1/services delegates to ServiceQueryer.ServicesWithParams.
+	svcRangeURL := "/api/v1/services?start=" + now.Add(-time.Hour).Format(time.RFC3339) + "&end=" + now.Format(time.RFC3339)
+	svcRangeRec := doQuery(t, api.HandleServices, svcRangeURL)
+	if svcRangeRec.Code != http.StatusOK {
+		t.Fatalf("GET time-bounded /api/v1/services status = %d: %s", svcRangeRec.Code, svcRangeRec.Body.String())
 	}
 	var svcOut struct {
 		Services []string `json:"services"`
 	}
-	mustUnmarshal(t, svcRec.Body.Bytes(), &svcOut)
-	if len(svcOut.Services) != 2 || svcOut.Services[0] != "cold-svc" || svcOut.Services[1] != "hot-svc" {
-		t.Fatalf("expected [cold-svc, hot-svc], got %+v", svcOut)
+	mustUnmarshal(t, svcRangeRec.Body.Bytes(), &svcOut)
+	if len(svcOut.Services) != 1 || svcOut.Services[0] != "live-svc" {
+		t.Fatalf("expected [live-svc] for recent window, got %+v", svcOut)
+	}
+
+	// 3. /api/v1/metrics and /api/v1/logs query DuckLake accurately.
+	mRec := doQuery(t, api.HandleMetrics, "/api/v1/metrics?service=live-svc&metric_name=cpu")
+	if mRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/metrics status = %d: %s", mRec.Code, mRec.Body.String())
+	}
+	var mOut struct {
+		Metrics []ingest.MetricPoint `json:"metrics"`
+		Count   int                  `json:"count"`
+	}
+	mustUnmarshal(t, mRec.Body.Bytes(), &mOut)
+	if mOut.Count != 1 || mOut.Metrics[0].Value != 20 {
+		t.Fatalf("unexpected metrics output: %+v", mOut)
+	}
+
+	lRec := doQuery(t, api.HandleLogs, "/api/v1/logs?severity=INFO&service=live-svc")
+	if lRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/logs status = %d: %s", lRec.Code, lRec.Body.String())
+	}
+	var lOut struct {
+		Logs  []ingest.LogRecord `json:"logs"`
+		Count int                `json:"count"`
+	}
+	mustUnmarshal(t, lRec.Body.Bytes(), &lOut)
+	if lOut.Count != 1 || lOut.Logs[0].Body != "live ok" {
+		t.Fatalf("unexpected logs output: %+v", lOut)
+	}
+
+	// 4. Retention maintenance removes expired records and preserves recent data.
+	report, err := engine.RunMaintenance(ctx, now)
+	if err != nil {
+		t.Fatalf("RunMaintenance: %v", err)
+	}
+	if report.SpansDeleted != 1 || report.MetricsDeleted != 1 || report.LogsDeleted != 1 {
+		t.Fatalf("unexpected maintenance deletion counts: %+v", report)
+	}
+
+	svcAllRec := doQuery(t, api.HandleServices, "/api/v1/services")
+	if svcAllRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/services after maintenance status = %d: %s", svcAllRec.Code, svcAllRec.Body.String())
+	}
+	mustUnmarshal(t, svcAllRec.Body.Bytes(), &svcOut)
+	if len(svcOut.Services) != 1 || svcOut.Services[0] != "live-svc" {
+		t.Fatalf("expected only [live-svc] after retention maintenance, got %+v", svcOut)
 	}
 }
 
@@ -239,32 +259,4 @@ func mustUnmarshal(t *testing.T, raw []byte, dst any) {
 	if err := json.Unmarshal(raw, dst); err != nil {
 		t.Fatalf("json.Unmarshal(%s): %v", string(raw), err)
 	}
-}
-
-type localDirStore struct {
-	root string
-}
-
-func (s *localDirStore) PutObject(_ context.Context, key string, body io.Reader, _ int64) error {
-	dst := filepath.Join(s.root, filepath.FromSlash(key))
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	data, err := io.ReadAll(body)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(dst, data, 0o600)
-}
-
-func (s *localDirStore) GetObject(_ context.Context, key string) (io.ReadCloser, error) {
-	return os.Open(filepath.Join(s.root, filepath.FromSlash(key)))
-}
-
-func (s *localDirStore) ListObjects(_ context.Context, _ string) ([]storage.ObjectInfo, error) {
-	return nil, nil
-}
-
-func (s *localDirStore) DeleteObject(_ context.Context, _ string) error {
-	return nil
 }
