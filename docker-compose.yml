@@ -47,11 +47,19 @@ services:
     environment:
       DUCKPARQ_ENDPOINT: "http://duckparq:8080"
       DUCKPARQ_INGEST_TOKEN: "${DUCKPARQ_INGEST_TOKEN:-}"
+      OTEL_COLLECTOR_BEARER_TOKEN: "${OTEL_COLLECTOR_BEARER_TOKEN:-}"
     ports:
       - "${DUCKPARQ_BIND_ADDR:-127.0.0.1}:4317:4317"     # OTLP gRPC
       - "${DUCKPARQ_BIND_ADDR:-127.0.0.1}:4318:4318"     # OTLP HTTP
       - "${DUCKPARQ_BIND_ADDR:-127.0.0.1}:8125:8125/udp" # DogStatsD
       - "${DUCKPARQ_BIND_ADDR:-127.0.0.1}:8126:8126"     # Datadog APM / Metrics / Logs
+      - "${DUCKPARQ_BIND_ADDR:-127.0.0.1}:13133:13133"   # Collector health_check
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:13133/"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
     depends_on:
       duckparq:
         condition: service_healthy
