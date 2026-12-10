@@ -38,6 +38,32 @@ All brand assets strictly use **3 flat colors** with zero gradients:
   - Do not stretch, squash, rotate, or alter the aspect ratio or icon-to-wordmark proportions.
   - Do not enclose lockups inside arbitrary boxes or extra borders.
 
+## Architecture Diagram
+
+A scientific-style HTML+SVG system architecture diagram (`1440×840` canvas, rendered at `2×` HiDPI) with light and dark themes is maintained alongside the brand assets:
+
+| Asset | Purpose |
+| :--- | :--- |
+| [`duckparq-architecture.html`](architecture/duckparq-architecture.html) | Self-contained HTML+SVG source (`?theme=light` / `?theme=dark`) |
+| [`duckparq-architecture-light.png`](architecture/duckparq-architecture-light.png) | `2880×1680` light-mode PNG embedded in `README.md` |
+| [`duckparq-architecture-dark.png`](architecture/duckparq-architecture-dark.png) | `2880×1680` dark-mode PNG embedded in `README.md` |
+
+### Regenerating Architecture PNGs
+
+```bash
+google-chrome --headless=new --disable-gpu --no-sandbox \
+  --force-device-scale-factor=2 --window-size=1440,840 --hide-scrollbars \
+  --virtual-time-budget=3000 \
+  --screenshot=assets/architecture/duckparq-architecture-light.png \
+  "file://$PWD/assets/architecture/duckparq-architecture.html?theme=light"
+
+google-chrome --headless=new --disable-gpu --no-sandbox \
+  --force-device-scale-factor=2 --window-size=1440,840 --hide-scrollbars \
+  --virtual-time-budget=3000 \
+  --screenshot=assets/architecture/duckparq-architecture-dark.png \
+  "file://$PWD/assets/architecture/duckparq-architecture.html?theme=dark"
+```
+
 ## Regenerating PNGs
 
 PNG exports are generated directly from the SVG sources using `rsvg-convert`:
