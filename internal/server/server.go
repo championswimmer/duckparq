@@ -71,6 +71,9 @@ func NewHandlerWithOptions(otlp *ingest.OTLPHandler, api *query.API, authHandler
 	mux.HandleFunc("POST /api/v1/auth/ingest-keys/{id}/revoke", authHandler.RequireAuth(authHandler.HandleRevokeIngestKey))
 
 	// Protected Query REST API
+	mux.HandleFunc("POST /api/v1/query", authHandler.RequireAuth(api.HandleAggregate))
+	mux.HandleFunc("GET /api/v1/query/names", authHandler.RequireAuth(api.HandleQueryNames))
+	mux.HandleFunc("GET /api/v1/query/attributes", authHandler.RequireAuth(api.HandleQueryAttributes))
 	mux.HandleFunc("GET /api/v1/stats", authHandler.RequireAuth(api.HandleStats))
 	mux.HandleFunc("GET /api/v1/tags", authHandler.RequireAuth(api.HandleTags))
 	mux.HandleFunc("PUT /api/v1/service-tags", authHandler.RequireAuth(api.HandleReplaceTags))

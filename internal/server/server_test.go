@@ -1109,3 +1109,18 @@ func TestServerIngestRejectedWhenNoKeysConfigured(t *testing.T) {
 		}
 	}
 }
+
+func TestWidgetRoutesRequireAuthentication(t *testing.T) {
+	h, _ := newTestServer(t)
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/query"},
+		{http.MethodGet, "/api/v1/query/names"},
+		{http.MethodGet, "/api/v1/query/attributes"},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(route.method, route.path, nil))
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s %s => %d", route.method, route.path, rec.Code)
+		}
+	}
+}

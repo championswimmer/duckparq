@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/duckdb/duckdb-go/v2"
@@ -51,7 +50,7 @@ type MaintenanceReport struct {
 // DuckLakeEngine implements Engine and periodic lakehouse
 // maintenance using embedded DuckDB + the DuckLake extension.
 type DuckLakeEngine struct {
-	mu                 sync.Mutex
+	mu                 lakeMutex
 	db                 *sql.DB
 	closed             bool
 	catalogPath        string
@@ -261,6 +260,7 @@ func NewDuckLakeEngine(opts DuckLakeOptions) (*DuckLakeEngine, error) {
 	}
 
 	engine := &DuckLakeEngine{
+		mu:                 make(lakeMutex, 1),
 		db:                 db,
 		catalogPath:        actualCatalogPath,
 		dataPath:           dataPath,
