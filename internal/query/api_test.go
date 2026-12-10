@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/championswimmer/duckparq/internal/auth"
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/storage"
+	"github.com/championswimmer/duckparq/internal/tags"
 )
 
 func TestAPIQueryFiltersAndTimestamps(t *testing.T) {
@@ -41,7 +43,7 @@ func TestAPIQueryFiltersAndTimestamps(t *testing.T) {
 		t.Fatalf("FlushBatch: %v", err)
 	}
 
-	api := NewAPI(engine, true)
+	api := NewAPI(engine, true, testRegistry(t))
 
 	t.Run("traces with RFC3339 start/end and trace_id", func(t *testing.T) {
 		url := "/api/v1/traces?start=" + t2.Format(time.RFC3339) + "&end=" + t3.Format(time.RFC3339) + "&trace_id=tr-mid"
@@ -170,7 +172,7 @@ func TestAPIDuckLakeEndToEnd(t *testing.T) {
 		t.Fatalf("FlushBatch: %v", err)
 	}
 
-	api := NewAPI(engine, false)
+	api := NewAPI(engine, false, testRegistry(t))
 
 	// 1. Unfiltered /api/v1/traces returns both spans newest-first.
 	allRec := doQuery(t, api.HandleTraces, "/api/v1/traces")
@@ -186,7 +188,7 @@ func TestAPIDuckLakeEndToEnd(t *testing.T) {
 		t.Fatalf("expected [sp-live, sp-expired], got %+v", allOut)
 	}
 
-	// 2. Time-bounded /api/v1/services delegates to ServiceQueryer.ServicesWithParams.
+	// 2. Time-bounded /api/v1/services limits discovery to the requested range.
 	svcRangeURL := "/api/v1/services?start=" + now.Add(-time.Hour).Format(time.RFC3339) + "&end=" + now.Format(time.RFC3339)
 	svcRangeRec := doQuery(t, api.HandleServices, svcRangeURL)
 	if svcRangeRec.Code != http.StatusOK {
@@ -259,4 +261,18 @@ func mustUnmarshal(t *testing.T, raw []byte, dst any) {
 	if err := json.Unmarshal(raw, dst); err != nil {
 		t.Fatalf("json.Unmarshal(%s): %v", string(raw), err)
 	}
+}
+
+func testRegistry(t *testing.T) *tags.Registry {
+	t.Helper()
+	store, err := auth.NewSQLiteStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	reg, err := tags.NewRegistry(store.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg
 }

@@ -90,7 +90,7 @@ func newE2EHarness(t *testing.T, now time.Time, retention time.Duration, envKeys
 
 	otlp := ingest.NewOTLPHandler(buf)
 	dd := ingest.NewDatadogHandler(buf)
-	api := query.NewAPI(engine, false)
+	api := query.NewAPI(engine, false, testRegistry(t, authStore))
 	api.SetIngestStats(buf)
 	authHandler := auth.NewHandler(authSvc)
 

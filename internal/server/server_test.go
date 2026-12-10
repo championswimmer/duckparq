@@ -21,21 +21,30 @@ import (
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/query"
 	"github.com/championswimmer/duckparq/internal/storage"
+	"github.com/championswimmer/duckparq/internal/tags"
 )
+
+func testRegistry(t *testing.T, store *auth.SQLiteStore) *tags.Registry {
+	t.Helper()
+	reg, err := tags.NewRegistry(store.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg
+}
 
 func newTestServerDeps(t *testing.T) (http.Handler, *ingest.Buffer, *auth.Service) {
 	t.Helper()
 	engine := storage.NewMemoryStubEngine()
 	buf := ingest.NewBuffer(100, time.Second, engine)
 	otlp := ingest.NewOTLPHandler(buf)
-	api := query.NewAPI(engine, false)
-	api.SetIngestStats(buf)
-
 	authStore, err := auth.NewSQLiteStore(":memory:")
 	if err != nil {
 		t.Fatalf("NewSQLiteStore error: %v", err)
 	}
 	t.Cleanup(func() { _ = authStore.Close() })
+	api := query.NewAPI(engine, false, testRegistry(t, authStore))
+	api.SetIngestStats(buf)
 
 	authSvc := auth.NewService(authStore, time.Hour)
 	authHandler := auth.NewHandler(authSvc)
@@ -530,12 +539,12 @@ func TestServerBrowserCORSPreflightAndAllowedOrigins(t *testing.T) {
 		engine := storage.NewMemoryStubEngine()
 		buf := ingest.NewBuffer(100, time.Second, engine)
 		otlp := ingest.NewOTLPHandler(buf)
-		api := query.NewAPI(engine, false)
 		authStore, err := auth.NewSQLiteStore(":memory:")
 		if err != nil {
 			t.Fatalf("NewSQLiteStore: %v", err)
 		}
 		t.Cleanup(func() { _ = authStore.Close() })
+		api := query.NewAPI(engine, false, testRegistry(t, authStore))
 		authSvc := auth.NewService(authStore, time.Hour)
 		h := NewHandlerWithOptions(otlp, api, auth.NewHandler(authSvc), Options{
 			CORSAllowedOrigins: []string{"https://allowed.example.com", "http://localhost:5173"},
@@ -572,14 +581,13 @@ func TestServerBufferBackpressure429AndStatsEndpoints(t *testing.T) {
 	engine := storage.NewMemoryStubEngine()
 	buf := ingest.NewBufferWithMaxRecords(100, 1, 2*time.Second, engine)
 	otlp := ingest.NewOTLPHandler(buf)
-	api := query.NewAPI(engine, false)
-	api.SetIngestStats(buf)
-
 	authStore, err := auth.NewSQLiteStore(":memory:")
 	if err != nil {
 		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	t.Cleanup(func() { _ = authStore.Close() })
+	api := query.NewAPI(engine, false, testRegistry(t, authStore))
+	api.SetIngestStats(buf)
 	authSvc := auth.NewService(authStore, time.Hour)
 	h := NewHandler(otlp, api, auth.NewHandler(authSvc), "")
 
@@ -661,14 +669,13 @@ func TestServerDuckLakeFullFidelityEndToEnd(t *testing.T) {
 
 	buf := ingest.NewBuffer(100, time.Second, engine)
 	otlp := ingest.NewOTLPHandler(buf)
-	api := query.NewAPI(engine, false)
-	api.SetIngestStats(buf)
-
 	authStore, err := auth.NewSQLiteStore(":memory:")
 	if err != nil {
 		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	t.Cleanup(func() { _ = authStore.Close() })
+	api := query.NewAPI(engine, false, testRegistry(t, authStore))
+	api.SetIngestStats(buf)
 	authSvc := auth.NewService(authStore, time.Hour)
 	h := NewHandler(otlp, api, auth.NewHandler(authSvc), "")
 
@@ -838,14 +845,13 @@ func TestServerDatadogEndToEndAndAuth(t *testing.T) {
 	buf := ingest.NewBuffer(100, time.Second, engine)
 	otlp := ingest.NewOTLPHandler(buf)
 	dd := ingest.NewDatadogHandler(buf)
-	api := query.NewAPI(engine, false)
-	api.SetIngestStats(buf)
-
 	authStore, err := auth.NewSQLiteStore(":memory:")
 	if err != nil {
 		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	t.Cleanup(func() { _ = authStore.Close() })
+	api := query.NewAPI(engine, false, testRegistry(t, authStore))
+	api.SetIngestStats(buf)
 	authSvc := auth.NewService(authStore, time.Hour)
 	authSvc.ConfigureIngestAuth([]string{"dd-secret-key"}, true)
 

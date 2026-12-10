@@ -72,6 +72,8 @@ func NewHandlerWithOptions(otlp *ingest.OTLPHandler, api *query.API, authHandler
 
 	// Protected Query REST API
 	mux.HandleFunc("GET /api/v1/stats", authHandler.RequireAuth(api.HandleStats))
+	mux.HandleFunc("GET /api/v1/tags", authHandler.RequireAuth(api.HandleTags))
+	mux.HandleFunc("PUT /api/v1/service-tags", authHandler.RequireAuth(api.HandleReplaceTags))
 	mux.HandleFunc("GET /api/v1/services", authHandler.RequireAuth(api.HandleServices))
 	mux.HandleFunc("GET /api/v1/traces", authHandler.RequireAuth(api.HandleTraces))
 	mux.HandleFunc("GET /api/v1/metrics", authHandler.RequireAuth(api.HandleMetrics))
