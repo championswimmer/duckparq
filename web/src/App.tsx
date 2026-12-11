@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import {
-  Activity,
   Tags,
   AlertTriangle,
+  ChevronRight,
   FileText,
   GitBranch,
   KeyRound,
@@ -14,6 +14,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { Services } from "./pages/Services";
 import { TagFilters } from "./components/TagFilters";
 import { useTagAxes, useTagQuery } from "./lib/tags";
@@ -44,22 +45,55 @@ import {
   writeMetricLocation,
   type MetricLocation,
 } from "./lib/metrics";
+import {
+  appRoutePath,
+  readAppRoute,
+  setAppRoute,
+  type AppView,
+} from "./lib/navigation";
 
-type Tab = "dashboards" | "traces" | "metrics" | "logs" | "services" | "connect";
+type Tab = AppView;
 
 interface HealthState {
   status: string;
   s3Enabled: boolean;
 }
 
-const NAV_ITEMS: { id: Tab; label: string; icon: typeof Activity }[] = [
-  { id: "dashboards", label: "Dashboards", icon: LayoutDashboard },
-  { id: "traces", label: "Traces", icon: GitBranch },
-  { id: "metrics", label: "Metrics", icon: LineChart },
-  { id: "logs", label: "Logs", icon: FileText },
-  { id: "services", label: "Services", icon: Tags },
-  { id: "connect", label: "Connect", icon: KeyRound },
+interface NavGroup {
+  label: "Visualize" | "Investigate" | "Configure";
+  items: { id: Tab; label: string; icon: LucideIcon }[];
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: "Visualize",
+    items: [{ id: "dashboards", label: "Dashboards", icon: LayoutDashboard }],
+  },
+  {
+    label: "Investigate",
+    items: [
+      { id: "traces", label: "Traces", icon: GitBranch },
+      { id: "metrics", label: "Metrics", icon: LineChart },
+      { id: "logs", label: "Logs", icon: FileText },
+    ],
+  },
+  {
+    label: "Configure",
+    items: [
+      { id: "services", label: "Services", icon: Tags },
+      { id: "connect", label: "Connect", icon: KeyRound },
+    ],
+  },
 ];
+
+const NAV_ITEM_BY_TAB = Object.fromEntries(
+  NAV_GROUPS.flatMap((group) =>
+    group.items.map((item) => [
+      item.id,
+      { ...item, group: group.label },
+    ]),
+  ),
+) as Record<Tab, { id: Tab; label: string; group: string; icon: LucideIcon }>;
 
 export function App() {
   const [tab, setTab] = useState<Tab>(readTab);
@@ -91,11 +125,17 @@ export function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
+  useEffect(() => {
+    const route = readAppRoute();
+    const url = setAppRoute(new URL(window.location.href), route);
+    if (url.href !== window.location.href) {
+      window.history.replaceState(null, "", url);
+    }
+  }, []);
+
   function navigate(nextTab: Tab, nextDashboardID: number | null = null) {
     const url = new URL(window.location.href);
-    url.searchParams.set("view", nextTab);
-    if (nextDashboardID == null) url.searchParams.delete("dashboard");
-    else url.searchParams.set("dashboard", String(nextDashboardID));
+    setAppRoute(url, { view: nextTab, dashboardID: nextDashboardID });
     if (nextTab === "traces") {
       writeTraceLocation(url.searchParams, DEFAULT_TRACE_LOCATION);
       setTraceLocation({ ...DEFAULT_TRACE_LOCATION });
@@ -112,8 +152,7 @@ export function App() {
 
   function navigateTrace(nextLocation: TraceLocation) {
     const url = new URL(window.location.href);
-    url.searchParams.set("view", "traces");
-    url.searchParams.delete("dashboard");
+    setAppRoute(url, { view: "traces", dashboardID: null });
     writeTraceLocation(url.searchParams, nextLocation);
     window.history.pushState(null, "", url);
     setTab("traces");
@@ -123,8 +162,7 @@ export function App() {
 
   function navigateLogs(nextLocation: LogLocation) {
     const url = new URL(window.location.href);
-    url.searchParams.set("view", "logs");
-    url.searchParams.delete("dashboard");
+    setAppRoute(url, { view: "logs", dashboardID: null });
     writeLogLocation(url.searchParams, nextLocation);
     window.history.pushState(null, "", url);
     setTab("logs");
@@ -142,13 +180,20 @@ export function App() {
 
   function navigateMetric(nextLocation: MetricLocation) {
     const url = new URL(window.location.href);
-    url.searchParams.set("view", "metrics");
-    url.searchParams.delete("dashboard");
+    setAppRoute(url, { view: "metrics", dashboardID: null });
     writeMetricLocation(url.searchParams, nextLocation);
     window.history.pushState(null, "", url);
     setTab("metrics");
     setDashboardID(null);
     setMetricLocation(nextLocation);
+  }
+
+  function handleNavClick(event: MouseEvent<HTMLAnchorElement>, nextTab: Tab) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    navigate(nextTab);
   }
 
   function selectServiceTag(axis: string, value: string) {
@@ -309,6 +354,8 @@ export function App() {
     return <Login onAuthenticated={handleAuthenticated} />;
   }
 
+  const activeNavItem = NAV_ITEM_BY_TAB[tab];
+
   return (
     <div className="min-h-screen bg-dp-canvas text-dp-primary">
       <header className="sticky top-0 z-20 border-b border-dp-subtle bg-dp-surface/95 backdrop-blur-sm">
@@ -320,29 +367,45 @@ export function App() {
             </span>
           </div>
 
-          <nav className="order-3 flex w-full items-center gap-1 overflow-x-auto border-t border-dp-subtle pt-2.5 md:order-2 md:w-auto md:border-t-0 md:pt-0">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const isActive = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => navigate(item.id)}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm transition duration-150 ${
-                    isActive
-                      ? "border-dp-nav-active-border bg-dp-nav-active font-medium text-dp-nav-active-ink"
-                      : "border-transparent text-dp-secondary hover:bg-dp-elevated hover:text-dp-primary"
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
+          <nav
+            aria-label="Primary navigation"
+            className="order-3 flex w-full items-stretch gap-3 overflow-x-auto border-t border-dp-subtle pt-2.5"
+          >
+            {NAV_GROUPS.map((group, groupIndex) => (
+              <div
+                key={group.label}
+                className={`flex shrink-0 items-center gap-1 ${
+                  groupIndex > 0 ? "border-l border-dp-subtle pl-3" : ""
+                }`}
+              >
+                <span className="hidden pr-1 font-mono text-[9px] font-medium uppercase tracking-[0.12em] text-dp-muted lg:inline">
+                  {group.label}
+                </span>
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = tab === item.id;
+                  return (
+                    <a
+                      key={item.id}
+                      href={appRoutePath(item.id)}
+                      onClick={(event) => handleNavClick(event, item.id)}
+                      aria-current={isActive ? "page" : undefined}
+                      className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm transition duration-150 ${
+                        isActive
+                          ? "border-dp-nav-active-border bg-dp-nav-active font-medium text-dp-nav-active-ink"
+                          : "border-transparent text-dp-secondary hover:bg-dp-elevated hover:text-dp-primary"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                      <span>{item.label}</span>
+                    </a>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
 
-          <div className="order-2 flex items-center gap-2.5 text-xs md:order-3">
+          <div className="order-2 flex items-center gap-2.5 text-xs">
             <div className="hidden items-center gap-2 rounded-full border border-dp-subtle bg-dp-inset px-2.5 py-1 sm:inline-flex">
               <span
                 className={`h-2 w-2 rounded-full ${
@@ -376,6 +439,39 @@ export function App() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        <nav aria-label="Breadcrumb" className="mb-5 flex items-center gap-1.5 text-xs">
+          <a
+            href="/dashboards"
+            onClick={(event) => handleNavClick(event, "dashboards")}
+            className="font-medium text-dp-secondary hover:text-dp-primary"
+          >
+            Workspace
+          </a>
+          <ChevronRight className="h-3 w-3 text-dp-muted" aria-hidden="true" />
+          <span className="font-mono uppercase tracking-[0.08em] text-dp-muted">
+            {activeNavItem.group}
+          </span>
+          <ChevronRight className="h-3 w-3 text-dp-muted" aria-hidden="true" />
+          {dashboardID ? (
+            <>
+              <a
+                href="/dashboards"
+                onClick={(event) => handleNavClick(event, "dashboards")}
+                className="font-medium text-dp-secondary hover:text-dp-primary"
+              >
+                Dashboards
+              </a>
+              <ChevronRight className="h-3 w-3 text-dp-muted" aria-hidden="true" />
+              <span aria-current="page" className="font-mono tabular-nums text-dp-primary">
+                Dashboard #{dashboardID}
+              </span>
+            </>
+          ) : (
+            <span aria-current="page" className="font-medium text-dp-primary">
+              {activeNavItem.label}
+            </span>
+          )}
+        </nav>
         {auth.envPasswordActive && !envWarningDismissed && (
           <div
             role="status"
@@ -457,11 +553,9 @@ export function App() {
 export default App;
 
 function readTab(): Tab {
-  const value = new URLSearchParams(window.location.search).get("view");
-  return NAV_ITEMS.some((item) => item.id === value) ? (value as Tab) : "dashboards";
+  return readAppRoute().view;
 }
 
 function readDashboardID() {
-  const value = Number(new URLSearchParams(window.location.search).get("dashboard"));
-  return Number.isInteger(value) && value > 0 ? value : null;
+  return readAppRoute().dashboardID;
 }

@@ -997,7 +997,7 @@ assert any(span.get("span_id") == "0202020202020202" for span in detail.get("spa
 print("  Logs explorer correlation reaches the retained trace/span")
 PY
 
-SHARED_LOG_URL="${DUCKPARQ_URL}/?view=logs&q=${LOG_SEARCH_TOKEN}&start=${effective_start}&end=${effective_end}"
+SHARED_LOG_URL="${DUCKPARQ_URL}/logs?q=${LOG_SEARCH_TOKEN}&start=${effective_start}&end=${effective_end}"
 echo "  browser/shared search URL: ${SHARED_LOG_URL}"
 
 echo "PASS: E2E collection parity verified across OTLP gRPC/HTTP, direct OTLP, Datadog APM/metrics/logs, DogStatsD, MinIO DuckLake Parquet, and read-back."

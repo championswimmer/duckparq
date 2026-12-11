@@ -263,7 +263,7 @@ curl -fsS -X POST "${origin}/v1/logs" \\
   -d '{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"curl-smoke-test"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"'"$(date +%s%N)"'","severityText":"ERROR","severityNumber":17,"body":{"kvlistValue":{"values":[{"key":"error","value":{"stringValue":"payment declined"}},{"key":"attempt","value":{"intValue":"3"}}]}},"traceId":"0102030405060708090a0b0c0d0e0f10","spanId":"0102030405060708"}]}]}]}'
 
 # Logs are queryable after the buffer flush (1m by default).
-# Open: ${origin}/?view=logs&service=curl-smoke-test&q=payment%20declined&trace_id=0102030405060708090a0b0c0d0e0f10`;
+# Open: ${origin}/logs?service=curl-smoke-test&q=payment%20declined&trace_id=0102030405060708090a0b0c0d0e0f10`;
 
   const curlMetricSnippet = `now_ns="$(date +%s)000000000"
 curl -fsS -X POST "${origin}/v1/metrics" \\
