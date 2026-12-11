@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -23,14 +23,33 @@ import {
   formatTimestamp,
 } from "./ConnectShared";
 
-interface RevealedAgentKey {
+export interface RevealedAgentKey {
   key: AgentKey;
   token: string;
 }
 
+export interface AgentKeysState {
+  status: AgentKeysStatus | null;
+  loading: boolean;
+  error: string | null;
+  keyName: string;
+  setKeyName: (name: string) => void;
+  creating: boolean;
+  createError: string | null;
+  revealed: RevealedAgentKey | null;
+  revokingId: string | null;
+  revokeError: string | null;
+  clearRevokeError: () => void;
+  load: () => Promise<void>;
+  createKey: () => Promise<void>;
+  dismissRevealed: () => void;
+  revokeKey: (id: string) => Promise<boolean>;
+}
+
 const KEY_PLACEHOLDER = "<AGENT_KEY>";
 
-export function AgentAccess({ origin }: { origin: string }) {
+/** Holds read-only MCP agent key state across Connect subsection switches without persisting secrets. */
+export function useAgentKeysState(active: boolean): AgentKeysState {
   const [status, setStatus] = useState<AgentKeysStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -40,28 +59,48 @@ export function AgentAccess({ origin }: { origin: string }) {
   const [createError, setCreateError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<RevealedAgentKey | null>(null);
 
-  const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
 
+  const mountedRef = useRef(true);
+  const hasLoadedRef = useRef(false);
+  const loadSeqRef = useRef(0);
+  const revealedRef = useRef<RevealedAgentKey | null>(null);
+  revealedRef.current = revealed;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      setStatus(await fetchAgentKeys());
+      const data = await fetchAgentKeys();
+      if (!mountedRef.current || loadSeqRef.current !== seq) return;
+      setStatus(data);
     } catch (err) {
+      if (!mountedRef.current || loadSeqRef.current !== seq) return;
       setError(err instanceof Error ? err.message : "Failed to load agent keys");
     } finally {
-      setLoading(false);
+      if (mountedRef.current && loadSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (active && !hasLoadedRef.current) {
+      hasLoadedRef.current = true;
+      void load();
+    }
+  }, [active, load]);
 
-  async function handleCreate(e: FormEvent) {
-    e.preventDefault();
+  const createKey = useCallback(async () => {
     const trimmed = keyName.trim();
     if (!trimmed) {
       setCreateError("Please enter a descriptive name for this agent key.");
@@ -76,28 +115,108 @@ export function AgentAccess({ origin }: { origin: string }) {
     setCreateError(null);
     try {
       const created = await createAgentKey(trimmed);
+      if (!mountedRef.current) return;
       setRevealed(created);
       setKeyName("");
       await load();
     } catch (err) {
+      if (!mountedRef.current) return;
       setCreateError(err instanceof Error ? err.message : "Failed to create agent key");
     } finally {
-      setCreating(false);
+      if (mountedRef.current) {
+        setCreating(false);
+      }
     }
+  }, [keyName, load]);
+
+  const dismissRevealed = useCallback(() => {
+    setRevealed(null);
+  }, []);
+
+  const revokeKey = useCallback(
+    async (id: string) => {
+      setRevokingId(id);
+      setRevokeError(null);
+      try {
+        await revokeAgentKey(id);
+        if (!mountedRef.current) return false;
+        if (revealedRef.current?.key.id === id) {
+          setRevealed(null);
+        }
+        await load();
+        return true;
+      } catch (err) {
+        if (!mountedRef.current) return false;
+        setRevokeError(err instanceof Error ? err.message : "Failed to revoke agent key");
+        return false;
+      } finally {
+        if (mountedRef.current) {
+          setRevokingId(null);
+        }
+      }
+    },
+    [load],
+  );
+
+  const clearRevokeError = useCallback(() => {
+    setRevokeError(null);
+  }, []);
+
+  return {
+    status,
+    loading,
+    error,
+    keyName,
+    setKeyName,
+    creating,
+    createError,
+    revealed,
+    revokingId,
+    revokeError,
+    clearRevokeError,
+    load,
+    createKey,
+    dismissRevealed,
+    revokeKey,
+  };
+}
+
+export function AgentAccess({
+  origin,
+  state,
+}: {
+  origin: string;
+  state: AgentKeysState;
+}) {
+  const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
+
+  const {
+    status,
+    loading,
+    error,
+    keyName,
+    setKeyName,
+    creating,
+    createError,
+    revealed,
+    revokingId,
+    revokeError,
+    clearRevokeError,
+    load,
+    createKey,
+    dismissRevealed,
+    revokeKey,
+  } = state;
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    void createKey();
   }
 
-  async function handleRevoke(id: string) {
-    setRevokingId(id);
-    setRevokeError(null);
-    try {
-      await revokeAgentKey(id);
+  async function handleConfirmRevoke(id: string) {
+    const ok = await revokeKey(id);
+    if (ok) {
       setConfirmRevokeId(null);
-      if (revealed?.key.id === id) setRevealed(null);
-      await load();
-    } catch (err) {
-      setRevokeError(err instanceof Error ? err.message : "Failed to revoke agent key");
-    } finally {
-      setRevokingId(null);
     }
   }
 
@@ -115,7 +234,7 @@ DUCKPARQ_AGENT_KEY=${token}`;
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <Bot className="h-4 w-4 text-dp-accent-ink" />
+            <Bot className="h-4 w-4 text-dp-accent-ink" aria-hidden="true" />
             <h2
               id="agent-access-heading"
               className="text-base font-semibold tracking-tight text-dp-heading"
@@ -124,8 +243,8 @@ DUCKPARQ_AGENT_KEY=${token}`;
             </h2>
           </div>
           <p className="mt-1 text-xs text-dp-secondary">
-            Agent keys give coding agents and other MCP clients read-only access to services,
-            metrics, logs, and traces at{" "}
+            Agent keys (<code className="font-mono text-dp-accent-ink">dpqa_...</code>) give coding
+            agents and other MCP clients read-only access to services, metrics, logs, and traces at{" "}
             <code className="font-mono text-dp-accent-ink">{origin}/mcp</code>. They cannot ingest
             data or change settings, and are separate from ingest keys.
           </p>
@@ -163,7 +282,7 @@ DUCKPARQ_AGENT_KEY=${token}`;
           </div>
         </div>
 
-        <form onSubmit={handleCreate} className="mt-5 flex flex-col gap-3 sm:flex-row">
+        <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3 sm:flex-row">
           <label htmlFor="agent-key-name" className="sr-only">
             Agent key name
           </label>
@@ -215,7 +334,7 @@ DUCKPARQ_AGENT_KEY=${token}`;
               </div>
               <button
                 type="button"
-                onClick={() => setRevealed(null)}
+                onClick={dismissRevealed}
                 aria-label="Dismiss one-time agent token banner"
                 className="rounded p-1 text-dp-warn-ink/80 transition duration-150 hover:bg-dp-butter-soft hover:text-dp-warn-ink"
               >
@@ -300,7 +419,7 @@ DUCKPARQ_AGENT_KEY=${token}`;
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => void handleRevoke(item.id)}
+                              onClick={() => void handleConfirmRevoke(item.id)}
                               disabled={isRevoking}
                               className="rounded-md bg-dp-err px-2.5 py-1 text-[11px] font-semibold text-dp-surface transition duration-150 hover:opacity-90 disabled:opacity-50"
                             >
@@ -320,7 +439,7 @@ DUCKPARQ_AGENT_KEY=${token}`;
                             type="button"
                             aria-label={`Revoke agent key ${item.name}`}
                             onClick={() => {
-                              setRevokeError(null);
+                              clearRevokeError();
                               setConfirmRevokeId(item.id);
                             }}
                             className="inline-flex items-center gap-1 rounded-md border border-dp-default bg-dp-surface px-2.5 py-1 text-[11px] font-medium text-dp-secondary transition duration-150 hover:border-dp-err-border hover:bg-dp-err-bg hover:text-dp-err-ink"
