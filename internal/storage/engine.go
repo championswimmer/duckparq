@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,8 +28,49 @@ type QueryParams struct {
 	Start          time.Time
 	End            time.Time
 	TraceID        string
+	Operation      string
+	Cursor         string
 	MetricName     string
 	Severity       string
+}
+
+type TraceRootCondition string
+
+const (
+	TraceRootSingle   TraceRootCondition = "single"
+	TraceRootMissing  TraceRootCondition = "missing"
+	TraceRootMultiple TraceRootCondition = "multiple"
+)
+
+// TraceSummary is a trace-level view derived from all retained, deduplicated
+// spans for a trace selected by the bounded candidate search.
+type TraceSummary struct {
+	TraceID       string             `json:"trace_id"`
+	RootSpanID    string             `json:"root_span_id"`
+	RootService   string             `json:"root_service"`
+	RootOperation string             `json:"root_operation"`
+	RootCondition TraceRootCondition `json:"root_condition"`
+	StartTime     time.Time          `json:"start_time"`
+	EndTime       time.Time          `json:"end_time"`
+	ElapsedMs     float64            `json:"elapsed_ms"`
+	SpanCount     int                `json:"span_count"`
+	ServiceCount  int                `json:"service_count"`
+	ErrorCount    int                `json:"error_count"`
+}
+
+// TraceSearchResult is a page of grouped traces. NextCursor is opaque and must
+// be passed through QueryParams.Cursor unchanged.
+type TraceSearchResult struct {
+	Traces     []TraceSummary `json:"traces"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+}
+
+// TraceDetailResult is an exact-ID read. Truncated is true only when another
+// deduplicated span exists beyond Limit.
+type TraceDetailResult struct {
+	TraceID   string        `json:"trace_id"`
+	Spans     []ingest.Span `json:"spans"`
+	Truncated bool          `json:"truncated"`
 }
 
 func (p QueryParams) MatchesService(name string) bool {
@@ -55,6 +97,8 @@ type Engine interface {
 	Services(ctx context.Context) ([]string, error)
 	ServiceLastSeen(ctx context.Context, params QueryParams) (map[string]time.Time, error)
 	QuerySpans(ctx context.Context, params QueryParams) ([]ingest.Span, error)
+	QueryTraces(ctx context.Context, params QueryParams) (TraceSearchResult, error)
+	QueryTrace(ctx context.Context, traceID string, limit int) (TraceDetailResult, error)
 	QueryMetrics(ctx context.Context, params QueryParams) ([]ingest.MetricPoint, error)
 	QueryLogs(ctx context.Context, params QueryParams) ([]ingest.LogRecord, error)
 	Close() error
@@ -222,6 +266,10 @@ func signalFilterClauses(signal ingest.Signal, spec signalSpec, params QueryPara
 			conds = append(conds, "trace_id = ?")
 			args = append(args, params.TraceID)
 		}
+		if params.Operation != "" {
+			conds = append(conds, "name = ?")
+			args = append(args, params.Operation)
+		}
 	case ingest.SignalMetrics:
 		if params.MetricName != "" {
 			conds = append(conds, "name = ?")
@@ -356,4 +404,40 @@ func normalizeLimit(limit, def int) int {
 		return def
 	}
 	return limit
+}
+
+var ErrInvalidTraceCursor = errors.New("invalid trace cursor")
+
+type traceCursor struct {
+	StartTime time.Time `json:"start_time"`
+	TraceID   string    `json:"trace_id"`
+}
+
+func encodeTraceCursor(summary TraceSummary) string {
+	payload, err := json.Marshal(traceCursor{
+		StartTime: summary.StartTime.UTC(),
+		TraceID:   summary.TraceID,
+	})
+	if err != nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(payload)
+}
+
+func decodeTraceCursor(raw string) (traceCursor, error) {
+	if strings.TrimSpace(raw) == "" {
+		return traceCursor{}, nil
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return traceCursor{}, ErrInvalidTraceCursor
+	}
+	var cursor traceCursor
+	if err := json.Unmarshal(payload, &cursor); err != nil ||
+		cursor.StartTime.IsZero() ||
+		strings.TrimSpace(cursor.TraceID) == "" {
+		return traceCursor{}, ErrInvalidTraceCursor
+	}
+	cursor.StartTime = cursor.StartTime.UTC()
+	return cursor, nil
 }
