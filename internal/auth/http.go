@@ -335,7 +335,7 @@ func (h *Handler) HandleValidate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"valid": true})
 }
 
-// HandleListIngestKeys returns SQLite-managed ingest API keys and active auth metadata.
+// HandleListIngestKeys returns the persisted ingest API keys (including revoked ones).
 func (h *Handler) HandleListIngestKeys(w http.ResponseWriter, r *http.Request) {
 	setNoStore(w)
 
@@ -345,9 +345,7 @@ func (h *Handler) HandleListIngestKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"keys":        keys,
-		"envKeyCount": h.service.EnvIngestKeyCount(),
-		"envKeys":     h.service.EnvIngestKeys(),
+		"keys": keys,
 	})
 }
 
@@ -403,7 +401,7 @@ func (h *Handler) HandleRevokeIngestKey(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// HandleListAgentKeys returns SQLite-managed agent API keys and the env-supplied key count.
+// HandleListAgentKeys returns the persisted agent API keys (including revoked ones).
 func (h *Handler) HandleListAgentKeys(w http.ResponseWriter, r *http.Request) {
 	setNoStore(w)
 
@@ -413,9 +411,7 @@ func (h *Handler) HandleListAgentKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"keys":        keys,
-		"envKeyCount": h.service.EnvAgentKeyCount(),
-		"envKeys":     h.service.EnvAgentKeys(),
+		"keys": keys,
 	})
 }
 

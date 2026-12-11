@@ -81,28 +81,6 @@ func TestAgentKeyLifecycle(t *testing.T) {
 	}
 }
 
-func TestConfigureAgentAuthEnvKeys(t *testing.T) {
-	svc, _ := newAgentTestService(t)
-	svc.ConfigureAgentAuth([]string{" a ", "", "b", "a"})
-	if got := svc.EnvAgentKeyCount(); got != 2 {
-		t.Fatalf("EnvAgentKeyCount = %d, want 2", got)
-	}
-	if got := svc.EnvIngestKeyCount(); got != 0 {
-		t.Fatalf("ingest env count = %d, want 0", got)
-	}
-	for _, tok := range []string{"a", "b"} {
-		if err := svc.VerifyAgentToken(t.Context(), tok); err != nil {
-			t.Fatalf("verify %q = %v", tok, err)
-		}
-	}
-	if err := svc.VerifyAgentToken(t.Context(), "c"); !errors.Is(err, ErrInvalidCredentials) {
-		t.Fatalf("verify c = %v", err)
-	}
-	if err := svc.VerifyIngestToken(t.Context(), "a"); !errors.Is(err, ErrInvalidCredentials) {
-		t.Fatalf("env agent key accepted for ingest: %v", err)
-	}
-}
-
 func TestAgentKeysTableMigratesExistingDB(t *testing.T) {
 	path := t.TempDir() + "/auth.db"
 	store, err := NewSQLiteStore(path)

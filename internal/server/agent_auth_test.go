@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/championswimmer/duckparq/internal/auth"
+	"github.com/championswimmer/duckparq/internal/auth/authtest"
 	"github.com/championswimmer/duckparq/internal/dashboards"
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/query"
@@ -16,7 +17,7 @@ import (
 )
 
 const (
-	agentTestEnvKey   = "env-agent-key-1"
+	agentTestSeedKey  = "seeded-agent-key-1"
 	agentTestPassword = "agent-test-admin-password"
 	queryBody         = `{"signal":"logs","agg":"count","range":"1h"}`
 )
@@ -47,8 +48,8 @@ func newAgentAuthHarness(t *testing.T) *agentAuthHarness {
 	api.SetIngestStats(buf)
 
 	svc := auth.NewService(authStore, time.Hour)
-	svc.ConfigureIngestAuth([]string{testIngestKey})
-	svc.ConfigureAgentAuth([]string{agentTestEnvKey})
+	authtest.SeedIngestKey(t, authStore, "test-ingest", testIngestKey)
+	authtest.SeedAgentKey(t, authStore, "seeded-agent", agentTestSeedKey)
 	h := NewHandlerWithOptions(ingest.NewOTLPHandler(buf), api, auth.NewHandler(svc), Options{
 		Datadog:    ingest.NewDatadogHandler(buf),
 		Dashboards: dash,
@@ -132,7 +133,7 @@ var agentReadRoutes = []struct{ method, path, body string }{
 
 func TestAgentKeyReadAllowlist(t *testing.T) {
 	ah := newAgentAuthHarness(t)
-	for _, tok := range []struct{ name, token string }{{"db key", ah.agent}, {"env key", agentTestEnvKey}} {
+	for _, tok := range []struct{ name, token string }{{"db key", ah.agent}, {"seeded key", agentTestSeedKey}} {
 		for _, rt := range agentReadRoutes {
 			t.Run(tok.name+" "+rt.method+" "+rt.path, func(t *testing.T) {
 				want := ah.do(rt.method, rt.path, rt.body, ah.session())
@@ -177,7 +178,7 @@ func TestAgentKeyForbiddenOutsideAllowlist(t *testing.T) {
 		{"POST", "/api/v1/auth/agent-keys/abc/revoke", ""},
 	}
 
-	for _, tok := range []string{ah.agent, agentTestEnvKey} {
+	for _, tok := range []string{ah.agent, agentTestSeedKey} {
 		for _, rt := range routes {
 			rec := ah.do(rt.method, rt.path, rt.body, bearer(tok))
 			if rec.Code != http.StatusForbidden {
@@ -290,9 +291,9 @@ func TestAgentKeyRevocationEffectiveImmediately(t *testing.T) {
 	if rec := ah.do("DELETE", "/api/v1/auth/agent-keys/nope", "", ah.session()); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown revoke = %d, want 404", rec.Code)
 	}
-	// Env key unaffected.
-	if rec := ah.do("GET", "/api/v1/services", "", bearer(agentTestEnvKey)); rec.Code != http.StatusOK {
-		t.Fatalf("env key = %d", rec.Code)
+	// Other key unaffected.
+	if rec := ah.do("GET", "/api/v1/services", "", bearer(agentTestSeedKey)); rec.Code != http.StatusOK {
+		t.Fatalf("seeded key = %d", rec.Code)
 	}
 }
 
@@ -303,7 +304,7 @@ func TestAgentKeyNotAcceptedOnIngest(t *testing.T) {
 		if path == "/api/v1/validate" {
 			method = http.MethodGet
 		}
-		for _, tok := range []string{ah.agent, agentTestEnvKey} {
+		for _, tok := range []string{ah.agent, agentTestSeedKey} {
 			rec := ah.do(method, path, "{}", func(r *http.Request) {
 				r.Header.Set("Authorization", "Bearer "+tok)
 				r.Header.Set("X-API-Key", tok)
@@ -338,13 +339,12 @@ func TestAgentKeyAdminRoutesSessionOnly(t *testing.T) {
 		t.Fatalf("list = %d", rec.Code)
 	}
 	var list struct {
-		Keys        []map[string]any `json:"keys"`
-		EnvKeyCount int              `json:"envKeyCount"`
+		Keys []map[string]any `json:"keys"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Keys) != 1 || list.EnvKeyCount != 1 {
+	if len(list.Keys) != 2 {
 		t.Fatalf("list = %+v", list)
 	}
 	if _, leaked := list.Keys[0]["tokenHash"]; leaked || strings.Contains(rec.Body.String(), ah.agent) {
@@ -400,7 +400,7 @@ func TestRequireAgentAuthBearerOnly(t *testing.T) {
 	}{
 		{"db key GET", "GET", bearer(ah.agent), http.StatusNoContent},
 		{"db key POST", "POST", bearer(ah.agent), http.StatusNoContent},
-		{"env key", "POST", bearer(agentTestEnvKey), http.StatusNoContent},
+		{"seeded key", "POST", bearer(agentTestSeedKey), http.StatusNoContent},
 		{"missing", "POST", nil, http.StatusUnauthorized},
 		{"garbage", "POST", bearer("nope"), http.StatusUnauthorized},
 		{"ingest key", "POST", bearer(testIngestKey), http.StatusUnauthorized},
@@ -424,7 +424,10 @@ func TestRequireAgentAuthBearerOnly(t *testing.T) {
 
 func TestAgentKeyBeforeAdminSetup(t *testing.T) {
 	h, authSvc := newTestServer(t)
-	authSvc.ConfigureAgentAuth([]string{agentTestEnvKey})
+	_, agentKey, err := authSvc.CreateAgentKey(t.Context(), "pre-setup-agent")
+	if err != nil {
+		t.Fatalf("CreateAgentKey: %v", err)
+	}
 	do := func(method, path, tok string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader("{}"))
 		if tok != "" {
@@ -437,10 +440,10 @@ func TestAgentKeyBeforeAdminSetup(t *testing.T) {
 	if rec := do("GET", "/api/v1/services", ""); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "setup_required") {
 		t.Fatalf("no credential before setup = %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := do("GET", "/api/v1/services", agentTestEnvKey); rec.Code != http.StatusOK {
-		t.Fatalf("env agent key before setup = %d", rec.Code)
+	if rec := do("GET", "/api/v1/services", agentKey); rec.Code != http.StatusOK {
+		t.Fatalf("agent key before setup = %d", rec.Code)
 	}
-	if rec := do("PUT", "/api/v1/service-tags", agentTestEnvKey); rec.Code != http.StatusForbidden {
-		t.Fatalf("env agent key on session-only route before setup = %d, want 403", rec.Code)
+	if rec := do("PUT", "/api/v1/service-tags", agentKey); rec.Code != http.StatusForbidden {
+		t.Fatalf("agent key on session-only route before setup = %d, want 403", rec.Code)
 	}
 }

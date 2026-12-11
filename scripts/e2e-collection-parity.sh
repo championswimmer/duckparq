@@ -12,7 +12,8 @@ E2E_BROWSER_REQUIRED="${E2E_BROWSER_REQUIRED:-1}"
 
 DUCKPARQ_BIND_ADDR="${DUCKPARQ_BIND_ADDR:-127.0.0.1}"
 DUCKPARQ_HTTP_PORT="${DUCKPARQ_HTTP_PORT:-8080}"
-DUCKPARQ_INGEST_TOKEN="${DUCKPARQ_INGEST_TOKEN:-e2e-parity-ingest-token}"
+# The ingest key is minted via the admin API in step 3 (no env-based server keys exist).
+DUCKPARQ_INGEST_TOKEN=""
 DUCKPARQ_ADMIN_PASSWORD="${DUCKPARQ_ADMIN_PASSWORD:-e2e-parity-admin-password}"
 DUCKPARQ_FLUSH_INTERVAL="${DUCKPARQ_FLUSH_INTERVAL:-1s}"
 DUCKPARQ_RETENTION="${DUCKPARQ_RETENTION:-720h}"
@@ -131,13 +132,6 @@ if [[ "$unauth_code" != "401" ]]; then
   exit 1
 fi
 
-validate_body="$(curl -fsS -H "DD-API-KEY: ${DUCKPARQ_INGEST_TOKEN}" "${DUCKPARQ_URL}/api/v1/validate")"
-python3 - "$validate_body" <<'PY'
-import json, sys
-data = json.loads(sys.argv[1])
-assert data.get("valid") is True, f"unexpected /api/v1/validate: {data}"
-PY
-
 login_code="$(curl -s -o /dev/null -w '%{http_code}' -c "$COOKIE_JAR" -X POST "${DUCKPARQ_URL}/api/v1/auth/login" \
   -H 'Content-Type: application/json' \
   -d "{\"password\":\"${DUCKPARQ_ADMIN_PASSWORD}\"}")"
@@ -145,6 +139,26 @@ if [[ "$login_code" != "200" ]]; then
   echo "admin login failed with HTTP $login_code" >&2
   exit 1
 fi
+
+# Mint a named ingest key through the admin API and hand it to the collector.
+key_code="$(curl -s -o "${TMP_DIR}/ingest-key.json" -w '%{http_code}' -b "$COOKIE_JAR" -X POST "${DUCKPARQ_URL}/api/v1/auth/ingest-keys" \
+  -H 'Content-Type: application/json' -d '{"name":"e2e-parity"}')"
+if [[ "$key_code" != "201" ]]; then
+  echo "creating ingest key failed with HTTP $key_code" >&2
+  exit 1
+fi
+DUCKPARQ_INGEST_TOKEN="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' "${TMP_DIR}/ingest-key.json")"
+export DUCKPARQ_INGEST_TOKEN
+docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps --force-recreate otel-collector
+wait_http_200 "otel-collector with ingest key" "$COLLECTOR_HEALTH_URL"
+
+validate_body="$(curl -fsS -H "DD-API-KEY: ${DUCKPARQ_INGEST_TOKEN}" "${DUCKPARQ_URL}/api/v1/validate")"
+python3 - "$validate_body" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1])
+assert data.get("valid") is True, f"unexpected /api/v1/validate: {data}"
+PY
+
 
 echo "[4/8] Sending telemetry via OTLP gRPC (:4317), OTLP HTTP (:4318), Direct OTLP HTTP (:8080), Datadog (:8126 & :8080), and DogStatsD (:8125/udp)..."
 

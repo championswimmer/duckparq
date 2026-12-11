@@ -149,7 +149,7 @@ DUCKPARQ_AGENT_KEY=${token}`;
       )}
 
       <div className="dp-card p-5">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4">
           <div>
             <p className="dp-label">Active Agent Keys</p>
             <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-dp-heading">
@@ -159,19 +159,6 @@ DUCKPARQ_AGENT_KEY=${token}`;
               {status
                 ? `${keys.length} total key${keys.length === 1 ? "" : "s"} managed in SQLite`
                 : "Loading key store..."}
-            </p>
-          </div>
-          <div>
-            <p className="dp-label">Environment Agent Keys</p>
-            <p
-              className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-dp-heading"
-              data-testid="agent-env-key-count"
-            >
-              {status ? status.envKeyCount : "—"}
-            </p>
-            <p className="mt-1.5 font-mono text-xs text-dp-secondary">
-              Via <code className="font-mono">DUCKPARQ_AGENT_TOKEN</code> /{" "}
-              <code className="font-mono">DUCKPARQ_AGENT_API_KEYS</code>
             </p>
           </div>
         </div>

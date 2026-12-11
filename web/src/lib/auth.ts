@@ -89,15 +89,8 @@ export interface IngestKey {
   revokedAt?: string;
 }
 
-/** A key supplied via environment variable; only a non-secret SHA-256 fingerprint is exposed. */
-export interface EnvKey {
-  fingerprint: string;
-}
-
 export interface IngestKeysStatus {
   keys: IngestKey[];
-  envKeyCount: number;
-  envKeys: EnvKey[];
 }
 
 export interface CreateIngestKeyResponse {
@@ -125,8 +118,6 @@ export async function fetchIngestKeys(): Promise<IngestKeysStatus> {
   );
   return {
     keys: Array.isArray(data.keys) ? data.keys : [],
-    envKeyCount: typeof data.envKeyCount === "number" ? data.envKeyCount : 0,
-    envKeys: Array.isArray(data.envKeys) ? data.envKeys : [],
   };
 }
 
@@ -162,8 +153,6 @@ export async function fetchAgentKeys(): Promise<AgentKeysStatus> {
   );
   return {
     keys: Array.isArray(data.keys) ? data.keys : [],
-    envKeyCount: typeof data.envKeyCount === "number" ? data.envKeyCount : 0,
-    envKeys: Array.isArray(data.envKeys) ? data.envKeys : [],
   };
 }
 

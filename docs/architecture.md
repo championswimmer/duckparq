@@ -74,7 +74,7 @@ A background scheduler triggers `DuckLakeEngine.RunMaintenance` once daily (at `
 
 ### Agent access (MCP)
 
-Local AI agents query the same API through a read-only MCP server (`internal/mcp`, mounted at `/mcp`, or the stdio proxy `cmd/duckparq-mcp`). They authenticate with revocable agent keys (`dpqa_...`, SQLite `agent_keys` table or `DUCKPARQ_AGENT_TOKEN`/`DUCKPARQ_AGENT_API_KEYS`) that `RequireReadAuth` accepts only for `GET` query routes and `POST /api/v1/query`. See [mcp.md](mcp.md).
+Local AI agents query the same API through a read-only MCP server (`internal/mcp`, mounted at `/mcp`, or the stdio proxy `cmd/duckparq-mcp`). They authenticate with revocable agent keys (`dpqa_...`, SQLite `agent_keys` table; there are no env-based keys) that `RequireReadAuth` accepts only for `GET` query routes and `POST /api/v1/query`. See [mcp.md](mcp.md).
 
 ### Service tags
 

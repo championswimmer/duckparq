@@ -87,12 +87,17 @@ assert(
   "service.duckparq must set DUCKPARQ_RETENTION=720h",
 );
 
-const duckparqIngestToken = templateDuckparq.variables?.DUCKPARQ_INGEST_TOKEN;
-assert(
-  duckparqIngestToken?.type === "raw" &&
-    Boolean(duckparqIngestToken.value.generator),
-  "service.duckparq must auto-provision DUCKPARQ_INGEST_TOKEN with a generator",
-);
+for (const removed of [
+  "DUCKPARQ_INGEST_TOKEN",
+  "DUCKPARQ_INGEST_API_KEYS",
+  "DUCKPARQ_AGENT_TOKEN",
+  "DUCKPARQ_AGENT_API_KEYS",
+]) {
+  assert(
+    templateDuckparq.variables?.[removed] === undefined,
+    `service.duckparq must not define ${removed}: env-based API keys are no longer supported`,
+  );
+}
 
 const templateCollector = template.servicesByAddress.get(
   "service.otel-collector",
@@ -115,13 +120,10 @@ assert(
   "service.otel-collector must target duckparq private domain on port 8080",
 );
 
-const collectorIngestToken =
-  templateCollector.variables?.DUCKPARQ_INGEST_TOKEN;
 assert(
-  collectorIngestToken?.type === "reference" &&
-    collectorIngestToken.resource === "service.duckparq" &&
-    collectorIngestToken.output === "DUCKPARQ_INGEST_TOKEN",
-  "service.otel-collector must reference service.duckparq DUCKPARQ_INGEST_TOKEN",
+  templateCollector.variables?.DUCKPARQ_INGEST_TOKEN !== undefined &&
+    templateCollector.variables.DUCKPARQ_INGEST_TOKEN.type !== "reference",
+  "service.otel-collector must take DUCKPARQ_INGEST_TOKEN as its own (pasted) named key, not a reference to duckparq",
 );
 
 // 2. Validate personal production Railway config (deploy/railway/production.ts)

@@ -18,6 +18,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/championswimmer/duckparq/internal/auth"
+	"github.com/championswimmer/duckparq/internal/auth/authtest"
 	"github.com/championswimmer/duckparq/internal/dashboards"
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/mcp"
@@ -59,7 +60,7 @@ func newMCPE2E(t *testing.T) *mcpE2E {
 	t.Cleanup(func() { _ = store.Close() })
 
 	authSvc := auth.NewService(store, time.Hour)
-	authSvc.ConfigureIngestAuth([]string{"mcp-e2e-ingest-key"})
+	authtest.SeedIngestKey(t, store, "mcp-e2e-ingest", "mcp-e2e-ingest-key")
 	buffer := ingest.NewBuffer(100000, time.Hour, engine)
 	registry := testRegistry(t, store)
 	dash, err := dashboards.NewStore(store.DB(), registry)

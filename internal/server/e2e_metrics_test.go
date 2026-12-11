@@ -22,6 +22,7 @@ import (
 
 	"github.com/championswimmer/duckparq/internal/aggregate"
 	"github.com/championswimmer/duckparq/internal/auth"
+	"github.com/championswimmer/duckparq/internal/auth/authtest"
 	"github.com/championswimmer/duckparq/internal/dashboards"
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/query"
@@ -36,7 +37,7 @@ type metricExplorerE2EPhase struct {
 	buffer *ingest.Buffer
 }
 
-func openMetricExplorerE2EPhase(t *testing.T, root, ingestToken string) *metricExplorerE2EPhase {
+func openMetricExplorerE2EPhase(t *testing.T, root, ingestToken string, seedKey bool) *metricExplorerE2EPhase {
 	t.Helper()
 	engine, err := storage.NewDuckLakeEngine(storage.DuckLakeOptions{
 		CatalogPath: filepath.Join(root, "catalog.ducklake"),
@@ -51,7 +52,9 @@ func openMetricExplorerE2EPhase(t *testing.T, root, ingestToken string) *metricE
 		t.Fatalf("NewSQLiteStore: %v", err)
 	}
 	authSvc := auth.NewService(store, time.Hour)
-	authSvc.ConfigureIngestAuth([]string{ingestToken})
+	if seedKey { // on reopen the key already persists in the auth DB
+		authtest.SeedIngestKey(t, store, "e2e-metrics", ingestToken)
+	}
 	buffer := ingest.NewBuffer(100, time.Hour, engine)
 	registry := testRegistry(t, store)
 	dashboardStore, err := dashboards.NewStore(store.DB(), registry)
@@ -170,7 +173,7 @@ func TestE2EMetricExplorerOTLPDatadogDiscoveryChartsAndReopen(t *testing.T) {
 	start := time.Date(2026, 12, 11, 6, 0, 0, 0, time.UTC)
 	end := start.Add(40 * time.Second)
 
-	phase := openMetricExplorerE2EPhase(t, root, ingestToken)
+	phase := openMetricExplorerE2EPhase(t, root, ingestToken, true)
 	defer func() {
 		if phase != nil {
 			_ = phase.close()
@@ -318,7 +321,7 @@ func TestE2EMetricExplorerOTLPDatadogDiscoveryChartsAndReopen(t *testing.T) {
 	}
 	phase = nil
 
-	phase = openMetricExplorerE2EPhase(t, root, ingestToken)
+	phase = openMetricExplorerE2EPhase(t, root, ingestToken, false)
 	adminCookies = loginMetricExplorerAdmin(t, phase, adminPassword)
 	assertMetricExplorerAPI(t, phase, adminCookies, start, end)
 	if err := phase.close(); err != nil {

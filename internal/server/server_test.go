@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/championswimmer/duckparq/internal/auth"
+	"github.com/championswimmer/duckparq/internal/auth/authtest"
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/query"
 	"github.com/championswimmer/duckparq/internal/storage"
@@ -33,11 +34,18 @@ func testRegistry(t *testing.T, store *auth.SQLiteStore) *tags.Registry {
 	return reg
 }
 
-// testIngestKey is the env-configured ingest key used by tests that need to write telemetry.
+// testIngestKey is the seeded DB ingest key used by tests that need to write telemetry.
 // Ingest authentication is always enforced, so every ingest request needs a key.
 const testIngestKey = "test-ingest-key"
 
 func newTestServerDeps(t *testing.T) (http.Handler, *ingest.Buffer, *auth.Service) {
+	t.Helper()
+	return newTestServerDepsWithKeys(t, true)
+}
+
+// newTestServerDepsWithKeys builds the test server; seedIngestKey controls whether the
+// shared testIngestKey exists in the auth DB (false = no keys at all, ingest fails closed).
+func newTestServerDepsWithKeys(t *testing.T, seedIngestKey bool) (http.Handler, *ingest.Buffer, *auth.Service) {
 	t.Helper()
 	engine := storage.NewMemoryStubEngine()
 	buf := ingest.NewBuffer(100, time.Second, engine)
@@ -51,7 +59,9 @@ func newTestServerDeps(t *testing.T) (http.Handler, *ingest.Buffer, *auth.Servic
 	api.SetIngestStats(buf)
 
 	authSvc := auth.NewService(authStore, time.Hour)
-	authSvc.ConfigureIngestAuth([]string{testIngestKey})
+	if seedIngestKey {
+		authtest.SeedIngestKey(t, authStore, "test-ingest", testIngestKey)
+	}
 	authHandler := auth.NewHandler(authSvc)
 	dd := ingest.NewDatadogHandler(buf)
 	return NewHandlerWithOptions(otlp, api, authHandler, Options{Datadog: dd}), buf, authSvc
@@ -454,7 +464,7 @@ func TestServerOTLPEndToEndIngestAndQuery(t *testing.T) {
 }
 
 func TestServerIngestAPIKeyAuth(t *testing.T) {
-	h, authSvc := newTestServer(t)
+	h, _ := newTestServer(t)
 
 	otlpPaths := []string{"/v1/traces", "/v1/metrics", "/v1/logs"}
 	postOTLP := func(headerName, headerVal string) {
@@ -511,23 +521,16 @@ func TestServerIngestAPIKeyAuth(t *testing.T) {
 		t.Fatalf("expected X-API-Key in Allow-Headers, got %q", optRec.Header().Get("Access-Control-Allow-Headers"))
 	}
 
-	// 2. Env key active
-	authSvc.ConfigureIngestAuth([]string{"collector-secret"})
+	// 2. Seeded DB key active
 	assertOTLP401("", "")
 	assertOTLP401("Authorization", "Bearer wrong")
 	assertOTLP401("X-API-Key", "wrong")
-	postOTLP("Authorization", "Bearer collector-secret")
-	postOTLP("X-API-Key", "collector-secret")
+	postOTLP("Authorization", "Bearer "+testIngestKey)
+	postOTLP("X-API-Key", testIngestKey)
 	assertHealth200()
 
-	// 3. Required=true with no keys rejects all ingest while health stays 200
-	authSvc.ConfigureIngestAuth(nil)
-	assertOTLP401("", "")
-	assertOTLP401("Authorization", "Bearer collector-secret")
-	assertHealth200()
-
-	// 4. SQLite-managed key lifecycle via admin HTTP endpoints
-	authSvc.ConfigureIngestAuth(nil)
+	// 3. Key lifecycle via admin HTTP endpoints (no keys at all is covered by
+	//    TestServerIngestRejectedWhenNoKeysConfigured)
 	setupReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/setup", strings.NewReader(`{"password":"admin-password-123"}`))
 	setupRec := httptest.NewRecorder()
 	h.ServeHTTP(setupRec, setupReq)
@@ -609,7 +612,7 @@ func TestServerBrowserCORSPreflightAndAllowedOrigins(t *testing.T) {
 		t.Cleanup(func() { _ = authStore.Close() })
 		api := query.NewAPI(engine, false, testRegistry(t, authStore))
 		authSvc := auth.NewService(authStore, time.Hour)
-		authSvc.ConfigureIngestAuth([]string{testIngestKey})
+		authtest.SeedIngestKey(t, authStore, "test-ingest", testIngestKey)
 		h := NewHandlerWithOptions(otlp, api, auth.NewHandler(authSvc), Options{
 			CORSAllowedOrigins: []string{"https://allowed.example.com", "http://localhost:5173"},
 		})
@@ -653,7 +656,7 @@ func TestServerBufferBackpressure429AndStatsEndpoints(t *testing.T) {
 	api := query.NewAPI(engine, false, testRegistry(t, authStore))
 	api.SetIngestStats(buf)
 	authSvc := auth.NewService(authStore, time.Hour)
-	authSvc.ConfigureIngestAuth([]string{testIngestKey})
+	authtest.SeedIngestKey(t, authStore, "test-ingest", testIngestKey)
 	h := NewHandler(otlp, api, auth.NewHandler(authSvc), "")
 
 	traceJSON := `{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"api"}}]},"scopeSpans":[{"spans":[{"traceId":"0102030405060708090a0b0c0d0e0f10","spanId":"0102030405060708","name":"op"}]}]}]}`
@@ -744,7 +747,7 @@ func TestServerDuckLakeFullFidelityEndToEnd(t *testing.T) {
 	api := query.NewAPI(engine, false, testRegistry(t, authStore))
 	api.SetIngestStats(buf)
 	authSvc := auth.NewService(authStore, time.Hour)
-	authSvc.ConfigureIngestAuth([]string{testIngestKey})
+	authtest.SeedIngestKey(t, authStore, "test-ingest", testIngestKey)
 	h := NewHandler(otlp, api, auth.NewHandler(authSvc), "")
 
 	// Ingest trace with exception event, status_message, and link
@@ -924,8 +927,7 @@ func TestServerDatadogEndToEndAndAuth(t *testing.T) {
 	api := query.NewAPI(engine, false, testRegistry(t, authStore))
 	api.SetIngestStats(buf)
 	authSvc := auth.NewService(authStore, time.Hour)
-	authSvc.ConfigureIngestAuth([]string{testIngestKey})
-	authSvc.ConfigureIngestAuth([]string{"dd-secret-key"})
+	authtest.SeedIngestKey(t, authStore, "dd-secret", "dd-secret-key")
 
 	h := NewHandlerWithOptions(otlp, api, auth.NewHandler(authSvc), Options{Datadog: dd})
 
@@ -1110,12 +1112,11 @@ func TestServerDatadogEndToEndAndAuth(t *testing.T) {
 }
 
 // TestServerIngestRejectedWhenNoKeysConfigured guards the fail-closed invariant:
-// with no env keys and no SQLite keys, no ingest route accepts a request, with or
+// with no keys in the auth DB, no ingest route accepts a request, with or
 // without credentials. There must be no "open" mode that a public deployment can
 // fall into by forgetting to configure a key.
 func TestServerIngestRejectedWhenNoKeysConfigured(t *testing.T) {
-	h, _, authSvc := newTestServerDeps(t)
-	authSvc.ConfigureIngestAuth(nil)
+	h, _, _ := newTestServerDepsWithKeys(t, false)
 
 	routes := []struct{ method, path string }{
 		{http.MethodPost, "/v1/traces"},

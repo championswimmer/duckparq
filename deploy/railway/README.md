@@ -18,7 +18,13 @@
 
 ### Secure-by-Default Ingest Auth
 
-duckparq always enforces ingest authentication (there is no open mode and no `DUCKPARQ_INGEST_AUTH_REQUIRED` switch). The template auto-provisions a shared `DUCKPARQ_INGEST_TOKEN`, and wires `otel-collector` to reference `ref(duckparq, "DUCKPARQ_INGEST_TOKEN")`. This keeps public `/v1/{traces,metrics,logs}` and Datadog HTTP intake locked down out of the box while ensuring `otel-collector` stays authenticated even as you create per-app database ingest keys in the **Connect** tab of the web UI.
+duckparq always enforces ingest authentication (there is no open mode and no `DUCKPARQ_INGEST_AUTH_REQUIRED` switch), and every key is a **named, revocable key stored in the auth DB**: there are no env-based server keys. A fresh deploy therefore rejects all ingest until you:
+
+1. Open the duckparq URL and set the admin password (first visit).
+2. Create an ingest key named `otel-collector` in the **Connect** tab (or `POST /api/v1/auth/ingest-keys`).
+3. Paste it into the `otel-collector` service's `DUCKPARQ_INGEST_TOKEN` variable and redeploy that service.
+
+Create one named key per app or collector, and revoke any of them individually in the UI.
 
 ## Usage
 

@@ -86,11 +86,10 @@ without putting credentials in the command history:
 
 ```bash
 export DUCKPARQ_URL=https://app.duckparq.com
-read -rsp "Ingest token: " DUCKPARQ_INGEST_TOKEN && echo
 read -rsp "Admin password: " DUCKPARQ_ADMIN_PASSWORD && echo
-export DUCKPARQ_INGEST_TOKEN DUCKPARQ_ADMIN_PASSWORD
-scripts/smoke-hosted-trace.sh
-unset DUCKPARQ_INGEST_TOKEN DUCKPARQ_ADMIN_PASSWORD
+export DUCKPARQ_ADMIN_PASSWORD
+scripts/smoke-hosted-trace.sh   # mints a short-lived named ingest key, then revokes it
+unset DUCKPARQ_ADMIN_PASSWORD
 ```
 
 The script prints the fresh trace ID, both service names, and an exact
@@ -134,8 +133,6 @@ See [docs/mcp.md](docs/mcp.md) for Codex and agy setup, the stdio proxy (`duckpa
 | `DUCKPARQ_DUCKDB_EXTENSION_DIR` | `""` (`/app/extensions` in Docker) | Pre-installed DuckDB `httpfs` + `ducklake` extension directory |
 | `DUCKPARQ_AUTH_DB_PATH` | `<dir(DUCKPARQ_DB_PATH)>/duckparq_auth.db` | Embedded SQLite path for salted password hashes and sessions |
 | `DUCKPARQ_ADMIN_PASSWORD` | `""` | Optional initial admin password (insecure plaintext env var; leave unset for recommended Trust-on-First-Use UI setup) |
-| `DUCKPARQ_INGEST_TOKEN` / `DUCKPARQ_INGEST_API_KEYS` | `""` | Ingest-only API key(s) (comma list for the latter); can also be created in the UI |
-| `DUCKPARQ_AGENT_TOKEN` / `DUCKPARQ_AGENT_API_KEYS` | `""` | Read-only agent key(s) for MCP and the query API (comma list for the latter); can also be created in the UI |
 | `DUCKPARQ_SESSION_TTL` | `168h` (`7d`) | Admin session cookie lifetime |
 | `DUCKPARQ_FLUSH_INTERVAL` | `1m` | In-memory buffer flush cadence to DuckLake |
 | `DUCKPARQ_FLUSH_MAX_BATCH` | `5000` | Max records buffered before immediate flush |

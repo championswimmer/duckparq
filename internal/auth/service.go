@@ -29,20 +29,16 @@ const (
 	agentKeyTokenPrefix      = "dpqa_"
 	agentKeyDisplayPrefixLen = 12
 	maxAgentKeyNameLen       = 128
-
-	envKeyFingerprintLen = 8
 )
 
 // Service coordinates single-admin onboarding, env-var bootstrapping, login, sessions,
 // and OTLP ingest API key management.
 type Service struct {
-	store               Store
-	sessionTTL          time.Duration
-	mu                  sync.RWMutex
-	envPasswordActive   bool
-	envIngestKeyDigests [][]byte
-	envAgentKeyDigests  [][]byte
-	now                 func() time.Time
+	store             Store
+	sessionTTL        time.Duration
+	mu                sync.RWMutex
+	envPasswordActive bool
+	now               func() time.Time
 }
 
 // NewService constructs an auth Service backed by store.
@@ -226,101 +222,16 @@ func (s *Service) Logout(ctx context.Context, rawToken string) error {
 	return s.store.DeleteSessionByTokenHash(ctx, hashToken(rawToken))
 }
 
-// ConfigureIngestAuth configures static environment ingest API keys.
-// Ingest authentication is always enforced: a request is accepted only if it
-// carries a key matching an env key or a non-revoked SQLite key. There is no
-// open mode, so with zero keys configured every ingest request is rejected.
-// Only SHA-256 digests are retained in memory; raw tokens are discarded immediately.
-func (s *Service) ConfigureIngestAuth(envKeys []string) {
-	digests := envKeyDigests(envKeys)
-	s.mu.Lock()
-	s.envIngestKeyDigests = digests
-	s.mu.Unlock()
-}
-
-// envKeyDigests trims, dedupes, and SHA-256 digests static environment keys.
-func envKeyDigests(envKeys []string) [][]byte {
-	seen := make(map[[sha256.Size]byte]struct{}, len(envKeys))
-	var digests [][]byte
-	for _, raw := range envKeys {
-		trimmed := strings.TrimSpace(raw)
-		if trimmed == "" {
-			continue
-		}
-		sum := sha256.Sum256([]byte(trimmed))
-		if _, exists := seen[sum]; exists {
-			continue
-		}
-		seen[sum] = struct{}{}
-		digest := make([]byte, sha256.Size)
-		copy(digest, sum[:])
-		digests = append(digests, digest)
-	}
-	return digests
-}
-
-// matchesEnvDigest reports whether sum equals any digest, comparing all of them in constant time.
-func matchesEnvDigest(sum [sha256.Size]byte, digests [][]byte) bool {
-	var matched int
-	for _, d := range digests {
-		matched |= subtle.ConstantTimeCompare(sum[:], d)
-	}
-	return matched == 1
-}
-
-// EnvKey describes a static environment-configured API key without exposing it.
-// Fingerprint is the first 8 hex chars of the token's SHA-256 digest, which the
-// operator can reproduce with `printf %s "$TOKEN" | sha256sum | cut -c1-8`.
-type EnvKey struct {
-	Fingerprint string `json:"fingerprint"`
-}
-
-func envKeyInfos(digests [][]byte) []EnvKey {
-	out := make([]EnvKey, 0, len(digests))
-	for _, d := range digests {
-		out = append(out, EnvKey{Fingerprint: hex.EncodeToString(d)[:envKeyFingerprintLen]})
-	}
-	return out
-}
-
-// EnvIngestKeys lists the environment-configured ingest keys by fingerprint only.
-func (s *Service) EnvIngestKeys() []EnvKey {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return envKeyInfos(s.envIngestKeyDigests)
-}
-
-// EnvAgentKeys lists the environment-configured agent keys by fingerprint only.
-func (s *Service) EnvAgentKeys() []EnvKey {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return envKeyInfos(s.envAgentKeyDigests)
-}
-
-// EnvIngestKeyCount returns the number of unique environment-configured ingest keys.
-func (s *Service) EnvIngestKeyCount() int {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return len(s.envIngestKeyDigests)
-}
-
-// VerifyIngestToken validates an OTLP ingest API key against environment-configured
-// keys and persisted SQLite ingest keys using SHA-256 digests and constant-time checks.
+// VerifyIngestToken validates an OTLP ingest API key against persisted SQLite ingest
+// keys using SHA-256 digests and constant-time checks. The key is looked up on every call
+// (no caching), so revocation takes effect on the very next request.
 func (s *Service) VerifyIngestToken(ctx context.Context, rawToken string) error {
 	// Fail closed: an empty token is never valid, whether or not any keys exist.
 	if rawToken == "" {
 		return ErrInvalidCredentials
 	}
 
-	s.mu.RLock()
-	envDigests := s.envIngestKeyDigests
-	s.mu.RUnlock()
-
-	sum := sha256.Sum256([]byte(rawToken))
-	if matchesEnvDigest(sum, envDigests) {
-		return nil
-	}
-	return s.verifyStoredIngestKey(ctx, hex.EncodeToString(sum[:]))
+	return s.verifyStoredIngestKey(ctx, hashToken(rawToken))
 }
 
 func (s *Service) verifyStoredIngestKey(ctx context.Context, tokenHash string) error {
@@ -386,24 +297,7 @@ func (s *Service) RevokeIngestKey(ctx context.Context, id string) (IngestKey, er
 	return s.store.RevokeIngestKey(ctx, trimmedID, s.now())
 }
 
-// ConfigureAgentAuth configures static environment agent API keys (read-only credentials).
-// Only SHA-256 digests are retained in memory; raw tokens are discarded immediately.
-func (s *Service) ConfigureAgentAuth(envKeys []string) {
-	digests := envKeyDigests(envKeys)
-	s.mu.Lock()
-	s.envAgentKeyDigests = digests
-	s.mu.Unlock()
-}
-
-// EnvAgentKeyCount returns the number of unique environment-configured agent keys.
-func (s *Service) EnvAgentKeyCount() int {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return len(s.envAgentKeyDigests)
-}
-
-// VerifyAgentToken validates an agent API key against environment-configured keys and
-// persisted SQLite agent keys. The stored key is looked up on every call (no caching),
+// VerifyAgentToken validates an agent API key against persisted SQLite agent keys. The stored key is looked up on every call (no caching),
 // so revocation takes effect on the very next request. Any invalid, unknown, or revoked
 // token yields ErrInvalidCredentials.
 func (s *Service) VerifyAgentToken(ctx context.Context, rawToken string) error {
@@ -411,16 +305,7 @@ func (s *Service) VerifyAgentToken(ctx context.Context, rawToken string) error {
 		return ErrInvalidCredentials
 	}
 
-	s.mu.RLock()
-	envDigests := s.envAgentKeyDigests
-	s.mu.RUnlock()
-
-	sum := sha256.Sum256([]byte(rawToken))
-	if matchesEnvDigest(sum, envDigests) {
-		return nil
-	}
-
-	tokenHash := hex.EncodeToString(sum[:])
+	tokenHash := hashToken(rawToken)
 	key, err := s.store.GetAgentKeyByTokenHash(ctx, tokenHash)
 	if errors.Is(err, ErrNotFound) {
 		return ErrInvalidCredentials

@@ -65,7 +65,7 @@ exporters:
     compression: gzip
     headers:
       # Sends Authorization: Bearer <token>. duckparq always enforces ingest auth, so
-      # DUCKPARQ_INGEST_TOKEN must be set here and match a key configured in duckparq.
+      # DUCKPARQ_INGEST_TOKEN must be an active, named ingest key created in duckparq (Connect page).
       Authorization: "Bearer ${env:DUCKPARQ_INGEST_TOKEN}"
     retry_on_failure:
       enabled: true

@@ -5,7 +5,6 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 : "${DUCKPARQ_URL:?set DUCKPARQ_URL to the deployed app origin, for example https://app.duckparq.com}"
-: "${DUCKPARQ_INGEST_TOKEN:?set DUCKPARQ_INGEST_TOKEN to an active ingest key}"
 : "${DUCKPARQ_ADMIN_PASSWORD:?set DUCKPARQ_ADMIN_PASSWORD to the admin password}"
 
 DUCKPARQ_URL="${DUCKPARQ_URL%/}"
@@ -32,6 +31,23 @@ if [[ "$login_code" != "200" ]]; then
   echo "admin login failed with HTTP ${login_code}" >&2
   exit 1
 fi
+
+# Mint a short-lived, named ingest key for this run and revoke it on exit.
+key_code="$(curl -sS -o "${TMP_DIR}/key.json" -w '%{http_code}' -b "$COOKIE_JAR" \
+  -X POST "${DUCKPARQ_URL}/api/v1/auth/ingest-keys" \
+  -H 'Content-Type: application/json' \
+  --data "{\"name\":\"hosted-trace-smoke-${RUN_ID}\"}")"
+if [[ "$key_code" != "201" ]]; then
+  echo "creating a smoke ingest key failed with HTTP ${key_code}" >&2
+  exit 1
+fi
+DUCKPARQ_INGEST_TOKEN="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' "${TMP_DIR}/key.json")"
+SMOKE_KEY_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["key"]["id"])' "${TMP_DIR}/key.json")"
+revoke_smoke_key() {
+  curl -sS -o /dev/null -b "$COOKIE_JAR" -X DELETE "${DUCKPARQ_URL}/api/v1/auth/ingest-keys/${SMOKE_KEY_ID}" || true
+  rm -rf "$TMP_DIR"
+}
+trap revoke_smoke_key EXIT
 
 post_span() {
   local service="$1"
