@@ -452,7 +452,8 @@ func TestDuckLakeRetentionCompactionExpireCleanup(t *testing.T) {
 	cutoff := now.Add(-30 * 24 * time.Hour)
 	cutoffDayStart := time.Date(cutoff.Year(), cutoff.Month(), cutoff.Day(), 0, 0, 0, 0, time.UTC)
 	offset := time.Hour
-	if cutoff.Sub(cutoffDayStart) < 2*time.Hour {
+	// Keep both spans on the cutoff's UTC day even when the test runs within 2h of midnight.
+	if sinceStart := cutoff.Sub(cutoffDayStart); sinceStart < 2*time.Hour || sinceStart > 22*time.Hour {
 		offset = 2 * time.Minute
 	}
 	cutoffDayBefore := cutoff.Add(-offset)
