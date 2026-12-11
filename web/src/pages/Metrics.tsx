@@ -32,8 +32,8 @@ import {
 } from "../lib/metrics";
 import { fetchServices, type ServiceDetail } from "../lib/tags";
 
-const fieldClass = "dp-input min-w-0 rounded-md";
-const secondaryButton = "dp-btn-secondary rounded-md";
+const fieldClass = "dp-input min-w-0";
+const secondaryButton = "dp-btn-secondary";
 
 interface Props {
   location: MetricLocation;
@@ -179,7 +179,7 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="dp-eyebrow">
-            03 // Time-Series Metrics
+            Investigate · Metrics
           </p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-dp-heading">
             Metrics Explorer
@@ -201,7 +201,7 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
         </div>
       </div>
 
-      <div className="dp-card p-3">
+      <div className="dp-toolbar">
         <form aria-label="Metric search" onSubmit={submitSearch}>
           <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-12">
             <label className="grid min-w-0 gap-1 text-xs text-dp-secondary lg:col-span-5">
@@ -272,9 +272,9 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
         </p>
       </div>
 
-      <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(16rem,0.34fr)_minmax(0,1fr)]">
-        <aside className="dp-card min-w-0 overflow-hidden">
-          <div className="border-b border-dp-subtle px-4 py-3">
+      <div className="grid min-w-0 border-y border-dp-subtle lg:grid-cols-[minmax(16rem,0.34fr)_minmax(0,1fr)]">
+        <aside className="min-w-0 border-b border-dp-subtle lg:border-r lg:border-b-0">
+          <div className="border-b border-dp-subtle px-3 py-3">
             <h2 className="text-sm font-semibold text-dp-heading">Metric catalog</h2>
             <p className="mt-0.5 font-mono text-[10px] text-dp-muted">
               {discoveryLoading ? "Searching…" : `${metrics.length} metric shapes`}
@@ -334,7 +334,7 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
                     type="button"
                     aria-pressed={selected}
                     onClick={() => onLocationChange(metricLocation(metric, location))}
-                    className={`block w-full border-b border-dp-subtle px-4 py-3 text-left transition last:border-b-0 ${
+                    className={`block w-full border-b border-dp-subtle px-3 py-3 text-left transition last:border-b-0 ${
                       selected ? "bg-dp-mist-soft" : "hover:bg-dp-elevated/60"
                     }`}
                   >
@@ -367,7 +367,7 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
           )}
         </aside>
 
-        <div className="min-w-0 space-y-4">
+        <div className="min-w-0 space-y-5 py-4 lg:py-4 lg:pl-6">
           {!location.metric ? (
             <EmptyPanel
               icon={<SlidersHorizontal className="h-5 w-5 text-dp-muted" />}
@@ -422,7 +422,7 @@ function MetricConfiguration({
 
   const dimensionKeys = metric.dimension_keys;
   return (
-    <div className="dp-card min-w-0 p-4">
+    <div className="min-w-0 border-b border-dp-subtle pb-5">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="truncate font-mono text-sm font-semibold text-dp-heading">{metric.name}</h2>
@@ -432,7 +432,7 @@ function MetricConfiguration({
             {metric.monotonic == null ? "" : ` · monotonic ${metric.monotonic}`}
           </p>
         </div>
-        <span className="rounded-md border border-dp-subtle bg-dp-inset px-2 py-1 font-mono text-[10px] text-dp-muted">
+        <span className="font-mono text-[10px] tabular-nums text-dp-muted">
           {formatTimestamp(metric.last_seen)}
         </span>
       </div>
@@ -535,7 +535,7 @@ function MetricConfiguration({
         )}
       </div>
       {metric.truncated && (
-        <p className="mt-3 rounded-md border border-dp-warn-border bg-dp-warn-bg px-3 py-2 text-xs text-dp-warn-ink">
+        <p className="dp-alert-warn mt-3 px-3 py-2">
           Discovery metadata was abbreviated: some services or dimension values may not be listed.
         </p>
       )}
@@ -561,7 +561,7 @@ function QueryPanel({
   if (error) {
     const broad = error.status === 422;
     return (
-      <div className="rounded-xl border border-dp-err-border bg-dp-err-bg p-5">
+      <div className="dp-alert-err p-5">
         <h2 className="text-sm font-semibold text-dp-err-ink">
           {broad ? "Query is too broad" : "Metric series could not be loaded"}
         </h2>
@@ -572,7 +572,7 @@ function QueryPanel({
   }
   if (loading || !result) {
     return (
-      <div role="status" className="dp-card flex min-h-72 items-center justify-center gap-2 text-sm text-dp-secondary">
+      <div role="status" className="flex min-h-72 items-center justify-center gap-2 text-sm text-dp-secondary">
         <RefreshCw className="h-4 w-4 animate-spin" />
         Loading metric series…
       </div>
@@ -608,12 +608,12 @@ function QueryPanel({
         height={300}
       />
       {result.truncated && (
-        <p role="status" className="rounded-md border border-dp-warn-border bg-dp-warn-bg px-3 py-2 text-xs text-dp-warn-ink">
+        <p role="status" className="dp-alert-warn px-3 py-2">
           Showing the 10 highest-ranked series. Narrow the window or add filters to see the rest.
         </p>
       )}
       {result.notices?.map((notice) => (
-        <p key={notice} role="note" className="rounded-md border border-dp-warn-border bg-dp-warn-bg px-3 py-2 text-xs text-dp-warn-ink">
+        <p key={notice} role="note" className="dp-alert-warn px-3 py-2">
           {notice}
         </p>
       ))}
@@ -624,8 +624,8 @@ function QueryPanel({
 
 function PointTable({ result, unit }: { result: MetricTimeseriesResponse; unit: string }) {
   return (
-    <details className="dp-card overflow-hidden">
-      <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-dp-secondary focus:outline-none focus:ring-2 focus:ring-inset focus:ring-dp-focus">
+    <details className="overflow-hidden border-y border-dp-subtle">
+      <summary className="cursor-pointer py-3 text-sm font-medium text-dp-secondary focus:outline-none focus:ring-2 focus:ring-inset focus:ring-dp-focus">
         Accessible point values
         <ChevronDown className="ml-1 inline h-3.5 w-3.5" />
       </summary>
@@ -692,7 +692,7 @@ function EmptyPanel({
   loading?: boolean;
 }) {
   return (
-    <div className="dp-card flex min-h-72 flex-col items-center justify-center px-6 py-10 text-center">
+    <div className="flex min-h-72 flex-col items-center justify-center px-6 py-10 text-center">
       {loading ? <RefreshCw className="h-5 w-5 animate-spin text-dp-muted" /> : icon}
       <h2 className="mt-3 text-sm font-medium text-dp-primary">{title}</h2>
       <p className="mt-1 max-w-md text-xs leading-relaxed text-dp-secondary">{description}</p>

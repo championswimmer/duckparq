@@ -53,7 +53,7 @@ export function Connect() {
   return (
     <div className="space-y-6">
       <div>
-        <p className="dp-eyebrow">05 // Connect</p>
+        <p className="dp-eyebrow">Config · Connect</p>
         <h1 className="mt-1 text-xl font-semibold tracking-tight text-dp-heading">Connect</h1>
         <p className="mt-1 text-sm text-dp-secondary">
           Manage telemetry ingestion keys and read-only MCP agent access for{" "}
@@ -64,7 +64,7 @@ export function Connect() {
       <div
         role="tablist"
         aria-label="Connect subsections"
-        className="grid grid-cols-2 gap-1.5 rounded-xl border border-dp-subtle bg-dp-surface p-1.5 sm:inline-grid sm:min-w-[22rem]"
+        className="flex items-stretch gap-5 border-b border-dp-subtle"
       >
         {TABS.map((tab, index) => {
           const isSelected = activeTab === tab.id;
@@ -86,13 +86,13 @@ export function Connect() {
               tabIndex={isSelected ? 0 : -1}
               onClick={() => setActiveTab(tab.id)}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
-              className={`inline-flex items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm transition duration-150 focus-visible:border-dp-focus focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none ${
+              className={`-mb-px inline-flex items-center gap-2 rounded-t border-b-2 px-1 py-2.5 text-sm transition duration-150 focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none ${
                 isSelected
-                  ? "border-dp-nav-active-border bg-dp-nav-active font-medium text-dp-nav-active-ink"
-                  : "border-transparent text-dp-secondary hover:bg-dp-elevated hover:text-dp-primary"
+                  ? "border-dp-accent font-medium text-dp-heading"
+                  : "border-transparent text-dp-secondary hover:text-dp-primary"
               }`}
             >
-              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <Icon className={`h-4 w-4 shrink-0 ${isSelected ? "text-dp-accent-ink" : ""}`} aria-hidden="true" />
               <span>{tab.label}</span>
               {hasPendingOrRevealed && (
                 <span

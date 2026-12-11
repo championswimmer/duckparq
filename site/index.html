@@ -119,7 +119,7 @@
 
       <main>
         <section class="hero">
-          <p class="eyebrow">00 // Observability for side projects</p>
+          <p class="eyebrow">Observability for side projects</p>
           <h1>Datadog-style observability, without the ClickHouse hassle.</h1>
           <p class="hero-subtitle">
             <strong>duckparq</strong> is a small, self-contained telemetry tool
@@ -142,8 +142,8 @@
         </section>
 
         <section class="features" aria-label="Key capabilities">
-          <article class="feature-card">
-            <span class="feature-index">01 // ZERO CLUSTER OPS</span>
+          <article class="feature-item">
+            <span class="feature-kicker">Zero cluster ops</span>
             <h2>No ClickHouse or Kafka</h2>
             <p>
               A single Go binary with an in-memory buffer and embedded DuckDB for
@@ -151,8 +151,8 @@
             </p>
           </article>
 
-          <article class="feature-card">
-            <span class="feature-index">02 // DROP-IN INGEST</span>
+          <article class="feature-item">
+            <span class="feature-kicker">Drop-in ingest</span>
             <h2>OTel &amp; Datadog Ready</h2>
             <p>
               Ingests OTLP (gRPC &amp; HTTP), Datadog traces (8126), and
@@ -160,8 +160,8 @@
             </p>
           </article>
 
-          <article class="feature-card">
-            <span class="feature-index">03 // COLD STORAGE</span>
+          <article class="feature-item">
+            <span class="feature-kicker">Cold storage</span>
             <h2>Parquet on Object Storage</h2>
             <p>
               Archives Hive-partitioned Parquet straight to Tigris, Cloudflare
@@ -170,16 +170,15 @@
           </article>
         </section>
 
-        <div class="pipeline" aria-label="Telemetry pipeline">
+        <section class="pipeline" aria-label="Telemetry pipeline">
           <span class="pipeline-label">Pipeline</span>
-          <span class="pipeline-step">OTel / Datadog</span>
-          <span class="pipeline-arrow" aria-hidden="true">-&gt;</span>
-          <span class="pipeline-step">Go + DuckDB (hot)</span>
-          <span class="pipeline-arrow" aria-hidden="true">-&gt;</span>
-          <span class="pipeline-step">Parquet on S3 (cold)</span>
-          <span class="pipeline-arrow" aria-hidden="true">-&gt;</span>
-          <span class="pipeline-step">uPlot UI</span>
-        </div>
+          <ol class="pipeline-flow">
+            <li><span class="pipeline-stage">OTel / Datadog</span></li>
+            <li><span class="pipeline-stage">Go + DuckDB</span> <span class="pipeline-role">(hot)</span></li>
+            <li><span class="pipeline-stage">Parquet on S3</span> <span class="pipeline-role">(cold)</span></li>
+            <li><span class="pipeline-stage">uPlot UI</span></li>
+          </ol>
+        </section>
       </main>
 
       <footer class="site-footer">

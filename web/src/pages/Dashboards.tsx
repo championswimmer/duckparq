@@ -75,7 +75,7 @@ export function DashboardList({ axes, query, onServices, onOpen }: ListProps) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="dp-eyebrow">
-            01 // Dashboards
+            Visualize · Dashboards
           </p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-dp-heading">Your dashboards</h1>
         </div>
@@ -110,7 +110,7 @@ export function DashboardList({ axes, query, onServices, onOpen }: ListProps) {
       ) : !dashboards ? (
         <p role="status" className="text-sm text-dp-secondary">Loading dashboards…</p>
       ) : dashboards.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-dp-default bg-dp-surface px-6 py-14 text-center">
+        <div className="dp-empty">
           <LayoutDashboard className="mx-auto h-7 w-7 text-dp-muted" />
           <h2 className="mt-4 text-base font-semibold text-dp-heading">No dashboards yet</h2>
           <p className="mt-1 text-sm text-dp-secondary">Create one, then add line, stat and table widgets.</p>
@@ -121,7 +121,7 @@ export function DashboardList({ axes, query, onServices, onOpen }: ListProps) {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {dashboards.map((dashboard) => (
-            <article key={dashboard.id} className="dp-card flex min-h-44 flex-col p-4">
+            <article key={dashboard.id} className="dp-card flex min-h-44 flex-col p-4 transition duration-150 hover:border-dp-default">
               <div className="flex items-start justify-between gap-3">
                 <button type="button" onClick={() => onOpen(dashboard.id)} className="min-w-0 text-left">
                   <h2 className="truncate font-semibold text-dp-heading hover:text-dp-accent-ink">{dashboard.name}</h2>
@@ -140,7 +140,7 @@ export function DashboardList({ axes, query, onServices, onOpen }: ListProps) {
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {Object.entries(dashboard.tags).map(([axis, value]) => (
-                  <span key={axis} className="rounded-full border border-dp-subtle bg-dp-mist-soft px-2 py-0.5 font-mono text-[10px] text-dp-mist-ink">
+                  <span key={axis} className="rounded border border-dp-subtle bg-dp-mist-soft px-2 py-0.5 font-mono text-[10px] text-dp-mist-ink">
                     {axis}:{value}
                   </span>
                 ))}
@@ -242,7 +242,7 @@ export function DashboardView({ id, axes, query, onServices, onBack }: ViewProps
 
   return (
     <section className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-dp-subtle pb-4">
         <div>
           <button type="button" onClick={onBack} className="mb-2 inline-flex items-center gap-1.5 text-xs text-dp-secondary hover:text-dp-primary">
             <ArrowLeft className="h-3.5 w-3.5" /> All dashboards
@@ -252,14 +252,14 @@ export function DashboardView({ id, axes, query, onServices, onBack }: ViewProps
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-xs text-dp-secondary">
             Range
-            <select value={range} onChange={(event) => setRange(event.target.value as DashboardRange)} className="rounded-md border border-dp-default bg-dp-inset px-2.5 py-1.5 font-mono text-xs text-dp-primary">
+            <select value={range} onChange={(event) => setRange(event.target.value as DashboardRange)} className="dp-input w-auto py-1 font-mono text-xs">
               <option value="1h">1h</option>
               <option value="6h">6h</option>
               <option value="24h">24h</option>
               <option value="7d">7d</option>
             </select>
           </label>
-          <button type="button" onClick={() => setRefreshRevision((value) => value + 1)} aria-label="Refresh dashboard" className="rounded-md border border-dp-default p-2 text-dp-secondary hover:bg-dp-elevated">
+          <button type="button" onClick={() => setRefreshRevision((value) => value + 1)} aria-label="Refresh dashboard" className="dp-btn-secondary p-2">
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
           <button type="button" onClick={() => setEditing((value) => !value)} className="dp-btn-secondary px-3">
@@ -295,7 +295,7 @@ export function DashboardView({ id, axes, query, onServices, onBack }: ViewProps
           </div>
         ))}
         {!dashboard.widgets.length && (
-          <div className="col-span-full rounded-xl border border-dashed border-dp-default bg-dp-surface px-6 py-16 text-center">
+          <div className="col-span-full dp-empty">
             <p className="text-sm font-medium text-dp-heading">This dashboard has no widgets</p>
             <p className="mt-1 text-xs text-dp-secondary">Add a line, stat or table widget to begin.</p>
             <button type="button" onClick={() => setWidgetEditor("new")} className="dp-btn-primary mt-4 px-3 text-xs">Add widget</button>
@@ -365,8 +365,8 @@ function DashboardEditor({
 
   return (
     <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-dp-canvas/95 p-4 sm:pt-20">
-      <form onSubmit={submit} className="dp-card w-full max-w-lg p-5">
-        <div className="flex items-start justify-between">
+      <form onSubmit={submit} className="dp-modal-card w-full max-w-lg p-5">
+        <div className="flex items-start justify-between border-b border-dp-subtle pb-3">
           <h2 className="font-semibold text-dp-heading">{dashboard ? "Edit dashboard" : "New dashboard"}</h2>
           <button type="button" onClick={onCancel} aria-label="Close dashboard editor" className="rounded p-1 text-dp-secondary hover:bg-dp-elevated"><X className="h-4 w-4" /></button>
         </div>
@@ -402,7 +402,7 @@ function DashboardEditor({
           </div>
         </fieldset>
         {error && <p role="alert" className="mt-3 text-sm text-dp-err-ink">{error}</p>}
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-5 flex justify-end gap-2 border-t border-dp-subtle pt-4">
           <button type="button" onClick={onCancel} className="dp-btn-secondary px-3 text-sm">Cancel</button>
           <button disabled={busy} className="dp-btn-primary px-3">{busy ? "Saving…" : "Save"}</button>
         </div>

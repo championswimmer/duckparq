@@ -36,18 +36,18 @@ export function Overview() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="dp-eyebrow">
-            01 // Telemetry Overview
+            Telemetry Overview
           </p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-dp-heading">
             Storage &amp; Ingest Summary
           </h1>
         </div>
-        <span className="rounded-full border border-dp-subtle bg-dp-surface px-2.5 py-1 font-mono text-[11px] text-dp-secondary">
+        <span className="font-mono text-[11px] text-dp-muted">
           Demo dataset · 30s bucket
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="dp-stat-strip sm:grid-cols-3">
         <StatCard
           label="Buffered / Hot Tier"
           value="DuckDB"
@@ -91,21 +91,21 @@ export function Overview() {
         />
       </div>
 
-      <div className="dp-card flex flex-wrap items-center gap-2.5 px-4 py-3 font-mono text-xs text-dp-heading">
-        <span className="dp-eyebrow mr-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-y border-dp-subtle py-3 font-mono text-xs text-dp-heading">
+        <span className="dp-label mr-1">
           Pipeline
         </span>
         <span>OTel / Datadog</span>
         <span aria-hidden="true" className="text-dp-mist-ink">
-          -&gt;
+          →
         </span>
         <span>Go + DuckDB (hot)</span>
         <span aria-hidden="true" className="text-dp-mist-ink">
-          -&gt;
+          →
         </span>
         <span>Parquet on S3 (cold)</span>
         <span aria-hidden="true" className="text-dp-mist-ink">
-          -&gt;
+          →
         </span>
         <span>uPlot UI</span>
       </div>
@@ -125,7 +125,7 @@ function StatCard({
   dotClass: string;
 }) {
   return (
-    <div className="dp-card p-5">
+    <div className="py-4 sm:px-5 sm:first:pl-0 sm:last:pr-0">
       <div className="flex items-center justify-between gap-2">
         <p className="dp-label">
           {label}

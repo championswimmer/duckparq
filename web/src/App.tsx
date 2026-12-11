@@ -318,7 +318,7 @@ export function App() {
           <ThemeToggle />
         </div>
         <div className="dp-modal-card w-full max-w-md p-6 text-center sm:p-8">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-dp-subtle bg-dp-inset">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-md border border-dp-subtle bg-dp-inset">
             <WifiOff className="h-5 w-5 text-dp-accent-ink" />
           </div>
           <h1 className="mt-4 text-lg font-semibold tracking-tight text-dp-heading">
@@ -359,17 +359,17 @@ export function App() {
   return (
     <div className="min-h-screen bg-dp-canvas text-dp-primary">
       <header className="sticky top-0 z-20 border-b border-dp-subtle bg-dp-surface/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2.5 px-4 pt-3 sm:px-6">
           <div className="flex items-center gap-2.5">
             <BrandMark size="sm" />
-            <span className="rounded-full border border-dp-default bg-dp-elevated px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink">
+            <span className="rounded border border-dp-subtle bg-dp-inset px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-dp-muted">
               skeleton
             </span>
           </div>
 
           <nav
             aria-label="Primary navigation"
-            className="order-3 flex w-full items-stretch gap-3 overflow-x-auto border-t border-dp-subtle pt-2.5"
+            className="order-3 flex w-full items-stretch gap-3 overflow-x-auto border-t border-dp-subtle pt-1"
           >
             {NAV_GROUPS.map((group, groupIndex) => (
               <div
@@ -378,7 +378,7 @@ export function App() {
                   groupIndex > 0 ? "border-l border-dp-subtle pl-3" : ""
                 }`}
               >
-                <span className="hidden pr-1 font-mono text-[9px] font-medium uppercase tracking-[0.12em] text-dp-muted lg:inline">
+                <span className="hidden pr-1.5 font-mono text-[9px] font-medium uppercase tracking-[0.12em] text-dp-muted lg:inline">
                   {group.label}
                 </span>
                 {group.items.map((item) => {
@@ -390,13 +390,13 @@ export function App() {
                       href={appRoutePath(item.id)}
                       onClick={(event) => handleNavClick(event, item.id)}
                       aria-current={isActive ? "page" : undefined}
-                      className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm transition duration-150 ${
+                      className={`-mb-px flex shrink-0 items-center gap-1.5 rounded-t border-b-2 px-2 py-2 text-sm transition duration-150 focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none ${
                         isActive
-                          ? "border-dp-nav-active-border bg-dp-nav-active font-medium text-dp-nav-active-ink"
-                          : "border-transparent text-dp-secondary hover:bg-dp-elevated hover:text-dp-primary"
+                          ? "border-dp-accent font-medium text-dp-heading"
+                          : "border-transparent text-dp-secondary hover:text-dp-primary"
                       }`}
                     >
-                      <Icon className="h-4 w-4" />
+                      <Icon className={`h-4 w-4 ${isActive ? "text-dp-accent-ink" : ""}`} />
                       <span>{item.label}</span>
                     </a>
                   );
@@ -405,8 +405,8 @@ export function App() {
             ))}
           </nav>
 
-          <div className="order-2 flex items-center gap-2.5 text-xs">
-            <div className="hidden items-center gap-2 rounded-full border border-dp-subtle bg-dp-inset px-2.5 py-1 sm:inline-flex">
+          <div className="order-2 flex items-center gap-3 text-xs">
+            <div className="hidden items-center gap-2 sm:inline-flex">
               <span
                 className={`h-2 w-2 rounded-full ${
                   health?.status === "ok" ? "bg-dp-ok" : "bg-dp-muted"
@@ -425,7 +425,7 @@ export function App() {
               type="button"
               onClick={() => void handleLogout()}
               disabled={loggingOut}
-              className="dp-btn-secondary bg-dp-elevated/60 py-1.5"
+              className="dp-btn-secondary py-1.5"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>{loggingOut ? "Signing out..." : "Sign out"}</span>

@@ -7,8 +7,7 @@ import {
   type TraceSpan,
 } from "../lib/traces";
 
-const secondaryButton =
-  "inline-flex items-center justify-center gap-1.5 rounded-md border border-dp-default bg-dp-surface px-2.5 py-2 text-xs font-medium text-dp-secondary transition hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary";
+const secondaryButton = "dp-btn-secondary";
 
 interface Props {
   traceID: string;
@@ -68,9 +67,9 @@ export function TraceWaterfall({
   return (
     <section
       aria-labelledby="selected-trace-title"
-      className="overflow-hidden rounded-xl border border-dp-strong bg-dp-surface"
+      className="dp-inspector"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-dp-subtle px-4 py-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-dp-subtle bg-dp-inset/50 px-4 py-3">
         <div className="min-w-0">
           <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-dp-mist-ink">
             Selected trace
@@ -91,13 +90,15 @@ export function TraceWaterfall({
             />
           </div>
         </div>
-        <button type="button" onClick={onClose} className={secondaryButton}>
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to list
-        </button>
-        <button type="button" onClick={() => onOpenLogs()} className={secondaryButton}>
-          View trace logs
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={onClose} className={secondaryButton}>
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to list
+          </button>
+          <button type="button" onClick={() => onOpenLogs()} className={secondaryButton}>
+            View trace logs
+          </button>
+        </div>
       </div>
 
       {error ? (
@@ -112,7 +113,7 @@ export function TraceWaterfall({
         </p>
       ) : (
         <>
-          <div className="grid gap-3 border-b border-dp-subtle bg-dp-inset/40 px-4 py-3 sm:grid-cols-4">
+          <div className="grid gap-3 border-b border-dp-subtle bg-dp-inset/30 px-4 py-3 sm:grid-cols-4 sm:gap-0 sm:divide-x sm:divide-dp-subtle">
             <SelectionStat label="Started" value={detail.summary.start_time} mono />
             <SelectionStat
               label="Elapsed"
@@ -473,7 +474,7 @@ function LinkSection({
       <h4 className="font-mono text-[10px] uppercase tracking-wide text-dp-muted">Links</h4>
       <ol className="mt-2 space-y-3">
         {links.map((link, index) => (
-          <li key={`${link.trace_id}:${link.span_id}:${index}`} className="rounded border border-dp-subtle p-2">
+          <li key={`${link.trace_id}:${link.span_id}:${index}`} className="border-t border-dp-subtle pt-2.5 first:border-t-0 first:pt-0">
             <CopyField
               label="Linked trace ID"
               value={link.trace_id}
@@ -501,7 +502,7 @@ function LinkSection({
 
 function SelectionStat({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 sm:px-4 sm:first:pl-0 sm:last:pr-0">
       <p className="font-mono text-[10px] uppercase tracking-wide text-dp-muted">{label}</p>
       <p className={`mt-1 break-all text-xs text-dp-primary ${mono ? "font-mono tabular-nums" : ""}`}>{value}</p>
     </div>
@@ -535,7 +536,7 @@ function DetailError({
       <button
         type="button"
         onClick={onRetry}
-        className="mt-4 rounded-md bg-dp-cta px-3 py-2 text-xs font-semibold text-dp-cta-ink hover:bg-dp-cta-hover"
+        className="dp-btn-primary mt-4 px-3 py-1.5 text-xs"
       >
         Retry
       </button>
