@@ -34,12 +34,18 @@ func TestDuckLakeTraceSearchAndExactDetail(t *testing.T) {
 		t.Fatalf("FlushBatch(second): %v", err)
 	}
 
+	hasError := true
+	minElapsed := 119.0
+	maxElapsed := 121.0
 	params := QueryParams{
 		TaggedServices: []string{"payments"},
 		Operation:      "payments.charge",
 		Start:          childA.StartTime.Add(-time.Millisecond),
 		End:            childA.StartTime.Add(time.Millisecond),
 		Limit:          10,
+		HasError:       &hasError,
+		MinElapsedMs:   &minElapsed,
+		MaxElapsedMs:   &maxElapsed,
 	}
 
 	q, args, err := traceSearchSQL(params, 11)

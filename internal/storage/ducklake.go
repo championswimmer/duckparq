@@ -803,12 +803,31 @@ SELECT a.trace_id, r.span_id, r.service_name, r.name,
 	a.span_count, a.service_count, a.error_count
 FROM aggregates a
 JOIN representatives r USING (trace_id)
-WHERE `, strings.Join(conds, " AND "))
+WHERE TRUE`, strings.Join(conds, " AND "))
+	summaryConds := make([]string, 0, 4)
+	if params.HasError != nil {
+		if *params.HasError {
+			summaryConds = append(summaryConds, "a.error_count > 0")
+		} else {
+			summaryConds = append(summaryConds, "a.error_count = 0")
+		}
+	}
+	if params.MinElapsedMs != nil {
+		summaryConds = append(summaryConds, "a.elapsed_ms >= ?")
+		args = append(args, *params.MinElapsedMs)
+	}
+	if params.MaxElapsedMs != nil {
+		summaryConds = append(summaryConds, "a.elapsed_ms <= ?")
+		args = append(args, *params.MaxElapsedMs)
+	}
 	if !cursor.StartTime.IsZero() {
-		query += `(a.trace_start < ? OR (a.trace_start = ? AND a.trace_id > ?)) AND `
+		summaryConds = append(summaryConds, `(a.trace_start < ? OR (a.trace_start = ? AND a.trace_id > ?))`)
 		args = append(args, cursor.StartTime, cursor.StartTime, cursor.TraceID)
 	}
-	query += `TRUE
+	if len(summaryConds) > 0 {
+		query += " AND " + strings.Join(summaryConds, " AND ")
+	}
+	query += `
 ORDER BY a.trace_start DESC, a.trace_id ASC
 LIMIT ?`
 	args = append(args, fetchLimit)

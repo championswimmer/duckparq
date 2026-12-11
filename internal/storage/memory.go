@@ -177,6 +177,15 @@ func (e *MemoryStubEngine) QueryTraces(_ context.Context, params QueryParams) (T
 				(summary.StartTime.Equal(cursor.StartTime) && summary.TraceID <= cursor.TraceID)) {
 			continue
 		}
+		if params.HasError != nil && (summary.ErrorCount > 0) != *params.HasError {
+			continue
+		}
+		if params.MinElapsedMs != nil && summary.ElapsedMs < *params.MinElapsedMs {
+			continue
+		}
+		if params.MaxElapsedMs != nil && summary.ElapsedMs > *params.MaxElapsedMs {
+			continue
+		}
 		filtered = append(filtered, summary)
 	}
 

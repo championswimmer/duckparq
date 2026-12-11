@@ -30,8 +30,13 @@ type QueryParams struct {
 	TraceID        string
 	Operation      string
 	Cursor         string
-	MetricName     string
-	Severity       string
+	// HasError and elapsed bounds are trace-summary predicates. Service,
+	// operation and time fields remain candidate-span predicates.
+	HasError     *bool
+	MinElapsedMs *float64
+	MaxElapsedMs *float64
+	MetricName   string
+	Severity     string
 }
 
 type TraceRootCondition string
