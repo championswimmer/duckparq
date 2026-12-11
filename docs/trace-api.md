@@ -1,7 +1,8 @@
 # Trace Query API
 
-These read endpoints require an authenticated DuckParq browser session. Ingest
-API keys are not accepted as read credentials.
+These read endpoints require an authenticated DuckParq browser session or a
+read-only agent key (`Authorization: Bearer dpqa_...`, see [mcp.md](mcp.md)).
+Ingest API keys are not accepted as read credentials.
 
 ## Search
 

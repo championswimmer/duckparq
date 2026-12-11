@@ -37,6 +37,9 @@ func TestHistogramOperationsMergePopulations(t *testing.T) {
 		t.Fatal(err)
 	}
 	series := result.(aggregate.Timeseries)
+	if series.Unit != "ms" {
+		t.Fatalf("weighted mean unit = %q, want ms", series.Unit)
+	}
 	if got := series.Series[0].Values[1]; got == nil || math.Abs(*got-61) > 1e-12 {
 		t.Fatalf("weighted mean = %v, want 61", got)
 	}
@@ -47,6 +50,9 @@ func TestHistogramOperationsMergePopulations(t *testing.T) {
 		t.Fatal(err)
 	}
 	single := result.(aggregate.Single)
+	if single.Unit != "ms" {
+		t.Fatalf("p95 unit = %q, want ms", single.Unit)
+	}
 	want := 100.0 + (8.5/9.0)*100.0
 	if single.Value == nil || math.Abs(*single.Value-want) > 1e-12 {
 		t.Fatalf("p95 = %v, want %.12f", single.Value, want)
@@ -96,6 +102,9 @@ func TestHistogramCumulativeIntervalEquivalenceAndGaps(t *testing.T) {
 			t.Fatal(err)
 		}
 		series := result.(aggregate.Timeseries)
+		if series.Unit != "count" {
+			t.Fatalf("observation_count unit = %q, want count", series.Unit)
+		}
 		if len(series.Timestamps) == 0 {
 			t.Fatal("measured series lost its time axis")
 		}

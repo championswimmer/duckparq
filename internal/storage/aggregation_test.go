@@ -105,7 +105,7 @@ func TestMetricExplorerOperations(t *testing.T) {
 		}
 		return p
 	}
-	requireSeriesValue := func(t *testing.T, p aggregate.Plan, index int, want *float64) {
+	requireSeriesValue := func(t *testing.T, p aggregate.Plan, wantUnit string, index int, want *float64) {
 		t.Helper()
 		result, err := engine.Aggregate(t.Context(), p)
 		if err != nil {
@@ -114,6 +114,9 @@ func TestMetricExplorerOperations(t *testing.T) {
 		series := result.(aggregate.Timeseries)
 		if len(series.Series) != 1 {
 			t.Fatalf("series count = %d, want 1: %+v", len(series.Series), series)
+		}
+		if series.Unit != wantUnit {
+			t.Fatalf("unit = %q, want %q", series.Unit, wantUnit)
 		}
 		got := series.Series[0].Values[index]
 		if want == nil {
@@ -132,6 +135,9 @@ func TestMetricExplorerOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	series := result.(aggregate.Timeseries)
+	if series.Unit != "request" {
+		t.Fatalf("cumulative_increase unit = %q, want request", series.Unit)
+	}
 	wantValues := []*float64{value(0), value(0), value(15), value(10), value(2), value(7), value(5), nil, value(2), nil}
 	if len(series.Series) != 1 || !reflect.DeepEqual(series.Series[0].Values, wantValues) {
 		t.Fatalf("cumulative increases = %#v, want %#v", series.Series, wantValues)
@@ -142,7 +148,7 @@ func TestMetricExplorerOperations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := single.(aggregate.Single); got.Value == nil || *got.Value != 30 {
+	if got := single.(aggregate.Single); got.Value == nil || *got.Value != 30 || got.Unit != "request" {
 		t.Fatalf("delta total = %+v, want 30", got)
 	}
 	throughput := plan("counter", "throughput", "delta_counter", "", "request", "single")
@@ -150,8 +156,8 @@ func TestMetricExplorerOperations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := single.(aggregate.Single); got.Value == nil || *got.Value != 3 {
-		t.Fatalf("counter throughput = %+v, want 3", got)
+	if got := single.(aggregate.Single); got.Value == nil || *got.Value != 3 || got.Unit != "request/second" {
+		t.Fatalf("counter throughput = %+v, want 3 request/second", got)
 	}
 	throughput = plan("counter", "throughput", "cumulative_counter", "", "request", "single")
 	single, err = engine.Aggregate(t.Context(), throughput)
@@ -163,9 +169,9 @@ func TestMetricExplorerOperations(t *testing.T) {
 	}
 
 	level := plan("level", "gauge_level", "gauge", "", "item", "timeseries")
-	requireSeriesValue(t, level, 0, value(0))
-	requireSeriesValue(t, level, 1, nil)
+	requireSeriesValue(t, level, "item", 0, value(0))
+	requireSeriesValue(t, level, "item", 1, nil)
 	rate := plan("rate", "throughput", "rate", "", "request/s", "timeseries")
-	requireSeriesValue(t, rate, 0, value(5))
-	requireSeriesValue(t, rate, 1, nil)
+	requireSeriesValue(t, rate, "request/s", 0, value(5))
+	requireSeriesValue(t, rate, "request/s", 1, nil)
 }

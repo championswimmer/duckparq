@@ -141,3 +141,39 @@ export function revokeIngestKey(id: string): Promise<RevokeIngestKeyResponse> {
     "Failed to revoke ingest key",
   );
 }
+
+export type AgentKey = IngestKey;
+export type AgentKeysStatus = IngestKeysStatus;
+export type CreateAgentKeyResponse = CreateIngestKeyResponse;
+export type RevokeAgentKeyResponse = RevokeIngestKeyResponse;
+
+export async function fetchAgentKeys(): Promise<AgentKeysStatus> {
+  const data = await requestJson<Partial<AgentKeysStatus>>(
+    "/api/v1/auth/agent-keys",
+    { method: "GET" },
+    "Failed to load agent keys",
+  );
+  return {
+    keys: Array.isArray(data.keys) ? data.keys : [],
+    envKeyCount: typeof data.envKeyCount === "number" ? data.envKeyCount : 0,
+  };
+}
+
+export function createAgentKey(name: string): Promise<CreateAgentKeyResponse> {
+  return requestJson<CreateAgentKeyResponse>(
+    "/api/v1/auth/agent-keys",
+    {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    },
+    "Failed to create agent key",
+  );
+}
+
+export function revokeAgentKey(id: string): Promise<RevokeAgentKeyResponse> {
+  return requestJson<RevokeAgentKeyResponse>(
+    `/api/v1/auth/agent-keys/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+    "Failed to revoke agent key",
+  );
+}

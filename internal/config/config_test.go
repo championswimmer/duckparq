@@ -280,3 +280,30 @@ func TestLoadFromEnvRailwayBucketFallback(t *testing.T) {
 		t.Fatalf("unexpected credentials: %+v", cfg.S3)
 	}
 }
+
+func TestLoadFromEnvAgentAuthConfig(t *testing.T) {
+	t.Setenv("DUCKPARQ_INGEST_TOKEN", "ingest-only")
+	t.Setenv("DUCKPARQ_INGEST_API_KEYS", "")
+	t.Setenv("DUCKPARQ_AGENT_TOKEN", "  agent-tok  ")
+	t.Setenv("DUCKPARQ_AGENT_API_KEYS", " k1, ,k2 , agent-tok, k1")
+
+	cfg := LoadFromEnv()
+	want := []string{"agent-tok", "k1", "k2"}
+	if len(cfg.AgentAPIKeys) != len(want) {
+		t.Fatalf("AgentAPIKeys = %v, want %v", cfg.AgentAPIKeys, want)
+	}
+	for i := range want {
+		if cfg.AgentAPIKeys[i] != want[i] {
+			t.Fatalf("AgentAPIKeys = %v, want %v", cfg.AgentAPIKeys, want)
+		}
+	}
+	if len(cfg.IngestAPIKeys) != 1 || cfg.IngestAPIKeys[0] != "ingest-only" {
+		t.Fatalf("IngestAPIKeys = %v", cfg.IngestAPIKeys)
+	}
+
+	t.Setenv("DUCKPARQ_AGENT_TOKEN", "")
+	t.Setenv("DUCKPARQ_AGENT_API_KEYS", "")
+	if cfg := LoadFromEnv(); len(cfg.AgentAPIKeys) != 0 {
+		t.Fatalf("expected no agent keys, got %v", cfg.AgentAPIKeys)
+	}
+}

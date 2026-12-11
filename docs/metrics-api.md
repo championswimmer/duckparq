@@ -211,6 +211,38 @@ metric `sum` and `rate` continue their established cumulative behavior (a
 first-sample baseline and a reset clamped to zero). Use
 `cumulative_increase` or `throughput` for the reset-aware explorer semantics.
 
+## Result units
+
+Every `POST /api/v1/query` result (`timeseries`, `top` and `single`) may carry
+an optional top-level `"unit"` string naming the unit of its values. It is
+additive and omitted (not `""`) when the unit is unknown. It is set for empty
+results as well, so a client can label an axis before data arrives.
+
+| Query | `unit` |
+| --- | --- |
+| `gauge_level`, `delta_total`, `cumulative_increase` | The selected `unit` (omitted if it is empty) |
+| `weighted_mean`, `histogram_p50`, `histogram_p95`, `histogram_p99` | The selected `unit` (omitted if it is empty) |
+| `throughput` on a delta or cumulative counter | `<unit>/second`; `per_second` if the selected unit is empty |
+| `throughput` on a Datadog `rate` | The selected `unit`, unchanged (omitted if empty) |
+| `observation_count` | `count` |
+| Legacy `agg: count` (any signal) | `count` |
+| Legacy `agg: rate` on spans or logs | `count/second` |
+| Legacy `agg: rate` on metrics | `<unit>/second` when a `unit` is selected, the selected unit for a Datadog `rate`, otherwise omitted |
+| Legacy `sum`, `avg`, `min`, `max` on spans | `ms` (span duration) |
+| Legacy `p50`, `p95`, `p99` on spans | `ms` |
+| Legacy `sum`, `avg`, `min`, `max` on metrics | The selected `unit` if non-empty, otherwise omitted |
+
+Example response for the `throughput` request above:
+
+```json
+{
+  "timestamps": [1767225600, 1767225636],
+  "series": [{"name": "http.requests", "values": [12.5, null]}],
+  "truncated": false,
+  "unit": "request/second"
+}
+```
+
 ## Distribution semantics
 
 Distribution operations add the exact `metric_type`, `name`, and `unit`

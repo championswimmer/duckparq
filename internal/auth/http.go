@@ -51,6 +51,10 @@ type createIngestKeyRequest struct {
 	Name string `json:"name"`
 }
 
+type createAgentKeyRequest struct {
+	Name string `json:"name"`
+}
+
 // HandleStatus returns whether initial admin setup has completed and whether the caller
 // has an active session. Unauthenticated callers never see envPasswordActive.
 func (h *Handler) HandleStatus(w http.ResponseWriter, r *http.Request) {
@@ -155,34 +159,151 @@ func (h *Handler) HandleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 // RequireAuth protects API handlers by requiring a valid admin session cookie.
+// A request that carries a VALID agent Bearer token instead gets 403 forbidden
+// (agent keys are read-only credentials), never 401.
 func (h *Handler) RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if token := readSessionCookie(r); token != "" {
-			if user, err := h.service.Authenticate(r.Context(), token); err == nil {
-				ctx := context.WithValue(r.Context(), contextKey{}, user)
-				next(w, r.WithContext(ctx))
+		if user, ok := h.sessionUser(r); ok {
+			next(w, r.WithContext(context.WithValue(r.Context(), contextKey{}, user)))
+			return
+		}
+
+		if token := extractBearerToken(r); token != "" {
+			err := h.service.VerifyAgentToken(r.Context(), token)
+			if err == nil {
+				writeAgentForbidden(w)
+				return
+			}
+			if !errors.Is(err, ErrInvalidCredentials) {
+				writeJSONError(w, http.StatusInternalServerError, "failed to verify agent credentials")
 				return
 			}
 		}
 
-		initialized, err := h.service.IsInitialized(r.Context())
-		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "failed to verify authentication state")
-			return
-		}
-		if !initialized {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{
-				"error":   "setup_required",
-				"message": "admin onboarding is required",
-			})
+		h.writeUnauthorized(w, r, false)
+	}
+}
+
+// RequireReadAuth protects read-only API handlers. It accepts either a valid admin
+// session cookie (full access) or a valid agent key presented as Authorization: Bearer.
+// An agent key is only honored for GET/HEAD requests and the read-only
+// POST /api/v1/query; any other method/path with a valid agent key gets 403 forbidden.
+// Missing, invalid, or revoked credentials (including ingest keys) get 401.
+func (h *Handler) RequireReadAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if user, ok := h.sessionUser(r); ok {
+			next(w, r.WithContext(context.WithValue(r.Context(), contextKey{}, user)))
 			return
 		}
 
-		writeJSON(w, http.StatusUnauthorized, map[string]string{
-			"error":   "unauthorized",
-			"message": "authentication required",
-		})
+		if token := extractBearerToken(r); token != "" {
+			err := h.service.VerifyAgentToken(r.Context(), token)
+			if err == nil {
+				if !agentMayAccess(r) {
+					writeAgentForbidden(w)
+					return
+				}
+				next(w, r)
+				return
+			}
+			if !errors.Is(err, ErrInvalidCredentials) {
+				writeJSONError(w, http.StatusInternalServerError, "failed to verify agent credentials")
+				return
+			}
+		}
+
+		h.writeUnauthorized(w, r, true)
 	}
+}
+
+// RequireAgentAuth protects agent-only endpoints (such as /mcp) using a bearer-only
+// agent key: Authorization: Bearer <token>. Session cookies, X-API-Key, and other
+// credential carriers are ignored. Invalid credentials get 401 with WWW-Authenticate.
+// No method or path restriction is applied here; downstream REST calls are still
+// subject to RequireReadAuth.
+func (h *Handler) RequireAgentAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		err := h.service.VerifyAgentToken(r.Context(), extractBearerToken(r))
+		if err != nil {
+			if errors.Is(err, ErrInvalidCredentials) {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="duckparq"`)
+				writeJSON(w, http.StatusUnauthorized, map[string]string{
+					"error":   "unauthorized",
+					"message": "valid agent API key required",
+				})
+				return
+			}
+			writeJSONError(w, http.StatusInternalServerError, "failed to verify agent credentials")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// sessionUser returns the user for a valid admin session cookie, if any.
+func (h *Handler) sessionUser(r *http.Request) (User, bool) {
+	token := readSessionCookie(r)
+	if token == "" {
+		return User{}, false
+	}
+	user, err := h.service.Authenticate(r.Context(), token)
+	if err != nil {
+		return User{}, false
+	}
+	return user, true
+}
+
+// agentMayAccess reports whether a verified agent key may call this request:
+// reads (GET/HEAD) and the explicit read-only aggregation POST /api/v1/query.
+func agentMayAccess(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		return true
+	case http.MethodPost:
+		return r.URL.Path == "/api/v1/query"
+	}
+	return false
+}
+
+func writeAgentForbidden(w http.ResponseWriter) {
+	writeJSON(w, http.StatusForbidden, map[string]string{
+		"error":   "forbidden",
+		"message": "agent keys are read-only",
+	})
+}
+
+// writeUnauthorized writes the 401 response: setup_required when no admin exists yet,
+// otherwise unauthorized. challenge adds WWW-Authenticate for bearer-capable routes.
+func (h *Handler) writeUnauthorized(w http.ResponseWriter, r *http.Request, challenge bool) {
+	initialized, err := h.service.IsInitialized(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "failed to verify authentication state")
+		return
+	}
+	if challenge {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="duckparq"`)
+	}
+	if !initialized {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{
+			"error":   "setup_required",
+			"message": "admin onboarding is required",
+		})
+		return
+	}
+	writeJSON(w, http.StatusUnauthorized, map[string]string{
+		"error":   "unauthorized",
+		"message": "authentication required",
+	})
+}
+
+// extractBearerToken returns the token from an Authorization: Bearer header, or "".
+func extractBearerToken(r *http.Request) string {
+	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+	scheme, creds, ok := strings.Cut(authHeader, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(creds)
 }
 
 // RequireIngestAuth protects ingest endpoints using Authorization: Bearer <token>,
@@ -281,14 +402,76 @@ func (h *Handler) HandleRevokeIngestKey(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-func extractIngestToken(r *http.Request) string {
-	if authHeader := strings.TrimSpace(r.Header.Get("Authorization")); authHeader != "" {
-		scheme, creds, ok := strings.Cut(authHeader, " ")
-		if ok && strings.EqualFold(scheme, "Bearer") {
-			if token := strings.TrimSpace(creds); token != "" {
-				return token
-			}
+// HandleListAgentKeys returns SQLite-managed agent API keys and the env-supplied key count.
+func (h *Handler) HandleListAgentKeys(w http.ResponseWriter, r *http.Request) {
+	setNoStore(w)
+
+	keys, err := h.service.ListAgentKeys(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "failed to list agent keys")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"keys":        keys,
+		"envKeyCount": h.service.EnvAgentKeyCount(),
+	})
+}
+
+// HandleCreateAgentKey creates a new SQLite-managed agent API key and returns the raw token once.
+func (h *Handler) HandleCreateAgentKey(w http.ResponseWriter, r *http.Request) {
+	setNoStore(w)
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxAuthBodyBytes)
+	var req createAgentKeyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid JSON request body")
+		return
+	}
+
+	key, rawToken, err := h.service.CreateAgentKey(r.Context(), req.Name)
+	if err != nil {
+		if errors.Is(err, ErrInvalidAgentKeyName) {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
 		}
+		writeJSONError(w, http.StatusInternalServerError, "failed to create agent key")
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"key":   key,
+		"token": rawToken,
+	})
+}
+
+// HandleRevokeAgentKey revokes a SQLite-managed agent API key by ID.
+func (h *Handler) HandleRevokeAgentKey(w http.ResponseWriter, r *http.Request) {
+	setNoStore(w)
+
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeJSONError(w, http.StatusBadRequest, "agent key id is required")
+		return
+	}
+
+	key, err := h.service.RevokeAgentKey(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			writeJSONError(w, http.StatusNotFound, "agent key not found")
+			return
+		}
+		writeJSONError(w, http.StatusInternalServerError, "failed to revoke agent key")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"key": key,
+	})
+}
+
+func extractIngestToken(r *http.Request) string {
+	if token := extractBearerToken(r); token != "" {
+		return token
 	}
 	if apiKey := strings.TrimSpace(r.Header.Get("X-API-Key")); apiKey != "" {
 		return apiKey

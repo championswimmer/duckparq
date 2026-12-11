@@ -21,6 +21,7 @@ type Config struct {
 	AdminPassword       string
 	SessionTTL          time.Duration
 	IngestAPIKeys       []string
+	AgentAPIKeys        []string
 	FlushInterval       time.Duration
 	FlushMaxBatch       int
 	BufferMaxRecords    int
@@ -92,7 +93,8 @@ func LoadFromEnv() Config {
 		AuthDBPath:          authDBPath,
 		AdminPassword:       adminPassword,
 		SessionTTL:          envDuration("DUCKPARQ_SESSION_TTL", 7*24*time.Hour),
-		IngestAPIKeys:       loadIngestAPIKeys(),
+		IngestAPIKeys:       loadAPIKeys("DUCKPARQ_INGEST_TOKEN", "DUCKPARQ_INGEST_API_KEYS"),
+		AgentAPIKeys:        loadAPIKeys("DUCKPARQ_AGENT_TOKEN", "DUCKPARQ_AGENT_API_KEYS"),
 		FlushInterval:       envDuration("DUCKPARQ_FLUSH_INTERVAL", time.Minute),
 		FlushMaxBatch:       envInt("DUCKPARQ_FLUSH_MAX_BATCH", 5000),
 		BufferMaxRecords:    envInt("DUCKPARQ_BUFFER_MAX_RECORDS", 100000),
@@ -162,7 +164,9 @@ func envBool(key string, def bool) bool {
 	return def
 }
 
-func loadIngestAPIKeys() []string {
+// loadAPIKeys reads a single token env var plus a comma-separated list env var,
+// trimming blanks and dropping duplicates while preserving order.
+func loadAPIKeys(singleEnv, listEnv string) []string {
 	var keys []string
 	seen := make(map[string]struct{})
 	addKey := func(raw string) {
@@ -177,10 +181,10 @@ func loadIngestAPIKeys() []string {
 		keys = append(keys, trimmed)
 	}
 
-	if token := os.Getenv("DUCKPARQ_INGEST_TOKEN"); token != "" {
+	if token := os.Getenv(singleEnv); token != "" {
 		addKey(token)
 	}
-	if multi := os.Getenv("DUCKPARQ_INGEST_API_KEYS"); multi != "" {
+	if multi := os.Getenv(listEnv); multi != "" {
 		for _, part := range strings.Split(multi, ",") {
 			addKey(part)
 		}

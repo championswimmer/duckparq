@@ -25,6 +25,10 @@ const (
 	ingestKeyTokenPrefix      = "dpq_"
 	ingestKeyDisplayPrefixLen = 12
 	maxIngestKeyNameLen       = 128
+
+	agentKeyTokenPrefix      = "dpqa_"
+	agentKeyDisplayPrefixLen = 12
+	maxAgentKeyNameLen       = 128
 )
 
 // Service coordinates single-admin onboarding, env-var bootstrapping, login, sessions,
@@ -35,6 +39,7 @@ type Service struct {
 	mu                  sync.RWMutex
 	envPasswordActive   bool
 	envIngestKeyDigests [][]byte
+	envAgentKeyDigests  [][]byte
 	now                 func() time.Time
 }
 
@@ -225,6 +230,14 @@ func (s *Service) Logout(ctx context.Context, rawToken string) error {
 // open mode, so with zero keys configured every ingest request is rejected.
 // Only SHA-256 digests are retained in memory; raw tokens are discarded immediately.
 func (s *Service) ConfigureIngestAuth(envKeys []string) {
+	digests := envKeyDigests(envKeys)
+	s.mu.Lock()
+	s.envIngestKeyDigests = digests
+	s.mu.Unlock()
+}
+
+// envKeyDigests trims, dedupes, and SHA-256 digests static environment keys.
+func envKeyDigests(envKeys []string) [][]byte {
 	seen := make(map[[sha256.Size]byte]struct{}, len(envKeys))
 	var digests [][]byte
 	for _, raw := range envKeys {
@@ -241,10 +254,16 @@ func (s *Service) ConfigureIngestAuth(envKeys []string) {
 		copy(digest, sum[:])
 		digests = append(digests, digest)
 	}
+	return digests
+}
 
-	s.mu.Lock()
-	s.envIngestKeyDigests = digests
-	s.mu.Unlock()
+// matchesEnvDigest reports whether sum equals any digest, comparing all of them in constant time.
+func matchesEnvDigest(sum [sha256.Size]byte, digests [][]byte) bool {
+	var matched int
+	for _, d := range digests {
+		matched |= subtle.ConstantTimeCompare(sum[:], d)
+	}
+	return matched == 1
 }
 
 // EnvIngestKeyCount returns the number of unique environment-configured ingest keys.
@@ -267,11 +286,7 @@ func (s *Service) VerifyIngestToken(ctx context.Context, rawToken string) error 
 	s.mu.RUnlock()
 
 	sum := sha256.Sum256([]byte(rawToken))
-	var matched int
-	for _, envDigest := range envDigests {
-		matched |= subtle.ConstantTimeCompare(sum[:], envDigest)
-	}
-	if matched == 1 {
+	if matchesEnvDigest(sum, envDigests) {
 		return nil
 	}
 	return s.verifyStoredIngestKey(ctx, hex.EncodeToString(sum[:]))
@@ -338,6 +353,103 @@ func (s *Service) RevokeIngestKey(ctx context.Context, id string) (IngestKey, er
 		return IngestKey{}, ErrNotFound
 	}
 	return s.store.RevokeIngestKey(ctx, trimmedID, s.now())
+}
+
+// ConfigureAgentAuth configures static environment agent API keys (read-only credentials).
+// Only SHA-256 digests are retained in memory; raw tokens are discarded immediately.
+func (s *Service) ConfigureAgentAuth(envKeys []string) {
+	digests := envKeyDigests(envKeys)
+	s.mu.Lock()
+	s.envAgentKeyDigests = digests
+	s.mu.Unlock()
+}
+
+// EnvAgentKeyCount returns the number of unique environment-configured agent keys.
+func (s *Service) EnvAgentKeyCount() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.envAgentKeyDigests)
+}
+
+// VerifyAgentToken validates an agent API key against environment-configured keys and
+// persisted SQLite agent keys. The stored key is looked up on every call (no caching),
+// so revocation takes effect on the very next request. Any invalid, unknown, or revoked
+// token yields ErrInvalidCredentials.
+func (s *Service) VerifyAgentToken(ctx context.Context, rawToken string) error {
+	if rawToken == "" {
+		return ErrInvalidCredentials
+	}
+
+	s.mu.RLock()
+	envDigests := s.envAgentKeyDigests
+	s.mu.RUnlock()
+
+	sum := sha256.Sum256([]byte(rawToken))
+	if matchesEnvDigest(sum, envDigests) {
+		return nil
+	}
+
+	tokenHash := hex.EncodeToString(sum[:])
+	key, err := s.store.GetAgentKeyByTokenHash(ctx, tokenHash)
+	if errors.Is(err, ErrNotFound) {
+		return ErrInvalidCredentials
+	}
+	if err != nil {
+		return err
+	}
+	if key.RevokedAt != nil {
+		return ErrInvalidCredentials
+	}
+	if subtle.ConstantTimeCompare([]byte(key.TokenHash), []byte(tokenHash)) != 1 {
+		return ErrInvalidCredentials
+	}
+	return nil
+}
+
+// CreateAgentKey generates and persists a new SQLite-backed read-only agent API key,
+// returning the metadata record and the one-time raw token (prefix "dpqa_").
+func (s *Service) CreateAgentKey(ctx context.Context, name string) (AgentKey, string, error) {
+	trimmedName := strings.TrimSpace(name)
+	if trimmedName == "" || len(trimmedName) > maxAgentKeyNameLen {
+		return AgentKey{}, "", ErrInvalidAgentKeyName
+	}
+
+	tokenBytes := make([]byte, 32)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		return AgentKey{}, "", fmt.Errorf("generate agent key token: %w", err)
+	}
+	rawToken := agentKeyTokenPrefix + base64.RawURLEncoding.EncodeToString(tokenBytes)
+
+	id, err := randomHexID(16)
+	if err != nil {
+		return AgentKey{}, "", err
+	}
+
+	key := AgentKey{
+		ID:        id,
+		Name:      trimmedName,
+		KeyPrefix: rawToken[:agentKeyDisplayPrefixLen],
+		TokenHash: hashToken(rawToken),
+		CreatedAt: s.now(),
+	}
+	if err := s.store.CreateAgentKey(ctx, key); err != nil {
+		return AgentKey{}, "", fmt.Errorf("persist agent key: %w", err)
+	}
+	return key, rawToken, nil
+}
+
+// ListAgentKeys returns all SQLite-managed agent API keys (newest first).
+func (s *Service) ListAgentKeys(ctx context.Context) ([]AgentKey, error) {
+	return s.store.ListAgentKeys(ctx)
+}
+
+// RevokeAgentKey revokes an existing SQLite-managed agent API key immediately.
+func (s *Service) RevokeAgentKey(ctx context.Context, id string) (AgentKey, error) {
+	trimmedID := strings.TrimSpace(id)
+	if trimmedID == "" {
+		return AgentKey{}, ErrNotFound
+	}
+	return s.store.RevokeAgentKey(ctx, trimmedID, s.now())
 }
 
 func (s *Service) issueSession(ctx context.Context, userID string, now time.Time) (string, time.Time, error) {
