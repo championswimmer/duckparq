@@ -17,6 +17,7 @@ import (
 
 	"github.com/championswimmer/duckparq/internal/auth"
 	"github.com/championswimmer/duckparq/internal/config"
+	"github.com/championswimmer/duckparq/internal/dashboards"
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/query"
 	"github.com/championswimmer/duckparq/internal/server"
@@ -174,10 +175,15 @@ func main() {
 	if err != nil {
 		log.Fatalf("error initializing service tags: %v", err)
 	}
+	dashboardStore, err := dashboards.NewStore(authStore.DB(), registry)
+	if err != nil {
+		log.Fatalf("error initializing dashboards: %v", err)
+	}
 	queryAPI := query.NewAPI(engine, s3Enabled, registry)
 	queryAPI.SetIngestStats(buffer)
 	authHandler := auth.NewHandler(authService)
 	handler := server.NewHandlerWithOptions(otlpHandler, queryAPI, authHandler, server.Options{
+		Dashboards:         dashboardStore,
 		StaticDir:          cfg.StaticDir,
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
 		Datadog:            ddHandler,

@@ -123,3 +123,29 @@ The editor can discover up to 100 sorted names or keys from the last seven days.
 - `GET /api/v1/query/attributes?signal=metrics&name=requests` returns `{"attributes":[...]}`. Supplying only `name` searches all three signals.
 
 For the storage integration test, set `DUCKPARQ_TEST_MINIO_ENDPOINT` to a disposable MinIO instance with the default test credentials and a `duckparq-query-test` bucket. Running `go test -count=1 ./internal/query -run TestWidgetQueries` exercises the same assertions on local disk and on Parquet in that bucket.
+
+### Saved dashboards and widgets
+
+Dashboards are global and require an authenticated session. Their layouts, tag filters and widget queries share the auth SQLite database. Back up that file to preserve dashboards when replacing the volume.
+
+| Request | Behavior |
+| --- | --- |
+| `GET /api/v1/dashboards` | Returns `{"dashboards":[...]}` in position order. |
+| `POST /api/v1/dashboards` | Creates a dashboard from `name`, optional `tags`, and optional `default_range` (defaults to `1h`). |
+| `GET /api/v1/dashboards/{id}` | Returns the dashboard with its ordered `widgets` array. |
+| `PUT /api/v1/dashboards/{id}` | Replaces the name, tags and default range. |
+| `DELETE /api/v1/dashboards/{id}` | Deletes the dashboard and its widgets. |
+| `POST /api/v1/dashboards/{id}/widgets` | Appends a widget from `title`, `kind`, `width` and `query`. |
+| `PUT /api/v1/widgets/{id}` | Replaces the widget definition and retains its position. |
+| `DELETE /api/v1/widgets/{id}` | Removes the widget. |
+| `PUT /api/v1/dashboards/{id}/order` | Accepts a JSON array containing every widget ID on this dashboard exactly once, in the desired order. The update is atomic. |
+
+The server assigns numeric IDs, positions and UTC timestamps. Creates return the new object with HTTP 201, updates return the object with HTTP 200, and deletes and reorders return HTTP 204. SQLite enforces a maximum of 50 dashboards and 20 widgets on each dashboard through the insert statements.
+
+Widget queries use the aggregation spec above. The widget kind supplies the query shape when omitted. A `line` uses `timeseries`, a `stat` uses `single`, and a `table` uses `top`. Widths are `third`, `half` and `full` (two, three or six columns). For example, this stat counts spans over six hours.
+
+```json
+{"title":"Requests","kind":"stat","width":"third","query":{"signal":"spans","agg":"count","range":"6h","tags":{"role":"api"}}}
+```
+
+Each returned widget includes the saved `query` and an `effective_tags` map. To render the widget, copy its query, set `tags` to `effective_tags`, and submit it to `POST /api/v1/query`. The map combines dashboard and widget filters with the widget value taking precedence for a shared axis. For instance, a dashboard filtered to `project:shop, role:web` and a widget pinned to `role:api` queries `project:shop, role:api`. Filters can name future tags. The query endpoint resolves service membership on each request, so retagging changes results over existing telemetry.

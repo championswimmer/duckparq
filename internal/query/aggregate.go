@@ -35,7 +35,7 @@ func widgetError(w http.ResponseWriter, err error) {
 
 func (a *API) HandleAggregate(w http.ResponseWriter, r *http.Request) {
 	var spec aggregate.Spec
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, aggregate.MaxRequestBytes))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&spec); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
 		writeError(w, http.StatusBadRequest, "invalid widget query JSON or unsupported field")

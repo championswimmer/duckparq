@@ -32,6 +32,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/championswimmer/duckparq/internal/auth"
+	"github.com/championswimmer/duckparq/internal/dashboards"
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/query"
 	"github.com/championswimmer/duckparq/internal/storage"
@@ -90,11 +91,17 @@ func newE2EHarness(t *testing.T, now time.Time, retention time.Duration, envKeys
 
 	otlp := ingest.NewOTLPHandler(buf)
 	dd := ingest.NewDatadogHandler(buf)
-	api := query.NewAPI(engine, false, testRegistry(t, authStore))
+	registry := testRegistry(t, authStore)
+	dashboardStore, err := dashboards.NewStore(authStore.DB(), registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := query.NewAPI(engine, false, registry)
 	api.SetIngestStats(buf)
 	authHandler := auth.NewHandler(authSvc)
 
 	handler := NewHandlerWithOptions(otlp, api, authHandler, Options{
+		Dashboards:         dashboardStore,
 		CORSAllowedOrigins: corsOrigins,
 		Datadog:            dd,
 	})
