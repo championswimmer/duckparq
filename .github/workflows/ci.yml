@@ -6,8 +6,63 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.paths.outputs.go }}
+      web: ${{ steps.paths.outputs.web }}
+      compose: ${{ steps.paths.outputs.compose }}
+      railway: ${{ steps.paths.outputs.railway }}
+      kubernetes: ${{ steps.paths.outputs.kubernetes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect changed CI inputs
+        id: paths
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          # Compare the tree being tested with the PR merge commit's first parent
+          # or the previous tip of main so base updates and multi-commit pushes work.
+          base="$PUSH_BEFORE"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            base="$GITHUB_SHA^1"
+          fi
+
+          base_available=true
+          if ! git rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
+            echo "::notice::Previous commit unavailable; running all checks."
+            base_available=false
+          fi
+
+          check_paths() {
+            local job="$1" changed=true
+            shift
+            if [[ "$base_available" == true ]]; then
+              if git diff --quiet --no-renames "$base" "$GITHUB_SHA" -- .github/workflows/ci.yml "$@"; then
+                changed=false
+              elif [[ "$?" != 1 ]]; then
+                return 1
+              fi
+            fi
+            echo "$job=$changed" >> "$GITHUB_OUTPUT"
+          }
+
+          check_paths go cmd internal go.mod go.sum
+          check_paths web web ':(exclude)web/scripts/metrics-browser-smoke.mjs' ':(exclude,glob)web/**/*.md'
+          check_paths compose docker-compose.yml deploy/compose/docker-compose.local-s3.yml
+          check_paths railway deploy/railway ':(exclude,glob)deploy/railway/**/*.md'
+          check_paths kubernetes deploy/k8s/base deploy/k8s/overlays/external-s3 deploy/k8s/overlays/local-minio
+
   go:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +77,8 @@ jobs:
         run: go build -o /tmp/duckparq ./cmd/duckparq
 
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -31,17 +88,19 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Install dependencies
         run: bun install --frozen-lockfile
+      - name: Frontend unit tests
+        run: bun run test
       - name: Typecheck & build
         run: |
           bun run typecheck
           bun run build
 
-  infra:
+  compose:
+    needs: changes
+    if: needs.changes.outputs.compose == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-      - uses: azure/setup-kubectl@v4
       - name: Validate Docker Compose configs
         env:
           # Compose requires an ingest token (duckparq always enforces ingest auth).
@@ -49,11 +108,29 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose --profile local-s3 -f docker-compose.yml -f deploy/compose/docker-compose.local-s3.yml config --quiet
+
+  railway:
+    needs: changes
+    if: needs.changes.outputs.railway == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/railway
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
       - name: Validate Railway IaC
         run: |
-          cd deploy/railway
           bun install --frozen-lockfile
           bun run check
+
+  kubernetes:
+    needs: changes
+    if: needs.changes.outputs.kubernetes == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
       - name: Validate Kubernetes Kustomize overlays
         run: |
           kubectl kustomize deploy/k8s/overlays/external-s3 >/dev/null
