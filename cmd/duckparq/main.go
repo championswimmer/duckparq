@@ -132,8 +132,13 @@ func main() {
 	}()
 
 	authService := auth.NewService(authStore, cfg.SessionTTL)
-	authService.ConfigureIngestAuth(cfg.IngestAPIKeys)
-	authService.ConfigureAgentAuth(cfg.AgentAPIKeys)
+	// API keys are managed only in the auth DB (UI, REST API). The old env-based key
+	// variables are no longer read; warn loudly so an upgrade does not fail silently.
+	for _, name := range []string{"DUCKPARQ_INGEST_TOKEN", "DUCKPARQ_INGEST_API_KEYS", "DUCKPARQ_AGENT_TOKEN", "DUCKPARQ_AGENT_API_KEYS"} {
+		if strings.TrimSpace(os.Getenv(name)) != "" {
+			log.Printf("WARNING: %s is set but environment API keys are no longer supported and it is ignored; create a named key in the web UI (Connect page) or via POST /api/v1/auth/ingest-keys and remove this variable", name)
+		}
+	}
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("DUCKPARQ_INGEST_AUTH_REQUIRED"))) {
 	case "false", "0", "no", "off":
 		log.Println("WARNING: DUCKPARQ_INGEST_AUTH_REQUIRED=false is no longer supported and is ignored; ingest authentication is always enforced")
@@ -164,10 +169,10 @@ func main() {
 			activeDBKeys++
 		}
 	}
-	if authService.EnvIngestKeyCount()+activeDBKeys == 0 {
-		log.Println("WARNING: no ingest API keys configured; all ingest requests (OTLP and Datadog) will be rejected with 401 until a key exists. Set DUCKPARQ_INGEST_TOKEN / DUCKPARQ_INGEST_API_KEYS or create a key in the web UI (Connect page).")
+	if activeDBKeys == 0 {
+		log.Println("WARNING: no active ingest API keys; all ingest requests (OTLP and Datadog) will be rejected with 401 until a key is created in the web UI (Connect page) or via POST /api/v1/auth/ingest-keys.")
 	} else {
-		log.Printf("ingest authentication enforced (env_keys=%d, db_keys=%d)", authService.EnvIngestKeyCount(), activeDBKeys)
+		log.Printf("ingest authentication enforced (active_keys=%d)", activeDBKeys)
 	}
 
 	dbAgentKeys, err := authService.ListAgentKeys(ctx)
@@ -180,7 +185,7 @@ func main() {
 			activeAgentKeys++
 		}
 	}
-	log.Printf("agent (read-only) API keys: env_keys=%d, db_keys=%d", authService.EnvAgentKeyCount(), activeAgentKeys)
+	log.Printf("agent (read-only) API keys: active_keys=%d", activeAgentKeys)
 
 	otlpHandler := ingest.NewOTLPHandler(buffer)
 	ddHandler := ingest.NewDatadogHandler(buffer)

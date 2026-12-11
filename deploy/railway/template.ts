@@ -95,15 +95,9 @@ export function buildDuckparqProject(
       DUCKPARQ_S3_ACCESS_KEY_ID: ref(storage, "ACCESS_KEY_ID"),
       DUCKPARQ_S3_SECRET_ACCESS_KEY: ref(storage, "SECRET_ACCESS_KEY"),
       DUCKPARQ_ADMIN_PASSWORD: preserve(),
-      // Ingest auth is always enforced by the server: require a valid bearer/API key on /v1/{traces,metrics,logs}
-      // and Datadog HTTP intake endpoints, with an auto-generated shared token for otel-collector.
-      DUCKPARQ_INGEST_TOKEN: {
-        generator: "${{secret(48)}}",
-        preserveExisting: true,
-        description:
-          "Shared ingest bearer token automatically provisioned for duckparq and otel-collector.",
-      },
-      DUCKPARQ_INGEST_API_KEYS: preserve(),
+      // Ingest auth is always enforced by the server: every request to /v1/{traces,metrics,logs}
+      // and the Datadog HTTP intake endpoints needs a named key created in the web UI
+      // (Connect page) or via POST /api/v1/auth/ingest-keys. There are no env-based server keys.
     },
   });
 
@@ -132,7 +126,8 @@ export function buildDuckparqProject(
     env: {
       PORT: "13133",
       DUCKPARQ_ENDPOINT: "http://${{duckparq.RAILWAY_PRIVATE_DOMAIN}}:8080",
-      DUCKPARQ_INGEST_TOKEN: ref(duckparq, "DUCKPARQ_INGEST_TOKEN"),
+      // Paste a named ingest key (create it in duckparq's Connect page) after first deploy.
+      DUCKPARQ_INGEST_TOKEN: preserve(),
     },
   });
 

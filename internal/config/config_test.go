@@ -17,8 +17,6 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	t.Setenv("DUCKPARQ_AUTH_DB_PATH", "")
 	t.Setenv("DUCKPARQ_ADMIN_PASSWORD", "")
 	t.Setenv("DUCKPARQ_SESSION_TTL", "")
-	t.Setenv("DUCKPARQ_INGEST_TOKEN", "")
-	t.Setenv("DUCKPARQ_INGEST_API_KEYS", "")
 	t.Setenv("DUCKPARQ_INGEST_AUTH_REQUIRED", "")
 	t.Setenv("DUCKPARQ_FLUSH_INTERVAL", "")
 	t.Setenv("DUCKPARQ_S3_BUCKET", "")
@@ -49,9 +47,6 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	}
 	if cfg.SessionTTL != 7*24*time.Hour {
 		t.Fatalf("expected 168h session TTL, got %v", cfg.SessionTTL)
-	}
-	if len(cfg.IngestAPIKeys) != 0 {
-		t.Fatalf("expected empty IngestAPIKeys, got %v", cfg.IngestAPIKeys)
 	}
 	if cfg.FlushInterval != time.Minute {
 		t.Fatalf("expected 1m flush interval, got %v", cfg.FlushInterval)
@@ -214,50 +209,6 @@ func TestLoadFromEnvAuthConfig(t *testing.T) {
 	})
 }
 
-func TestLoadFromEnvIngestAuthConfig(t *testing.T) {
-	t.Run("DUCKPARQ_INGEST_TOKEN alone", func(t *testing.T) {
-		t.Setenv("DUCKPARQ_INGEST_TOKEN", "  tok-single  ")
-		t.Setenv("DUCKPARQ_INGEST_API_KEYS", "")
-
-		cfg := LoadFromEnv()
-		if len(cfg.IngestAPIKeys) != 1 || cfg.IngestAPIKeys[0] != "tok-single" {
-			t.Fatalf("expected [tok-single], got %v", cfg.IngestAPIKeys)
-		}
-	})
-
-	t.Run("DUCKPARQ_INGEST_API_KEYS trimmed and deduplicated", func(t *testing.T) {
-		t.Setenv("DUCKPARQ_INGEST_TOKEN", "")
-		t.Setenv("DUCKPARQ_INGEST_API_KEYS", " key-a, , key-b , key-a, \t,key-c ")
-
-		cfg := LoadFromEnv()
-		want := []string{"key-a", "key-b", "key-c"}
-		if len(cfg.IngestAPIKeys) != len(want) {
-			t.Fatalf("expected %v, got %v", want, cfg.IngestAPIKeys)
-		}
-		for i := range want {
-			if cfg.IngestAPIKeys[i] != want[i] {
-				t.Fatalf("expected[%d]=%q, got %q (all=%v)", i, want[i], cfg.IngestAPIKeys[i], cfg.IngestAPIKeys)
-			}
-		}
-	})
-
-	t.Run("combined DUCKPARQ_INGEST_TOKEN and DUCKPARQ_INGEST_API_KEYS", func(t *testing.T) {
-		t.Setenv("DUCKPARQ_INGEST_TOKEN", "shared-tok")
-		t.Setenv("DUCKPARQ_INGEST_API_KEYS", "extra-1, shared-tok, extra-2")
-
-		cfg := LoadFromEnv()
-		want := []string{"shared-tok", "extra-1", "extra-2"}
-		if len(cfg.IngestAPIKeys) != len(want) {
-			t.Fatalf("expected %v, got %v", want, cfg.IngestAPIKeys)
-		}
-		for i := range want {
-			if cfg.IngestAPIKeys[i] != want[i] {
-				t.Fatalf("expected[%d]=%q, got %q (all=%v)", i, want[i], cfg.IngestAPIKeys[i], cfg.IngestAPIKeys)
-			}
-		}
-	})
-}
-
 func TestLoadFromEnvRailwayBucketFallback(t *testing.T) {
 	t.Setenv("PORT", "9090")
 	t.Setenv("ENDPOINT", "https://t3.storageapi.dev")
@@ -278,32 +229,5 @@ func TestLoadFromEnvRailwayBucketFallback(t *testing.T) {
 	}
 	if cfg.S3.AccessKeyID != "tid_123" || cfg.S3.SecretAccessKey != "tsec_456" {
 		t.Fatalf("unexpected credentials: %+v", cfg.S3)
-	}
-}
-
-func TestLoadFromEnvAgentAuthConfig(t *testing.T) {
-	t.Setenv("DUCKPARQ_INGEST_TOKEN", "ingest-only")
-	t.Setenv("DUCKPARQ_INGEST_API_KEYS", "")
-	t.Setenv("DUCKPARQ_AGENT_TOKEN", "  agent-tok  ")
-	t.Setenv("DUCKPARQ_AGENT_API_KEYS", " k1, ,k2 , agent-tok, k1")
-
-	cfg := LoadFromEnv()
-	want := []string{"agent-tok", "k1", "k2"}
-	if len(cfg.AgentAPIKeys) != len(want) {
-		t.Fatalf("AgentAPIKeys = %v, want %v", cfg.AgentAPIKeys, want)
-	}
-	for i := range want {
-		if cfg.AgentAPIKeys[i] != want[i] {
-			t.Fatalf("AgentAPIKeys = %v, want %v", cfg.AgentAPIKeys, want)
-		}
-	}
-	if len(cfg.IngestAPIKeys) != 1 || cfg.IngestAPIKeys[0] != "ingest-only" {
-		t.Fatalf("IngestAPIKeys = %v", cfg.IngestAPIKeys)
-	}
-
-	t.Setenv("DUCKPARQ_AGENT_TOKEN", "")
-	t.Setenv("DUCKPARQ_AGENT_API_KEYS", "")
-	if cfg := LoadFromEnv(); len(cfg.AgentAPIKeys) != 0 {
-		t.Fatalf("expected no agent keys, got %v", cfg.AgentAPIKeys)
 	}
 }

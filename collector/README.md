@@ -48,7 +48,7 @@ The `health_check` extension listens on `0.0.0.0:13133` (`GET /`). It is wired i
 
 ## Authentication
 
-- **Collector -> `duckparq`**: Set `DUCKPARQ_INGEST_TOKEN` on both `otel-collector` and `duckparq` so `otlphttp/duckparq` authenticates with `Authorization: Bearer ${env:DUCKPARQ_INGEST_TOKEN}` against `/v1/{traces,metrics,logs}`.
+- **Collector -> `duckparq`**: Create a named ingest key in duckparq (Connect page or `POST /api/v1/auth/ingest-keys`) and set it as `DUCKPARQ_INGEST_TOKEN` on `otel-collector` only (duckparq does not read this variable) so `otlphttp/duckparq` authenticates with `Authorization: Bearer ${env:DUCKPARQ_INGEST_TOKEN}` against `/v1/{traces,metrics,logs}`.
 - **External Collector Ingress (optional)**:
   - `collector/otel-collector-config.yaml` is the private-network default (no client auth on `4317`/`4318`).
   - `collector/otel-collector-config.public.yaml` enables `bearertokenauth` on `receivers.otlp.protocols.{grpc,http}` using `${env:OTEL_COLLECTOR_BEARER_TOKEN}`.

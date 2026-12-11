@@ -170,7 +170,7 @@ func TestHTTPLoginRateLimit(t *testing.T) {
 }
 
 func TestHTTPIngestKeyManagementAndMiddleware(t *testing.T) {
-	_, svc, mux := newTestAuthMux(t)
+	_, _, mux := newTestAuthMux(t)
 
 	// Unauthenticated admin endpoints fail with 401.
 	for _, tc := range []struct {
@@ -253,13 +253,12 @@ func TestHTTPIngestKeyManagementAndMiddleware(t *testing.T) {
 		t.Fatalf("list response leaked secret/hash: %s", listRec.Body.String())
 	}
 	var listResp struct {
-		Keys        []IngestKey `json:"keys"`
-		EnvKeyCount int         `json:"envKeyCount"`
+		Keys []IngestKey `json:"keys"`
 	}
 	if err := json.Unmarshal(listRec.Body.Bytes(), &listResp); err != nil {
 		t.Fatalf("unmarshal list response: %v", err)
 	}
-	if len(listResp.Keys) != 1 || listResp.EnvKeyCount != 0 {
+	if len(listResp.Keys) != 1 {
 		t.Fatalf("unexpected list response: %+v", listResp)
 	}
 
@@ -338,16 +337,6 @@ func TestHTTPIngestKeyManagementAndMiddleware(t *testing.T) {
 	if reRevokeRec.Code != http.StatusOK {
 		t.Fatalf("POST revoke existing key = %d, want 200", reRevokeRec.Code)
 	}
-
-	// Env key via middleware.
-	svc.ConfigureIngestAuth([]string{"static-env-key"})
-	envOK := httptest.NewRequest(http.MethodPost, "/v1/ingest-test", nil)
-	envOK.Header.Set("X-API-Key", "static-env-key")
-	envOKRec := httptest.NewRecorder()
-	mux.ServeHTTP(envOKRec, envOK)
-	if envOKRec.Code != http.StatusOK {
-		t.Fatalf("env key ingest = %d, want 200", envOKRec.Code)
-	}
 }
 
 func TestHTTPDatadogAPIKeyAndValidate(t *testing.T) {
@@ -361,14 +350,17 @@ func TestHTTPDatadogAPIKeyAndValidate(t *testing.T) {
 		t.Fatalf("GET /api/v1/validate with no keys = %d, want 401", devValRec.Code)
 	}
 
-	// Enable ingest auth with env key + SQLite key.
-	svc.ConfigureIngestAuth([]string{"dd-env-secret"})
+	// Enable ingest auth with two named keys.
 	_, dbKey, err := svc.CreateIngestKey(t.Context(), "dd-agent")
 	if err != nil {
 		t.Fatalf("CreateIngestKey: %v", err)
 	}
+	_, dbKey2, err := svc.CreateIngestKey(t.Context(), "dd-agent-2")
+	if err != nil {
+		t.Fatalf("CreateIngestKey: %v", err)
+	}
 
-	for _, key := range []string{"dd-env-secret", dbKey} {
+	for _, key := range []string{dbKey, dbKey2} {
 		// DD-API-KEY header on /api/v1/validate
 		valReq := httptest.NewRequest(http.MethodGet, "/api/v1/validate", nil)
 		valReq.Header.Set("DD-API-KEY", key)

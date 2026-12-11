@@ -32,6 +32,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/championswimmer/duckparq/internal/auth"
+	"github.com/championswimmer/duckparq/internal/auth/authtest"
 	"github.com/championswimmer/duckparq/internal/dashboards"
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/query"
@@ -48,7 +49,7 @@ type e2eHarness struct {
 	now     time.Time
 }
 
-func newE2EHarness(t *testing.T, now time.Time, retention time.Duration, envKeys []string, corsOrigins []string) *e2eHarness {
+func newE2EHarness(t *testing.T, now time.Time, retention time.Duration, seedKeys []string, corsOrigins []string) *e2eHarness {
 	t.Helper()
 
 	tmpDir := t.TempDir()
@@ -87,7 +88,9 @@ func newE2EHarness(t *testing.T, now time.Time, retention time.Duration, envKeys
 	t.Cleanup(func() { _ = authStore.Close() })
 
 	authSvc := auth.NewService(authStore, time.Hour)
-	authSvc.ConfigureIngestAuth(envKeys)
+	for i, k := range seedKeys {
+		authtest.SeedIngestKey(t, authStore, fmt.Sprintf("e2e-%d", i), k)
+	}
 
 	otlp := ingest.NewOTLPHandler(buf)
 	dd := ingest.NewDatadogHandler(buf)
@@ -164,7 +167,7 @@ func TestE2ECollectionParityIngestAuthCORSAndParquetReadBack(t *testing.T) {
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	tsCold := now.Add(-3 * time.Hour)   // 2026-12-10 09:00 UTC -> exported & pruned
 	tsHot := now.Add(-10 * time.Minute) // 2026-12-10 11:50 UTC -> stays in hot DuckDB
-	envKey := "dpq_env_parity_secret_01"
+	envKey := "dpq_seeded_parity_secret_01"
 
 	h := newE2EHarness(t, now, time.Hour, []string{envKey}, []string{"https://browser-sdk.example.com"})
 

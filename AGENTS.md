@@ -31,6 +31,8 @@ Pipeline: `OTel Collector (+ DD compat) -> Go Server (In-Memory Buffer -> DuckLa
 4. **S3 provider neutrality**: Support `DUCKPARQ_S3_*` first, falling back to `AWS_*` and Railway Bucket env vars (`ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `REGION`).
 5. **High-performance charts**: Use `uplot` for time-series charts in `web/`; pass columnar arrays (`[unixSeconds, ...values]`) and always clean up `uPlot` instances on unmount.
 
+7. **No env-based API keys**: Ingest (`dpq_`) and agent (`dpqa_`) keys live only in the auth DB as named rows with creation/revocation times. The server reads no key env vars (`DUCKPARQ_INGEST_TOKEN` etc. are only the *collector's* outbound credential). Tests seed known tokens with `internal/auth/authtest`, never via production code.
+
 6. **Read-only agent access**: Agent keys (`dpqa_`) authenticate only `GET` query routes and `POST /api/v1/query` (`RequireReadAuth`); ingest keys never read and agent keys never ingest. `/mcp` is bearer-only and re-enters the REST API with the caller's credential, so permissions are enforced at the API boundary.
 
 ## Common Commands

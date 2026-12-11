@@ -121,9 +121,8 @@ export function Connect() {
   }
 
   const keys = status?.keys ?? [];
-  const envKeys = status?.envKeys ?? [];
   const activeKeyCount = keys.filter((k) => !k.revokedAt).length;
-  const hasUsableKey = activeKeyCount + (status?.envKeyCount ?? 0) > 0;
+  const hasUsableKey = activeKeyCount > 0;
   const snippetToken =
     snippetTokenOverride.trim() || revealedKey?.token || "<YOUR_INGEST_TOKEN>";
 
@@ -259,18 +258,15 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
               No ingest keys: all ingest requests are being rejected
             </p>
             <p className="text-dp-warn-ink">
-              Ingest authentication is always enforced. Create an ingest key below or set{" "}
-              <code className="rounded bg-dp-surface/70 px-1 py-0.5 font-mono font-semibold text-dp-warn-ink">
-                DUCKPARQ_INGEST_TOKEN
-              </code>{" "}
-              in the server environment, then point your collector or SDK at it.
+              Ingest authentication is always enforced. Create a named ingest key below, then
+              point your collector or SDK at it.
             </p>
           </div>
         </div>
       )}
 
       {/* Live ingest auth status summary */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="dp-card p-5">
           <div className="flex items-center justify-between gap-2">
             <p className="dp-label">
@@ -319,24 +315,8 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           </p>
           <p className="mt-1.5 font-mono text-xs text-dp-secondary">
             {status
-              ? `${keys.length} total key${keys.length === 1 ? "" : "s"} managed in SQLite`
+              ? `${keys.length} total key${keys.length === 1 ? "" : "s"} stored in the auth database`
               : "Loading key store..."}
-          </p>
-        </div>
-
-        <div className="dp-card p-5">
-          <div className="flex items-center justify-between gap-2">
-            <p className="dp-label">
-              Environment Keys
-            </p>
-            <span className="h-2 w-2 rounded-full bg-dp-mist-ink" aria-hidden="true" />
-          </div>
-          <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-dp-heading">
-            {status ? status.envKeyCount : "—"}
-          </p>
-          <p className="mt-1.5 font-mono text-xs text-dp-secondary">
-            Via <code className="font-mono">DUCKPARQ_INGEST_TOKEN</code> /{" "}
-            <code className="font-mono">DUCKPARQ_INGEST_API_KEYS</code>
           </p>
         </div>
       </div>
@@ -445,9 +425,9 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
               <Loader2 className="h-4 w-4 animate-spin text-dp-accent" />
               <span>Loading ingest keys...</span>
             </div>
-          ) : keys.length === 0 && envKeys.length === 0 ? (
+          ) : keys.length === 0 ? (
             <div className="rounded-lg border border-dashed border-dp-default bg-dp-inset px-4 py-6 text-center text-xs text-dp-secondary">
-              No ingest keys configured yet. Create one above to authenticate external apps.
+              No ingest keys created yet. Create one above to authenticate external apps.
             </div>
           ) : (
             <table className="w-full border-collapse text-left text-xs">
@@ -462,36 +442,6 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
                 </tr>
               </thead>
               <tbody className="divide-y divide-dp-subtle">
-                {envKeys.map((item) => (
-                  <tr
-                    key={`env-${item.fingerprint}`}
-                    data-testid="env-ingest-key-row"
-                    className="text-dp-primary transition-colors hover:bg-dp-elevated/40"
-                  >
-                    <td className="py-3 pr-4 font-medium text-dp-primary">
-                      Environment variable
-                      <span className="ml-2 rounded-full border border-dp-default bg-dp-elevated px-2 py-0.5 font-mono text-[11px] font-medium text-dp-muted">
-                        env
-                      </span>
-                    </td>
-                    <td
-                      className="py-3 pr-4 font-mono tabular-nums text-dp-accent-ink"
-                      title="First 8 hex chars of the SHA-256 of the token"
-                    >
-                      sha256:{item.fingerprint}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <span className="inline-flex items-center rounded-full border border-dp-ok-border bg-dp-ok-bg px-2 py-0.5 font-mono text-[11px] font-medium text-dp-ok-ink">
-                        Active
-                      </span>
-                    </td>
-                    <td className="py-3 pr-4 font-mono text-dp-muted">—</td>
-                    <td className="py-3 pr-4 font-mono text-dp-muted">—</td>
-                    <td className="py-3 text-right text-[11px] text-dp-muted">
-                      Remove from env to revoke
-                    </td>
-                  </tr>
-                ))}
                 {keys.map((item) => {
                   const isRevoked = Boolean(item.revokedAt);
                   const isConfirming = confirmRevokeId === item.id;

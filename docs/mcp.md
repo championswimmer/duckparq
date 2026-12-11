@@ -30,17 +30,16 @@ curl -s -b jar -X POST $URL/api/v1/auth/agent-keys -d '{"name":"laptop-claude"}'
 # {"key":{"id":"...","name":"laptop-claude","keyPrefix":"dpqa_AbCdEfG","createdAt":"..."},"token":"dpqa_..."}
 ```
 
-The token is shown **once**; only its SHA-256 hash is stored. For deployments driven entirely by environment
-variables, set `DUCKPARQ_AGENT_TOKEN` (one key) and/or `DUCKPARQ_AGENT_API_KEYS` (comma-separated). Treat these like
-any other secret (Railway variable, Kubernetes Secret, `.env`).
+The token is shown **once**; only its SHA-256 hash is stored. Every key is a named, revocable row with a creation
+time (and a revocation time once revoked). There are no environment-variable keys: the server does not read
+`DUCKPARQ_AGENT_TOKEN` or `DUCKPARQ_AGENT_API_KEYS` any more.
 
 ### Rotate or revoke
 
-1. Create a second key (UI, or `POST /api/v1/auth/agent-keys`; for env keys add the new value to
-   `DUCKPARQ_AGENT_API_KEYS`).
+1. Create a second key (UI, or `POST /api/v1/auth/agent-keys`).
 2. Point the clients at the new key.
 3. Revoke the old one: **Revoke** in the UI, `POST /api/v1/auth/agent-keys/{id}/revoke`, or
-   `DELETE /api/v1/auth/agent-keys/{id}` (for env keys, remove it from the variable and restart).
+   `DELETE /api/v1/auth/agent-keys/{id}`.
 
 Revocation is checked on every request, so a revoked key stops working on the very next call, including from an
 already-connected MCP session.

@@ -35,7 +35,6 @@ const revokedKey: AgentKeyRow = {
 };
 
 let agentKeys: AgentKeyRow[];
-let envKeyCount: number;
 let handlers: Record<string, (init: RequestInit | undefined) => Response>;
 
 function installFetch() {
@@ -45,10 +44,10 @@ function installFetch() {
     const handler = handlers[`${method} ${url}`];
     if (handler) return handler(init);
     if (method === "GET" && url === "/api/v1/auth/ingest-keys") {
-      return jsonResponse({ keys: [], envKeyCount: 1, envKeys: [{ fingerprint: "deadbeef" }] });
+      return jsonResponse({ keys: [] });
     }
     if (method === "GET" && url === "/api/v1/auth/agent-keys") {
-      return jsonResponse({ keys: agentKeys, envKeyCount });
+      return jsonResponse({ keys: agentKeys });
     }
     return jsonResponse({ error: `unexpected ${method} ${url}` }, 500);
   });
@@ -63,12 +62,11 @@ function agentSection() {
 beforeEach(() => {
   vi.clearAllMocks();
   agentKeys = [activeKey, revokedKey];
-  envKeyCount = 2;
   handlers = {};
 });
 
 describe("Connect: AI agent access (MCP)", () => {
-  it("lists agent keys with prefix, status, created and env key count", async () => {
+  it("lists agent keys with prefix, status, and created", async () => {
     installFetch();
     render(<Connect />);
 
@@ -78,17 +76,6 @@ describe("Connect: AI agent access (MCP)", () => {
     expect(within(table).getByText("old-ci")).toBeTruthy();
     expect(within(table).getByText("Active")).toBeTruthy();
     expect(within(table).getAllByText("Revoked")).toHaveLength(2); // header + badge
-    expect(screen.getByTestId("agent-env-key-count").textContent).toBe("2");
-  });
-
-  it("lists environment-provided ingest keys by fingerprint, never plaintext", async () => {
-    installFetch();
-    render(<Connect />);
-
-    const rows = await screen.findAllByTestId("env-ingest-key-row");
-    expect(rows).toHaveLength(1);
-    expect(rows[0].textContent).toContain("sha256:deadbeef");
-    expect(rows[0].textContent).toContain("Active");
   });
 
   it("shows an empty state when there are no agent keys", async () => {

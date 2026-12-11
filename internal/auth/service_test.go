@@ -2,8 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -149,35 +147,11 @@ func TestServiceIngestKeyAuthAndRotation(t *testing.T) {
 			t.Fatalf("VerifyIngestToken(%q) unconfigured = %v, want ErrInvalidCredentials", tok, err)
 		}
 	}
-	svc.ConfigureIngestAuth(nil)
 	if err := svc.VerifyIngestToken(ctx, ""); !errors.Is(err, ErrInvalidCredentials) {
-		t.Fatalf("VerifyIngestToken empty with nil env keys = %v, want ErrInvalidCredentials", err)
+		t.Fatalf("VerifyIngestToken empty = %v, want ErrInvalidCredentials", err)
 	}
 
-	// 3. Env keys configured
-	svc.ConfigureIngestAuth([]string{"env-token-1", "env-token-2", "env-token-1", "  "})
-	if svc.EnvIngestKeyCount() != 2 {
-		t.Fatalf("EnvIngestKeyCount = %d, want 2", svc.EnvIngestKeyCount())
-	}
-	envKeys := svc.EnvIngestKeys()
-	if len(envKeys) != 2 {
-		t.Fatalf("EnvIngestKeys = %+v, want 2 entries", envKeys)
-	}
-	sum := sha256.Sum256([]byte("env-token-1"))
-	if want := hex.EncodeToString(sum[:])[:envKeyFingerprintLen]; envKeys[0].Fingerprint != want {
-		t.Fatalf("fingerprint = %q, want %q", envKeys[0].Fingerprint, want)
-	}
-	if err := svc.VerifyIngestToken(ctx, "env-token-1"); err != nil {
-		t.Fatalf("VerifyIngestToken env-token-1 = %v, want nil", err)
-	}
-	if err := svc.VerifyIngestToken(ctx, "env-token-2"); err != nil {
-		t.Fatalf("VerifyIngestToken env-token-2 = %v, want nil", err)
-	}
-	if err := svc.VerifyIngestToken(ctx, "wrong-token"); !errors.Is(err, ErrInvalidCredentials) {
-		t.Fatalf("VerifyIngestToken wrong = %v, want ErrInvalidCredentials", err)
-	}
-
-	// 4. SQLite keys also work alongside env keys, and invalid names are rejected
+	// 2. Invalid names are rejected; created keys verify
 	if _, _, err := svc.CreateIngestKey(ctx, "   "); !errors.Is(err, ErrInvalidIngestKeyName) {
 		t.Fatalf("CreateIngestKey blank = %v, want ErrInvalidIngestKeyName", err)
 	}
@@ -202,14 +176,11 @@ func TestServiceIngestKeyAuthAndRotation(t *testing.T) {
 		t.Fatalf("VerifyIngestToken sqlite key = %v, want nil", err)
 	}
 
-	// 5. Remove env keys, verify SQLite key works, then revoke and ensure fail-closed
-	svc.ConfigureIngestAuth(nil)
-	if err := svc.VerifyIngestToken(ctx, "env-token-1"); !errors.Is(err, ErrInvalidCredentials) {
-		t.Fatalf("VerifyIngestToken removed env key = %v, want ErrInvalidCredentials", err)
+	if err := svc.VerifyIngestToken(ctx, "wrong-token"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("VerifyIngestToken wrong = %v, want ErrInvalidCredentials", err)
 	}
-	if err := svc.VerifyIngestToken(ctx, raw1); err != nil {
-		t.Fatalf("VerifyIngestToken sqlite key without env keys = %v, want nil", err)
-	}
+
+	// 3. Revoke and ensure fail-closed
 
 	now = now.Add(time.Minute)
 	revoked, err := svc.RevokeIngestKey(ctx, key1.ID)
