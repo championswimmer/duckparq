@@ -1162,6 +1162,7 @@ func TestWidgetRoutesRequireAuthentication(t *testing.T) {
 		{http.MethodPost, "/api/v1/query"},
 		{http.MethodGet, "/api/v1/query/names"},
 		{http.MethodGet, "/api/v1/query/attributes"},
+		{http.MethodGet, "/api/v1/metrics/discover?start=1700000000&end=1700003600"},
 	} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(route.method, route.path, nil))

@@ -1,5 +1,139 @@
 # Structured metric operations
 
+## Metric discovery
+
+`GET /api/v1/metrics/discover` is an authenticated, bounded metadata index for
+the metric explorer. It requires an explicit absolute time range:
+
+```http
+GET /api/v1/metrics/discover?start=2026-12-11T05:00:00Z&end=2026-12-11T06:00:00Z&prefix=http.&service=orders&tag=environment:prod&metric_type=cumulative_counter&unit=request
+Authorization: Bearer <session-token>
+```
+
+`start` and `end` accept RFC3339 timestamps or integer Unix seconds. The start
+is inclusive and the end is exclusive. Both timestamps are required because
+this keeps the DuckLake scan narrow enough for daily partition pruning; do not
+use an implicit "now" or preset range. Unix timestamps are interpreted as UTC.
+
+Selectors use the same metric field names as `POST /api/v1/query`:
+
+| Parameter | Meaning |
+| --- | --- |
+| `name` | Exact metric name; mutually exclusive with `prefix`. |
+| `prefix` | Name prefix. `name_prefix` is accepted as an alias. |
+| `service` | Exact service name. |
+| `tag` | Repeatable global service tag filter in `axis:value` form. Multiple axes are ANDed. |
+| `metric_type` | `gauge`, `rate`, `sum`, `delta_counter`, `cumulative_counter`, `histogram`, `exponential_histogram`, or `summary`. `type` is accepted as an alias. |
+| `unit` | Exact unit, including an explicitly empty unit (`unit=`). `metric_unit` is accepted as an alias. |
+| `aggregation_temporality` | Exact `DELTA` or `CUMULATIVE`. `temporality` is accepted as an alias. |
+| `monotonic` | Exact `true` or `false`. |
+| `limit` | Page size from 1 through 100 (default 100). |
+| `cursor` | Opaque `next_cursor` value from the previous page. |
+
+A request for repeated global tags such as
+`tag=environment:prod&tag=region:us-east` resolves services before querying
+DuckLake. If no service matches, the endpoint returns `{"metrics":[]}` rather
+than treating an empty service set as unrestricted.
+
+The response separates incompatible stored shapes, even when they share a
+name. `kind` is the canonical metric kind used by explorer operations and
+`type` is the stored type:
+
+```json
+{
+  "metrics": [
+    {
+      "kind": "cumulative_counter",
+      "type": "sum",
+      "name": "http.requests",
+      "unit": "request",
+      "temporality": "CUMULATIVE",
+      "monotonic": true,
+      "services": ["orders"],
+      "last_seen": "2026-12-11T05:59:42.000000Z",
+      "dimension_keys": ["http.method", "region"],
+      "dimension_values": {
+        "http.method": ["GET", "POST"],
+        "region": ["us-east"]
+      },
+      "valid_operations": [
+        "cumulative_increase",
+        "throughput"
+      ],
+      "truncated": false
+    }
+  ],
+  "next_cursor": "eyJuYW1lIjoiaHR0cC5yZXF1ZXN0cyIsImtpbmQiOiJjdW11bGF0aXZlX2NvdW50ZXIiLCJ0eXBlIjoic3VtIiwidW5pdCI6InJlcXVlc3QiLCJ0ZW1wb3JhbGl0eSI6IkNVTVVMQVRJVkUiLCJtb25vdG9uaWMiOnRydWV9"
+}
+```
+
+Ordering is stable by name, kind, stored type, unit, temporality, and
+monotonicity. Follow `next_cursor` until it is absent to get past the old
+100-name ceiling. A cursor is opaque and must not be decoded or modified.
+
+Ordinary metric attributes are dimensions. Generated
+`histogram.count`/`sum`/`min`/`max`, `summary.count`/`sum`, summary quantiles,
+and the internal Datadog rate marker are not dimensions. The response keeps at
+most 32 lexicographically stable dimension keys and 20 values per key, and at
+most 100 services per metadata record. If that bound is reached, `truncated`
+is true and `dimensions_truncated` and/or `services_truncated` identifies what
+was abbreviated. These bounds also prevent high-cardinality attributes from
+turning discovery into an unbounded export.
+
+`valid_operations` is derived from the stored rows:
+
+- gauge: `gauge_level`
+- monotonic `DELTA` sum: `delta_total`, `throughput`
+- monotonic `CUMULATIVE` sum: `cumulative_increase`, `throughput`
+- Datadog rate: `throughput`
+- binned histogram: `observation_count`, `weighted_mean` when every matching
+  population supplies a sum, and `histogram_p50`/`p95`/`p99`
+- historical summary or histogram without retained bins:
+  `observation_count` and `weighted_mean` only when sums exist
+
+Discovery never advertises a percentile for a summary-only source or a
+population whose positive count has no valid retained bins.
+
+### Errors, null gaps, and series truncation
+
+An invalid selector or cursor is actionable and returns HTTP 400:
+
+```json
+{"error":"delta_counter requires DELTA temporality"}
+```
+
+An unbounded source can be rejected with HTTP 422:
+
+```json
+{"error":"query exceeds 100000 matching rows; narrow the range or filters"}
+```
+
+The endpoint has an approximately ten-second cancellation deadline and
+returns HTTP 504 with advice to narrow the range or selectors.
+
+Discovery pagination is separate from the series bound on query results.
+`POST /api/v1/query` retains a maximum of ten ranked series and reports
+`"truncated":true` when more exist. Time-series buckets with no measurement
+remain explicit `null` gaps; a measured zero remains numeric:
+
+```json
+{
+  "timestamps": [1796972400, 1796972460, 1796972520],
+  "series": [
+    {"name": "orders", "values": [12.0, null, 0.0]}
+  ],
+  "truncated": true,
+  "notices": []
+}
+```
+
+If a requested weighted mean or percentile is unavailable, its values remain
+`null` and the response's `notices` explain whether sums, bins, or bounded
+range evidence are missing. Clients should display the notice rather than
+fabricating an estimate.
+
+## Explorer query examples
+
 `POST /api/v1/query` supports explicit metric operations without changing the
 meaning of saved queries that use `agg`. Metric operations require an exact
 `name`, `metric_type`, and `unit`; an empty unit is valid and is represented as

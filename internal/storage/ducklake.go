@@ -1016,6 +1016,124 @@ func (e *DuckLakeEngine) QueryMetrics(ctx context.Context, params QueryParams) (
 	})
 }
 
+func (e *DuckLakeEngine) DiscoverMetrics(ctx context.Context, params MetricDiscoveryParams) (MetricDiscoveryResult, error) {
+	where, args := metricDiscoveryWhere(params)
+	const columns = `name, service_name, type, timestamp, value, unit, attributes,
+		start_time, aggregation_temporality, is_monotonic, scope_name, scope_version, histogram`
+	q := boundedSource(columns, "metrics", strings.Join(where, " AND "))
+	q += " SELECT * FROM checked"
+
+	points := make([]ingest.MetricPoint, 0)
+	err := e.widgetRead(ctx, q, args, func(rows *sql.Rows) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var point ingest.MetricPoint
+		var rawAttrs, temporality, scopeName, scopeVersion, rawHistogram string
+		var startTime sql.NullTime
+		var monotonic bool
+		if err := rows.Scan(
+			&point.Name,
+			&point.ServiceName,
+			&point.Type,
+			&point.Timestamp,
+			&point.Value,
+			&point.Unit,
+			&rawAttrs,
+			&startTime,
+			&temporality,
+			&monotonic,
+			&scopeName,
+			&scopeVersion,
+			&rawHistogram,
+		); err != nil {
+			return err
+		}
+		attrs, err := decodeAttributes(rawAttrs)
+		if err != nil {
+			return err
+		}
+		histogram, err := decodeHistogram(rawHistogram, point.Type, attrs)
+		if err != nil {
+			return fmt.Errorf("decode histogram %s: %w", point.Name, err)
+		}
+		point.Timestamp = point.Timestamp.UTC()
+		if startTime.Valid {
+			value := startTime.Time.UTC()
+			point.StartTime = &value
+		}
+		point.AggregationTemporality = temporality
+		point.IsMonotonic = monotonic
+		point.ScopeName = scopeName
+		point.ScopeVersion = scopeVersion
+		point.Attributes = attrs
+		point.Histogram = histogram
+		points = append(points, point)
+		return nil
+	})
+	if err != nil {
+		return MetricDiscoveryResult{}, err
+	}
+	return buildMetricDiscovery(ctx, points, params)
+}
+
+func metricDiscoveryWhere(params MetricDiscoveryParams) ([]string, []any) {
+	conditions := []string{"timestamp >= ?", "timestamp < ?"}
+	args := []any{
+		params.Start.UTC().Truncate(time.Microsecond),
+		params.End.UTC().Truncate(time.Microsecond),
+	}
+	if params.Service != "" {
+		conditions = append(conditions, "service_name = ?")
+		args = append(args, params.Service)
+	}
+	switch {
+	case params.TaggedServices == nil:
+	case len(params.TaggedServices) == 0:
+		conditions = append(conditions, "FALSE")
+	default:
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(params.TaggedServices)), ",")
+		conditions = append(conditions, "service_name IN ("+placeholders+")")
+		for _, service := range params.TaggedServices {
+			args = append(args, service)
+		}
+	}
+	if params.Name != "" {
+		conditions = append(conditions, "name = ?")
+		args = append(args, params.Name)
+	}
+	if params.Prefix != "" {
+		conditions = append(conditions, "starts_with(name, ?)")
+		args = append(args, params.Prefix)
+	}
+	switch params.MetricType {
+	case "gauge":
+		conditions = append(conditions, "type = 'gauge'", `coalesce(json_extract_string(attributes, '$."dd.metric_type"'), '') <> 'rate'`)
+	case "rate":
+		conditions = append(conditions, "type = 'gauge'", `json_extract_string(attributes, '$."dd.metric_type"') = 'rate'`)
+	case "delta_counter":
+		conditions = append(conditions, "type = 'sum'", "aggregation_temporality = 'DELTA'", "is_monotonic")
+	case "cumulative_counter":
+		conditions = append(conditions, "type = 'sum'", "aggregation_temporality = 'CUMULATIVE'", "is_monotonic")
+	case "sum", "histogram", "exponential_histogram", "summary":
+		conditions = append(conditions, "type = ?")
+		args = append(args, params.MetricType)
+	}
+	if params.Unit != nil {
+		conditions = append(conditions, "unit = ?")
+		args = append(args, *params.Unit)
+	}
+	if params.AggregationTemporality != "" {
+		conditions = append(conditions, "aggregation_temporality = ?")
+		args = append(args, params.AggregationTemporality)
+	}
+	if params.Monotonic != nil {
+		conditions = append(conditions, "is_monotonic = ?")
+		args = append(args, *params.Monotonic)
+	}
+	return conditions, args
+}
+
 func (e *DuckLakeEngine) QueryLogs(ctx context.Context, params QueryParams) ([]ingest.LogRecord, error) {
 	params.Cursor = ""
 	return queryLakeRows(e, ctx, ingest.SignalLogs, params, scanLakeLog)

@@ -79,15 +79,15 @@ func (s Spec) Plan(now time.Time) (Plan, error) {
 		}
 		s.Operation, s.Agg = s.Agg, ""
 	}
-	metricType, err := canonicalMetricType(s.MetricType, s.Type)
+	metricType, err := CanonicalMetricType(s.MetricType, s.Type)
 	if err != nil {
 		return p, err
 	}
-	temporality, err := canonicalTemporality(s.AggregationTemporality, s.Temporality)
+	temporality, err := CanonicalTemporality(s.AggregationTemporality, s.Temporality)
 	if err != nil {
 		return p, err
 	}
-	unit, err := canonicalUnit(s.Unit, s.MetricUnit)
+	unit, err := CanonicalUnit(s.Unit, s.MetricUnit)
 	if err != nil {
 		return p, err
 	}
@@ -232,7 +232,7 @@ func (s Spec) Plan(now time.Time) (Plan, error) {
 	return Plan{Spec: s, Start: start, End: end, Step: step, MetricKind: metricKind(metricType, temporality, s.Operation)}, nil
 }
 
-func canonicalMetricType(metricType, typeAlias string) (string, error) {
+func CanonicalMetricType(metricType, typeAlias string) (string, error) {
 	if metricType != "" && typeAlias != "" && !strings.EqualFold(metricType, typeAlias) {
 		return "", errors.New("metric_type and type disagree")
 	}
@@ -247,7 +247,7 @@ func canonicalMetricType(metricType, typeAlias string) (string, error) {
 	}
 }
 
-func canonicalTemporality(primary, alias string) (string, error) {
+func CanonicalTemporality(primary, alias string) (string, error) {
 	if primary != "" && alias != "" && !strings.EqualFold(primary, alias) {
 		return "", errors.New("aggregation_temporality and temporality disagree")
 	}
@@ -265,7 +265,7 @@ func canonicalTemporality(primary, alias string) (string, error) {
 	}
 }
 
-func canonicalUnit(primary, alias *string) (*string, error) {
+func CanonicalUnit(primary, alias *string) (*string, error) {
 	if primary != nil && alias != nil && *primary != *alias {
 		return nil, errors.New("unit and metric_unit disagree")
 	}
