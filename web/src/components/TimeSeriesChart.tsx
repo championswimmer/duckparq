@@ -80,6 +80,7 @@ interface TimeSeriesChartProps {
   series: SeriesConfig[];
   height?: number;
   unit?: string;
+  framed?: boolean;
 }
 
 export function TimeSeriesChart({
@@ -89,6 +90,7 @@ export function TimeSeriesChart({
   series,
   height = 240,
   unit = "",
+  framed = true,
 }: TimeSeriesChartProps) {
   const { theme } = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -160,16 +162,18 @@ export function TimeSeriesChart({
   }, [data, series, height, unit, theme]);
 
   return (
-    <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold tracking-tight text-dp-heading">{title}</h3>
-          {subtitle && <p className="mt-0.5 text-xs text-dp-muted">{subtitle}</p>}
+    <div className={framed ? "rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none" : undefined}>
+      {framed && (
+        <div className="mb-3 flex items-baseline justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold tracking-tight text-dp-heading">{title}</h3>
+            {subtitle && <p className="mt-0.5 text-xs text-dp-muted">{subtitle}</p>}
+          </div>
+          <span className="shrink-0 rounded-md border border-dp-subtle bg-dp-inset px-2 py-0.5 font-mono text-[11px] text-dp-mist-ink">
+            uPlot · {unit || "series"}
+          </span>
         </div>
-        <span className="shrink-0 rounded-md border border-dp-subtle bg-dp-inset px-2 py-0.5 font-mono text-[11px] text-dp-mist-ink">
-          uPlot · {unit || "series"}
-        </span>
-      </div>
+      )}
       <div ref={containerRef} className="w-full" />
     </div>
   );

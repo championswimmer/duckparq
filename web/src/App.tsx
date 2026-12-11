@@ -6,6 +6,7 @@ import {
   FileText,
   GitBranch,
   KeyRound,
+  LayoutDashboard,
   LineChart,
   Loader2,
   LogOut,
@@ -16,7 +17,7 @@ import {
 import { Services } from "./pages/Services";
 import { TagFilters } from "./components/TagFilters";
 import { useTagAxes, useTagQuery } from "./lib/tags";
-import { Overview } from "./pages/Overview";
+import { DashboardList, DashboardView } from "./pages/Dashboards";
 import { Traces } from "./pages/Traces";
 import { Metrics } from "./pages/Metrics";
 import { Logs } from "./pages/Logs";
@@ -27,7 +28,7 @@ import { type AuthStatus, fetchAuthStatus, logoutAdmin } from "./lib/auth";
 import { BrandMark } from "./components/BrandMark";
 import { ThemeToggle } from "./components/ThemeToggle";
 
-type Tab = "overview" | "traces" | "metrics" | "logs" | "services" | "connect";
+type Tab = "dashboards" | "traces" | "metrics" | "logs" | "services" | "connect";
 
 interface HealthState {
   status: string;
@@ -35,7 +36,7 @@ interface HealthState {
 }
 
 const NAV_ITEMS: { id: Tab; label: string; icon: typeof Activity }[] = [
-  { id: "overview", label: "Overview", icon: Activity },
+  { id: "dashboards", label: "Dashboards", icon: LayoutDashboard },
   { id: "traces", label: "Traces", icon: GitBranch },
   { id: "metrics", label: "Metrics", icon: LineChart },
   { id: "logs", label: "Logs", icon: FileText },
@@ -44,7 +45,8 @@ const NAV_ITEMS: { id: Tab; label: string; icon: typeof Activity }[] = [
 ];
 
 export function App() {
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>(readTab);
+  const [dashboardID, setDashboardID] = useState<number | null>(readDashboardID);
   const [health, setHealth] = useState<HealthState | null>(null);
   const [auth, setAuth] = useState<AuthStatus | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -56,6 +58,25 @@ export function App() {
   const { query, select } = useTagQuery();
   const tagAxes = useTagAxes(Boolean(auth?.authenticated), tagRevision);
   const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setTab(readTab());
+      setDashboardID(readDashboardID());
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  function navigate(nextTab: Tab, nextDashboardID: number | null = null) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", nextTab);
+    if (nextDashboardID == null) url.searchParams.delete("dashboard");
+    else url.searchParams.set("dashboard", String(nextDashboardID));
+    window.history.pushState(null, "", url);
+    setTab(nextTab);
+    setDashboardID(nextDashboardID);
+  }
 
   const refreshHealth = useCallback(async (seq: number) => {
     try {
@@ -206,7 +227,7 @@ export function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setTab(item.id)}
+                  onClick={() => navigate(item.id)}
                   className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm transition duration-150 ${
                     isActive
                       ? "border-dp-nav-active-border bg-dp-nav-active font-medium text-dp-nav-active-ink"
@@ -279,7 +300,24 @@ export function App() {
           </div>
         )}
 
-        {tab === "overview" && <Overview />}
+        {tab === "dashboards" && (
+          dashboardID ? (
+            <DashboardView
+              id={dashboardID}
+              axes={tagAxes.axes}
+              query={query}
+              onServices={() => navigate("services")}
+              onBack={() => navigate("dashboards")}
+            />
+          ) : (
+            <DashboardList
+              axes={tagAxes.axes}
+              query={query}
+              onServices={() => navigate("services")}
+              onOpen={(id) => navigate("dashboards", id)}
+            />
+          )
+        )}
         {tab === "traces" && <Traces />}
         {tab === "metrics" && <Metrics />}
         {tab === "logs" && <Logs />}
@@ -291,3 +329,13 @@ export function App() {
 }
 
 export default App;
+
+function readTab(): Tab {
+  const value = new URLSearchParams(window.location.search).get("view");
+  return NAV_ITEMS.some((item) => item.id === value) ? (value as Tab) : "dashboards";
+}
+
+function readDashboardID() {
+  const value = Number(new URLSearchParams(window.location.search).get("dashboard"));
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
