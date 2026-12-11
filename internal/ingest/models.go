@@ -53,9 +53,30 @@ type ExponentialBuckets struct {
 	BucketCounts []uint64 `json:"bucket_counts,omitempty"`
 }
 
-// HistogramData holds full bucketed distribution fields for OTLP histograms
-// and exponential histograms so percentiles can be computed accurately.
+// HistogramKind identifies the producer representation stored in HistogramData.
+type HistogramKind string
+
+const (
+	HistogramKindOTLPExplicit    HistogramKind = "otlp_explicit"
+	HistogramKindOTLPExponential HistogramKind = "otlp_exponential"
+	HistogramKindDatadogDDSketch HistogramKind = "datadog_ddsketch"
+	HistogramKindDatadogGKArray  HistogramKind = "datadog_gkarray"
+	HistogramKindRawBounded      HistogramKind = "raw_bounded"
+	HistogramKindOTLPSummary     HistogramKind = "otlp_summary"
+	HistogramKindDatadogSummary  HistogramKind = "datadog_summary"
+	HistogramKindLegacyTotals    HistogramKind = "legacy_totals"
+)
+
+// QuantileValue preserves an explicitly reported OTLP summary quantile.
+type QuantileValue struct {
+	Quantile float64 `json:"quantile"`
+	Value    float64 `json:"value"`
+}
+
+// HistogramData holds the complete distribution or summary payload. Kind
+// disambiguates encodings that share fields, including legacy totals-only rows.
 type HistogramData struct {
+	Kind           HistogramKind       `json:"kind,omitempty"`
 	Count          uint64              `json:"count"`
 	Sum            *float64            `json:"sum,omitempty"`
 	Min            *float64            `json:"min,omitempty"`
@@ -71,6 +92,7 @@ type HistogramData struct {
 	ZeroThreshold  float64             `json:"zero_threshold,omitempty"`
 	Positive       *ExponentialBuckets `json:"positive,omitempty"`
 	Negative       *ExponentialBuckets `json:"negative,omitempty"`
+	QuantileValues []QuantileValue     `json:"quantile_values,omitempty"`
 }
 
 // MetricPoint represents a single numeric metric sample.

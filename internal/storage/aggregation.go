@@ -60,6 +60,22 @@ func widgetSource(signal string) (signalSpec, error) {
 // Bound JSON paths treat a dotted OTLP key as a single object member.
 func attributePath(key string) string { return `$."` + key + `"` }
 
+const ordinaryMetricAttributePredicate = `key NOT IN (
+	'histogram.count', 'histogram.sum', 'histogram.min', 'histogram.max',
+	'summary.count', 'summary.sum'
+) AND key NOT LIKE 'summary.quantile.%'`
+
+func metricStreamAttributesSQL(attributes string) string {
+	return `(SELECT coalesce(
+		json_group_object(key, value),
+		'{}'
+	) FROM (
+		SELECT key, value FROM json_each(` + attributes + `)
+		WHERE ` + ordinaryMetricAttributePredicate + `
+		ORDER BY key
+	))`
+}
+
 func widgetWhere(spec signalSpec, name string, filters []aggregate.Filter, services []string, start, end time.Time) (string, []any) {
 	conds, args := serviceTimeClauses(spec, QueryParams{TaggedServices: services})
 	conds = append(conds, spec.tsCol+" >= ?", spec.tsCol+" < ?")
@@ -147,10 +163,10 @@ func aggregationSQL(p aggregate.Plan) (string, []any, error) {
 	if differenceCounters {
 		// One bounded lookback supplies a predecessor at the first bucket edge.
 		scanStart = start.Add(-duration)
-		columns += ", service_name, name, attributes, scope_name, scope_version, unit, type, aggregation_temporality, is_monotonic"
+		columns += ", service_name, name, " + metricStreamAttributesSQL("attributes") + " AS stream_attributes, scope_name, scope_version, unit, type, aggregation_temporality, is_monotonic"
 		measure = `CASE WHEN ` + cumulative + `
 			THEN greatest(0, sample - lag(sample) OVER (
-				PARTITION BY service_name, name, attributes, scope_name, scope_version, unit, type, aggregation_temporality, is_monotonic
+				PARTITION BY service_name, name, stream_attributes, scope_name, scope_version, unit, type, aggregation_temporality, is_monotonic
 				ORDER BY ts, sample
 			)) ELSE sample END`
 	}
@@ -256,6 +272,10 @@ func (e *DuckLakeEngine) QuerySuggestions(ctx context.Context, signal, name stri
 		expr = "unnest(json_keys(item))"
 	}
 	q += " SELECT DISTINCT suggestion FROM (SELECT " + expr + " AS suggestion FROM checked) WHERE suggestion <> '' ORDER BY suggestion LIMIT 100"
+	if attributes && signal == "metrics" {
+		predicate := strings.ReplaceAll(ordinaryMetricAttributePredicate, "key", "suggestion")
+		q = strings.Replace(q, " WHERE suggestion <> ''", " WHERE suggestion <> '' AND "+predicate, 1)
+	}
 	values := []string{}
 	err = e.widgetRead(ctx, q, args, func(rows *sql.Rows) error {
 		var v string

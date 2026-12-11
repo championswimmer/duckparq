@@ -11,11 +11,13 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/championswimmer/duckparq/internal/aggregate"
 	"github.com/championswimmer/duckparq/internal/config"
 	"github.com/championswimmer/duckparq/internal/ingest"
 )
@@ -367,6 +369,280 @@ func TestDuckLakeEngineCRUDAndFullFidelity(t *testing.T) {
 	}
 	if err := engine.InsertSpans(ctx, batch.Spans[:1]); !errors.Is(err, errEngineClosed) {
 		t.Fatalf("expected errEngineClosed after Close, got %v", err)
+	}
+}
+
+func TestDuckLakeMetricDistributionPersistence(t *testing.T) {
+	t.Run("disk", func(t *testing.T) {
+		exerciseMetricDistributionPersistence(t, config.S3Config{})
+	})
+	if endpoint := strings.TrimSpace(os.Getenv("DUCKPARQ_TEST_MINIO_ENDPOINT")); endpoint != "" {
+		t.Run("minio", func(t *testing.T) {
+			exerciseMetricDistributionPersistence(t, config.S3Config{
+				Endpoint:        endpoint,
+				Bucket:          "duckparq-distribution-test",
+				Prefix:          "distribution-" + strconv.FormatInt(time.Now().UnixNano(), 10),
+				Region:          "us-east-1",
+				AccessKeyID:     "minioadmin",
+				SecretAccessKey: "minioadmin",
+				ForcePathStyle:  true,
+			})
+		})
+	}
+}
+
+func exerciseMetricDistributionPersistence(t *testing.T, s3 config.S3Config) {
+	t.Helper()
+	ctx := t.Context()
+	dir := t.TempDir()
+	catalogPath := filepath.Join(dir, "catalog.ducklake")
+	dataPath := filepath.Join(dir, "data")
+	opts := DuckLakeOptions{CatalogPath: catalogPath, DataPath: dataPath, S3: s3}
+	engine, err := NewDuckLakeEngine(opts)
+	if err != nil {
+		t.Fatalf("NewDuckLakeEngine: %v", err)
+	}
+
+	beforeMidnight := time.Date(2026, 4, 5, 23, 59, 56, 0, time.UTC)
+	afterMidnight := time.Date(2026, 4, 6, 0, 0, 1, 0, time.UTC)
+	startBefore := beforeMidnight.Add(-time.Minute)
+	startAfter := afterMidnight.Add(-time.Minute)
+	zero, two, three, four, ten := 0.0, 2.0, 3.0, 4.0, 10.0
+
+	first := []ingest.MetricPoint{
+		{
+			Name: "latency.explicit", ServiceName: "api", Type: "histogram",
+			Timestamp: beforeMidnight, StartTime: &startBefore, Value: 2, Unit: "ms",
+			AggregationTemporality: "DELTA",
+			Attributes:             map[string]string{"route": "/checkout", "histogram.count": "2", "histogram.sum": "4"},
+			Histogram: &ingest.HistogramData{
+				Kind: ingest.HistogramKindOTLPExplicit, Count: 2, Sum: &four,
+				Min: &zero, Max: &four, ExplicitBounds: []float64{0, 2, 5}, BucketCounts: []uint64{0, 1, 1, 0},
+			},
+		},
+		{
+			Name: "latency.exponential", ServiceName: "api", Type: "exponential_histogram",
+			Timestamp: beforeMidnight.Add(time.Second), StartTime: &startBefore, Value: 3, Unit: "ms",
+			AggregationTemporality: "CUMULATIVE",
+			Attributes:             map[string]string{"route": "/checkout", "histogram.count": "2"},
+			Histogram: &ingest.HistogramData{
+				Kind: ingest.HistogramKindOTLPExponential, Count: 2, Scale: 0,
+				ZeroCount: 1, ZeroThreshold: 0,
+				Positive: &ingest.ExponentialBuckets{Offset: -1, BucketCounts: []uint64{1}},
+			},
+		},
+		{
+			Name: "latency.ddsketch", ServiceName: "worker", Type: "histogram",
+			Timestamp: beforeMidnight.Add(2 * time.Second), StartTime: &startBefore, Value: 3, Unit: "ms",
+			AggregationTemporality: "DELTA",
+			Attributes:             map[string]string{"env": "prod", "histogram.count": "2", "histogram.sum": "6"},
+			Histogram: &ingest.HistogramData{
+				Kind: ingest.HistogramKindDatadogDDSketch, Count: 2, Sum: &zero, Min: &two, Max: &four,
+				BucketKeys: []int32{-2, 7}, BucketCounts: []uint64{1, 1}, BucketMapping: "datadog.ddsketch",
+			},
+		},
+	}
+	second := []ingest.MetricPoint{
+		{
+			Name: "latency.gk", ServiceName: "worker", Type: "histogram",
+			Timestamp: afterMidnight, StartTime: &startAfter, Value: 3, Unit: "ms",
+			AggregationTemporality: "DELTA",
+			Attributes:             map[string]string{"env": "prod", "histogram.count": "2"},
+			Histogram: &ingest.HistogramData{
+				Kind: ingest.HistogramKindDatadogGKArray, Count: 2, Min: &zero, Max: &four,
+				BucketValues: []float64{0, 4}, BucketCounts: []uint64{1, 1}, BucketDeltas: []uint32{0, 1},
+				BucketMapping: "datadog.gkarray",
+			},
+		},
+		{
+			Name: "latency.raw", ServiceName: "api", Type: "histogram",
+			Timestamp: afterMidnight.Add(time.Second), StartTime: &startAfter, Value: 2.5, Unit: "ms",
+			AggregationTemporality: "DELTA",
+			Attributes:             map[string]string{"route": "/orders", "histogram.count": "2"},
+			Histogram: &ingest.HistogramData{
+				Kind: ingest.HistogramKindRawBounded, Count: 2, Sum: &zero, Min: &two, Max: &three,
+				BucketKeys: []int32{35, 56}, BucketCounts: []uint64{1, 1},
+				BucketMapping: "duckparq.signed-log1.02-clamped-v1",
+			},
+		},
+		{
+			Name: "latency.summary", ServiceName: "api", Type: "summary",
+			Timestamp: afterMidnight.Add(2 * time.Second), StartTime: &startAfter, Value: 2.5, Unit: "ms",
+			Attributes: map[string]string{
+				"route": "/orders", "summary.count": "2", "summary.sum": "5", "summary.quantile.0.5": "2", "summary.quantile.0.99": "4",
+			},
+			Histogram: &ingest.HistogramData{
+				Kind: ingest.HistogramKindOTLPSummary, Count: 2, Sum: &zero,
+				QuantileValues: []ingest.QuantileValue{{Quantile: 0.5, Value: 2}, {Quantile: 0.99, Value: 4}},
+			},
+		},
+		{
+			Name: "latency.dd-summary", ServiceName: "worker", Type: "histogram",
+			Timestamp: afterMidnight.Add(3 * time.Second), StartTime: &startAfter, Value: 10, Unit: "ms",
+			AggregationTemporality: "DELTA",
+			Attributes:             map[string]string{"env": "prod", "histogram.count": "1", "histogram.sum": "10"},
+			Histogram: &ingest.HistogramData{
+				Kind: ingest.HistogramKindDatadogSummary, Count: 1, Sum: &ten, Min: &ten, Max: &ten,
+			},
+		},
+	}
+	if err := engine.FlushBatch(ctx, ingest.Batch{Metrics: first}); err != nil {
+		t.Fatalf("first flush: %v", err)
+	}
+	if err := engine.FlushBatch(ctx, ingest.Batch{Metrics: second}); err != nil {
+		t.Fatalf("second flush: %v", err)
+	}
+
+	legacyHist := `{"count":0,"sum":0,"min":0}`
+	legacyAttrs := `{"route":"/legacy","histogram.count":"0","histogram.sum":"0"}`
+	legacySummaryAttrs := `{"route":"/legacy","summary.count":"2","summary.sum":"0","summary.quantile.0.99":"3.5"}`
+	if _, err := engine.db.ExecContext(ctx, `INSERT INTO lake.metrics (
+		name, service_name, type, timestamp, value, unit, attributes, start_time,
+		aggregation_temporality, is_monotonic, scope_name, scope_version, histogram
+	) VALUES (?, 'api', 'histogram', ?, 0, 'ms', ?, ?, 'DELTA', false, '', '', ?),
+		(?, 'api', 'summary', ?, 0, 'ms', ?, ?, '', false, '', '', '')`,
+		"latency.legacy", beforeMidnight, legacyAttrs, beforeMidnight, legacyHist,
+		"latency.legacy-summary", afterMidnight, legacySummaryAttrs, afterMidnight,
+	); err != nil {
+		t.Fatalf("insert legacy rows: %v", err)
+	}
+
+	var filesBefore []string
+	if s3.Bucket == "" {
+		for _, ts := range []time.Time{beforeMidnight, afterMidnight} {
+			partDir := filepath.Join(dataPath, "main", "metrics",
+				fmt.Sprintf("year=%d", ts.Year()), fmt.Sprintf("month=%d", int(ts.Month())), fmt.Sprintf("day=%d", ts.Day()))
+			files, err := filepath.Glob(filepath.Join(partDir, "*.parquet"))
+			if err != nil || len(files) == 0 {
+				t.Fatalf("UTC partition %s missing parquet files: %v, %v", partDir, files, err)
+			}
+			filesBefore = append(filesBefore, files...)
+		}
+		slices.Sort(filesBefore)
+	}
+	if err := engine.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	engine, err = NewDuckLakeEngine(opts)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer func() { _ = engine.Close() }()
+	got, err := engine.QueryMetrics(ctx, QueryParams{Limit: 100})
+	if err != nil {
+		t.Fatalf("QueryMetrics after reopen: %v", err)
+	}
+	if len(got) != 9 {
+		t.Fatalf("QueryMetrics after reopen returned %d rows, want 9: %+v", len(got), got)
+	}
+	byName := make(map[string]ingest.MetricPoint, len(got))
+	for _, metric := range got {
+		byName[metric.Name] = metric
+	}
+	wantKinds := map[string]ingest.HistogramKind{
+		"latency.explicit":       ingest.HistogramKindOTLPExplicit,
+		"latency.exponential":    ingest.HistogramKindOTLPExponential,
+		"latency.ddsketch":       ingest.HistogramKindDatadogDDSketch,
+		"latency.gk":             ingest.HistogramKindDatadogGKArray,
+		"latency.raw":            ingest.HistogramKindRawBounded,
+		"latency.summary":        ingest.HistogramKindOTLPSummary,
+		"latency.dd-summary":     ingest.HistogramKindDatadogSummary,
+		"latency.legacy":         ingest.HistogramKindLegacyTotals,
+		"latency.legacy-summary": ingest.HistogramKindOTLPSummary,
+	}
+	for name, wantKind := range wantKinds {
+		metric, ok := byName[name]
+		if !ok || metric.Histogram == nil || metric.Histogram.Kind != wantKind {
+			t.Fatalf("metric %q not preserved with kind %q: %+v", name, wantKind, metric)
+		}
+	}
+	explicit := byName["latency.explicit"]
+	if explicit.Histogram.Sum == nil || *explicit.Histogram.Sum != 4 ||
+		explicit.Histogram.Min == nil || *explicit.Histogram.Min != 0 ||
+		!reflect.DeepEqual(explicit.Histogram.ExplicitBounds, []float64{0, 2, 5}) ||
+		explicit.StartTime == nil || !explicit.StartTime.Equal(startBefore) {
+		t.Fatalf("explicit distribution metadata not preserved: %+v", explicit)
+	}
+	exponential := byName["latency.exponential"].Histogram
+	if exponential.Sum != nil || exponential.Scale != 0 || exponential.ZeroCount != 1 ||
+		exponential.Positive == nil || !reflect.DeepEqual(exponential.Positive.BucketCounts, []uint64{1}) {
+		t.Fatalf("exponential distribution metadata not preserved: %+v", exponential)
+	}
+	legacy := byName["latency.legacy"].Histogram
+	if legacy.Count != 0 || legacy.Sum == nil || *legacy.Sum != 0 || legacy.Min == nil || *legacy.Min != 0 {
+		t.Fatalf("legacy totals-only distribution changed: %+v", legacy)
+	}
+	legacySummary := byName["latency.legacy-summary"]
+	if legacySummary.Histogram.Sum == nil || *legacySummary.Histogram.Sum != 0 ||
+		!reflect.DeepEqual(legacySummary.Histogram.QuantileValues, []ingest.QuantileValue{{Quantile: 0.99, Value: 3.5}}) {
+		t.Fatalf("legacy summary generated attributes not reconstructed: %+v", legacySummary)
+	}
+
+	nextDay, err := engine.QueryMetrics(ctx, QueryParams{
+		Start: afterMidnight.Truncate(time.Hour), End: afterMidnight.Add(time.Hour), Limit: 100,
+	})
+	if err != nil || len(nextDay) != 5 {
+		t.Fatalf("next-day partition query = %d rows, %v", len(nextDay), err)
+	}
+	if s3.Bucket == "" {
+		var filesAfter []string
+		for _, ts := range []time.Time{beforeMidnight, afterMidnight} {
+			partDir := filepath.Join(dataPath, "main", "metrics",
+				fmt.Sprintf("year=%d", ts.Year()), fmt.Sprintf("month=%d", int(ts.Month())), fmt.Sprintf("day=%d", ts.Day()))
+			files, _ := filepath.Glob(filepath.Join(partDir, "*.parquet"))
+			filesAfter = append(filesAfter, files...)
+		}
+		slices.Sort(filesAfter)
+		if !reflect.DeepEqual(filesAfter, filesBefore) {
+			t.Fatalf("catalog reopen migrated Parquet files: before=%v after=%v", filesBefore, filesAfter)
+		}
+	}
+}
+
+func TestMetricGeneratedAttributesExcludedFromStreamDimensions(t *testing.T) {
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{CatalogPath: ":memory:"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = engine.Close() }()
+	start := time.Date(2026, 4, 5, 12, 0, 0, 0, time.UTC)
+	metrics := []ingest.MetricPoint{
+		{
+			Name: "requests", ServiceName: "api", Type: "sum", Timestamp: start.Add(-time.Second), Value: 10,
+			AggregationTemporality: "CUMULATIVE", IsMonotonic: true,
+			Attributes: map[string]string{"route": "/orders", "histogram.count": "2"},
+		},
+		{
+			Name: "requests", ServiceName: "api", Type: "sum", Timestamp: start.Add(time.Second), Value: 15,
+			AggregationTemporality: "CUMULATIVE", IsMonotonic: true,
+			Attributes: map[string]string{"route": "/orders", "histogram.count": "9", "summary.quantile.0.99": "3"},
+		},
+	}
+	if err := engine.InsertMetrics(t.Context(), metrics); err != nil {
+		t.Fatal(err)
+	}
+	plan := aggregate.Plan{
+		Spec:  aggregate.Spec{Signal: "metrics", Name: "requests", Agg: "sum", Shape: "timeseries"},
+		Start: start,
+		End:   start.Add(10 * time.Second),
+		Step:  time.Second,
+	}
+	result, err := engine.Aggregate(t.Context(), plan)
+	if err != nil {
+		t.Fatalf("Aggregate: %v", err)
+	}
+	series := result.(aggregate.Timeseries)
+	if len(series.Series) != 1 || len(series.Series[0].Values) < 2 ||
+		series.Series[0].Values[1] == nil || *series.Series[0].Values[1] != 5 {
+		t.Fatalf("generated attributes split cumulative stream: %+v", series)
+	}
+	keys, err := engine.QuerySuggestions(t.Context(), "metrics", "requests", true, nil, start.Add(-time.Minute), start.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(keys, []string{"route"}) {
+		t.Fatalf("attribute suggestions = %v, want ordinary dimensions only", keys)
 	}
 }
 

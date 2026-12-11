@@ -997,7 +997,7 @@ func (e *DuckLakeEngine) QueryMetrics(ctx context.Context, params QueryParams) (
 		if err != nil {
 			return ingest.MetricPoint{}, err
 		}
-		hist, err := decodeHistogram(rawHist.String)
+		hist, err := decodeHistogram(rawHist.String, m.Type, attrs)
 		if err != nil {
 			return ingest.MetricPoint{}, err
 		}

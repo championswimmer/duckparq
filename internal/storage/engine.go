@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -422,16 +424,91 @@ func encodeHistogram(h *ingest.HistogramData) (string, error) {
 	return string(b), nil
 }
 
-func decodeHistogram(raw string) (*ingest.HistogramData, error) {
+func decodeHistogram(raw, metricType string, attrs map[string]string) (*ingest.HistogramData, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
-		return nil, nil
+		if metricType != "summary" {
+			return nil, nil
+		}
+		return legacySummaryHistogram(attrs), nil
 	}
 	var h ingest.HistogramData
 	if err := json.Unmarshal([]byte(trimmed), &h); err != nil {
 		return nil, err
 	}
+	if h.Kind == "" {
+		h.Kind = inferHistogramKind(&h, metricType)
+	}
 	return &h, nil
+}
+
+func inferHistogramKind(h *ingest.HistogramData, metricType string) ingest.HistogramKind {
+	switch metricType {
+	case "exponential_histogram":
+		return ingest.HistogramKindOTLPExponential
+	case "summary":
+		return ingest.HistogramKindOTLPSummary
+	}
+	switch h.BucketMapping {
+	case "datadog.ddsketch":
+		return ingest.HistogramKindDatadogDDSketch
+	case "datadog.gkarray":
+		return ingest.HistogramKindDatadogGKArray
+	case "":
+	default:
+		if len(h.BucketKeys) > 0 || len(h.BucketValues) > 0 {
+			return ingest.HistogramKindRawBounded
+		}
+	}
+	if h.Positive != nil || h.Negative != nil {
+		return ingest.HistogramKindOTLPExponential
+	}
+	if h.ExplicitBounds != nil || h.BucketCounts != nil {
+		return ingest.HistogramKindOTLPExplicit
+	}
+	return ingest.HistogramKindLegacyTotals
+}
+
+func legacySummaryHistogram(attrs map[string]string) *ingest.HistogramData {
+	if attrs == nil {
+		return nil
+	}
+	rawCount, hasCount := attrs["summary.count"]
+	_, hasSum := attrs["summary.sum"]
+	quantiles := []ingest.QuantileValue{}
+	for key, rawValue := range attrs {
+		quantileText, ok := strings.CutPrefix(key, "summary.quantile.")
+		if !ok {
+			continue
+		}
+		quantile, err := strconv.ParseFloat(quantileText, 64)
+		if err != nil {
+			continue
+		}
+		value, err := strconv.ParseFloat(rawValue, 64)
+		if err != nil {
+			continue
+		}
+		quantiles = append(quantiles, ingest.QuantileValue{Quantile: quantile, Value: value})
+	}
+	if !hasCount && !hasSum && len(quantiles) == 0 {
+		return nil
+	}
+	h := &ingest.HistogramData{Kind: ingest.HistogramKindOTLPSummary, QuantileValues: quantiles}
+	if hasCount {
+		if count, err := strconv.ParseUint(rawCount, 10, 64); err == nil {
+			h.Count = count
+		}
+	}
+	if rawSum, ok := attrs["summary.sum"]; ok {
+		if sum, err := strconv.ParseFloat(rawSum, 64); err == nil {
+			h.Sum = &sum
+		}
+	}
+	sort.Slice(h.QuantileValues, func(i, j int) bool {
+		return h.QuantileValues[i].Quantile < h.QuantileValues[j].Quantile
+	})
+	return h
 }
 
 func normalizeLimit(limit, def int) int {

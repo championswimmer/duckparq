@@ -188,6 +188,7 @@ func convertMetrics(req *colmetricspb.ExportMetricsServiceRequest) []MetricPoint
 					temporality := temporalityString(data.Histogram.GetAggregationTemporality())
 					for _, dp := range data.Histogram.GetDataPoints() {
 						hist := &HistogramData{
+							Kind:           HistogramKindOTLPExplicit,
 							Count:          dp.GetCount(),
 							Sum:            cloneFloat64Ptr(dp.Sum),
 							Min:            cloneFloat64Ptr(dp.Min),
@@ -204,6 +205,7 @@ func convertMetrics(req *colmetricspb.ExportMetricsServiceRequest) []MetricPoint
 					temporality := temporalityString(data.ExponentialHistogram.GetAggregationTemporality())
 					for _, dp := range data.ExponentialHistogram.GetDataPoints() {
 						hist := &HistogramData{
+							Kind:          HistogramKindOTLPExponential,
 							Count:         dp.GetCount(),
 							Sum:           cloneFloat64Ptr(dp.Sum),
 							Min:           cloneFloat64Ptr(dp.Min),
@@ -313,6 +315,13 @@ func summaryMetricPoint(
 		qKey := "summary.quantile." + strconv.FormatFloat(qv.GetQuantile(), 'g', -1, 64)
 		attrs[qKey] = strconv.FormatFloat(qv.GetValue(), 'g', -1, 64)
 	}
+	quantiles := make([]QuantileValue, 0, len(dp.GetQuantileValues()))
+	for _, qv := range dp.GetQuantileValues() {
+		quantiles = append(quantiles, QuantileValue{
+			Quantile: qv.GetQuantile(),
+			Value:    qv.GetValue(),
+		})
+	}
 	return MetricPoint{
 		Name:         name,
 		ServiceName:  serviceName,
@@ -324,6 +333,12 @@ func summaryMetricPoint(
 		ScopeName:    scopeName,
 		ScopeVersion: scopeVersion,
 		Attributes:   attrs,
+		Histogram: &HistogramData{
+			Kind:           HistogramKindOTLPSummary,
+			Count:          count,
+			Sum:            &sum,
+			QuantileValues: quantiles,
+		},
 	}
 }
 

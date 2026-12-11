@@ -184,6 +184,9 @@ func TestDatadogMetricsDistributionPointsAndSketches(t *testing.T) {
 	if len(d0.Histogram.BucketKeys) == 0 || len(d0.Histogram.BucketCounts) != len(d0.Histogram.BucketKeys) || d0.Histogram.BucketMapping == "" {
 		t.Fatalf("raw distribution bins were not retained: %+v", d0.Histogram)
 	}
+	if d0.Histogram.Kind != HistogramKindRawBounded {
+		t.Fatalf("raw distribution kind = %q, want %q", d0.Histogram.Kind, HistogramKindRawBounded)
+	}
 	var bucketPopulation uint64
 	for _, count := range d0.Histogram.BucketCounts {
 		bucketPopulation += count
@@ -203,6 +206,9 @@ func TestDatadogMetricsDistributionPointsAndSketches(t *testing.T) {
 	}
 	if s0.Histogram.BucketKeys != nil || s0.Histogram.BucketCounts != nil {
 		t.Fatalf("summary-only sketch unexpectedly acquired bins: %+v", s0.Histogram)
+	}
+	if s0.Histogram.Kind != HistogramKindDatadogSummary {
+		t.Fatalf("summary-only sketch kind = %q, want %q", s0.Histogram.Kind, HistogramKindDatadogSummary)
 	}
 }
 
@@ -278,8 +284,40 @@ func TestDatadogMetricsAgentProtobufSeriesAndSketch(t *testing.T) {
 	}
 	if sketch.Histogram.BucketMapping != "datadog.ddsketch" ||
 		!equalInt32s(sketch.Histogram.BucketKeys, []int32{-2, 7, 42}) ||
-		!equalUint64s(sketch.Histogram.BucketCounts, []uint64{1, 2, 3}) {
+		!equalUint64s(sketch.Histogram.BucketCounts, []uint64{1, 2, 3}) ||
+		sketch.Histogram.Kind != HistogramKindDatadogDDSketch {
 		t.Fatalf("unexpected Agent sketch bins: %+v", sketch.Histogram)
+	}
+}
+
+func TestDatadogSketchOptionalSummaryFields(t *testing.T) {
+	zero := 0.0
+	metrics, err := normalizeDatadogSketches([]ddSketchSeries{{
+		Metric: "zeroed.summary",
+		Distributions: []ddSketchBucket{{
+			TS:  1700000000,
+			Cnt: 0,
+			Sum: &zero,
+		}},
+	}}, time.Unix(0, 0).UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(metrics) != 1 || metrics[0].Histogram == nil {
+		t.Fatalf("normalizeDatadogSketches = %+v", metrics)
+	}
+	hist := metrics[0].Histogram
+	if hist.Sum == nil || *hist.Sum != 0 {
+		t.Fatalf("explicit zero sum was not preserved: %+v", hist)
+	}
+	if hist.Min != nil || hist.Max != nil {
+		t.Fatalf("missing extrema became zero: %+v", hist)
+	}
+	if metrics[0].Attributes["histogram.sum"] != "0" {
+		t.Fatalf("generated zero sum missing from attributes: %+v", metrics[0].Attributes)
+	}
+	if _, ok := metrics[0].Attributes["histogram.min"]; ok {
+		t.Fatalf("missing minimum generated as zero: %+v", metrics[0].Attributes)
 	}
 }
 

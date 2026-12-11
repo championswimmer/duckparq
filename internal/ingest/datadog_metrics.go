@@ -148,10 +148,10 @@ type ddSketchSeries struct {
 type ddSketchBucket struct {
 	TS           float64   `json:"ts"`
 	Cnt          uint64    `json:"cnt"`
-	Min          float64   `json:"min"`
-	Max          float64   `json:"max"`
-	Sum          float64   `json:"sum"`
-	Avg          float64   `json:"avg"`
+	Min          *float64  `json:"min,omitempty"`
+	Max          *float64  `json:"max,omitempty"`
+	Sum          *float64  `json:"sum,omitempty"`
+	Avg          *float64  `json:"avg,omitempty"`
 	V            []float64 `json:"v,omitempty"`
 	G            []uint32  `json:"g,omitempty"`
 	Delta        []uint32  `json:"delta,omitempty"`
@@ -441,6 +441,7 @@ func (h *DatadogHandler) HandleDistributionPoints(w http.ResponseWriter, r *http
 			cnt := uint64(len(pt.Values))
 			keys, counts := rawDistributionBins(pt.Values)
 			hist := &HistogramData{
+				Kind:          HistogramKindRawBounded,
 				Count:         cnt,
 				Sum:           &sum,
 				Min:           &minVal,
@@ -522,13 +523,17 @@ func normalizeDatadogProtoSketches(sketches []gogen.SketchPayload_Sketch) []ddSk
 		distributions := make([]ddSketchBucket, 0, len(sketch.GetDistributions()))
 		for _, bucket := range sketch.GetDistributions() {
 			cnt := bucket.GetCnt()
+			minVal := bucket.GetMin()
+			maxVal := bucket.GetMax()
+			sum := bucket.GetSum()
+			avg := bucket.GetAvg()
 			distributions = append(distributions, ddSketchBucket{
 				TS:           float64(bucket.GetTs()),
 				Cnt:          int64ToUint64(cnt),
-				Min:          bucket.GetMin(),
-				Max:          bucket.GetMax(),
-				Sum:          bucket.GetSum(),
-				Avg:          bucket.GetAvg(),
+				Min:          &minVal,
+				Max:          &maxVal,
+				Sum:          &sum,
+				Avg:          &avg,
 				V:            bucket.GetV(),
 				G:            bucket.GetG(),
 				Delta:        bucket.GetDelta(),
@@ -538,13 +543,17 @@ func normalizeDatadogProtoSketches(sketches []gogen.SketchPayload_Sketch) []ddSk
 		}
 		dogsketches := make([]ddSketchBucket, 0, len(sketch.GetDogsketches()))
 		for _, bucket := range sketch.GetDogsketches() {
+			minVal := bucket.GetMin()
+			maxVal := bucket.GetMax()
+			sum := bucket.GetSum()
+			avg := bucket.GetAvg()
 			dogsketches = append(dogsketches, ddSketchBucket{
 				TS:           float64(bucket.GetTs()),
 				Cnt:          int64ToUint64(bucket.GetCnt()),
-				Min:          bucket.GetMin(),
-				Max:          bucket.GetMax(),
-				Sum:          bucket.GetSum(),
-				Avg:          bucket.GetAvg(),
+				Min:          &minVal,
+				Max:          &maxVal,
+				Sum:          &sum,
+				Avg:          &avg,
 				K:            bucket.GetK(),
 				N:            bucket.GetN(),
 				invalidCount: bucket.GetCnt() < 0,
@@ -587,38 +596,48 @@ func normalizeDatadogSketches(sketches []ddSketchSeries, now time.Time) ([]Metri
 			if parsed, ok := epochFloatToTime(b.TS); ok {
 				ts = parsed
 			}
-			sum := b.Sum
-			minVal := b.Min
-			maxVal := b.Max
-			val := b.Avg
-			if val == 0 && b.Cnt > 0 && sum != 0 {
-				val = sum / float64(b.Cnt)
+			sum := float64Value(b.Sum)
+			minVal := float64Value(b.Min)
+			maxVal := float64Value(b.Max)
+			val := float64Value(b.Avg)
+			if b.Avg == nil && b.Cnt > 0 && b.Sum != nil {
+				val = *b.Sum / float64(b.Cnt)
 			}
 			hist := &HistogramData{
+				Kind:  HistogramKindDatadogSummary,
 				Count: b.Cnt,
-				Sum:   &sum,
-				Min:   &minVal,
-				Max:   &maxVal,
+				Sum:   cloneFloat64Ptr(b.Sum),
+				Min:   cloneFloat64Ptr(b.Min),
+				Max:   cloneFloat64Ptr(b.Max),
 			}
 			switch {
 			case len(b.K) > 0:
+				hist.Kind = HistogramKindDatadogDDSketch
 				hist.BucketKeys = append([]int32(nil), b.K...)
 				hist.BucketCounts = uint32CountsToUint64(b.N)
 				hist.BucketMapping = "datadog.ddsketch"
 			case len(b.V) > 0:
+				hist.Kind = HistogramKindDatadogGKArray
 				hist.BucketValues = append([]float64(nil), b.V...)
 				hist.BucketCounts = uint32CountsToUint64(b.G)
 				hist.BucketDeltas = append([]uint32(nil), b.Delta...)
 				hist.BucketMapping = "datadog.gkarray"
 			case len(b.Buf) > 0:
+				hist.Kind = HistogramKindRawBounded
 				hist.BucketKeys, hist.BucketCounts = rawDistributionBins(b.Buf)
 				hist.BucketMapping = rawDistributionBucketMapping
 			}
 			attrs := maps.Clone(baseAttrs)
 			attrs["histogram.count"] = strconv.FormatUint(b.Cnt, 10)
-			attrs["histogram.sum"] = strconv.FormatFloat(sum, 'g', -1, 64)
-			attrs["histogram.min"] = strconv.FormatFloat(minVal, 'g', -1, 64)
-			attrs["histogram.max"] = strconv.FormatFloat(maxVal, 'g', -1, 64)
+			if b.Sum != nil {
+				attrs["histogram.sum"] = strconv.FormatFloat(sum, 'g', -1, 64)
+			}
+			if b.Min != nil {
+				attrs["histogram.min"] = strconv.FormatFloat(minVal, 'g', -1, 64)
+			}
+			if b.Max != nil {
+				attrs["histogram.max"] = strconv.FormatFloat(maxVal, 'g', -1, 64)
+			}
 
 			metrics = append(metrics, MetricPoint{
 				Name:                   s.Metric,
@@ -709,6 +728,13 @@ func int64ToUint64(v int64) uint64 {
 	return uint64(v)
 }
 
+func float64Value(v *float64) float64 {
+	if v == nil {
+		return 0
+	}
+	return *v
+}
+
 func uint32CountsToUint64(counts []uint32) []uint64 {
 	out := make([]uint64, len(counts))
 	for i, count := range counts {
@@ -721,8 +747,8 @@ func validateSketchBucket(bucket ddSketchBucket) error {
 	if bucket.invalidCount {
 		return errors.New("distribution count cannot be negative")
 	}
-	for _, summaryValue := range []float64{bucket.Min, bucket.Max, bucket.Sum, bucket.Avg} {
-		if math.IsNaN(summaryValue) || math.IsInf(summaryValue, 0) {
+	for _, summaryValue := range []*float64{bucket.Min, bucket.Max, bucket.Sum, bucket.Avg} {
+		if summaryValue != nil && (math.IsNaN(*summaryValue) || math.IsInf(*summaryValue, 0)) {
 			return errors.New("distribution summary contains a non-finite value")
 		}
 	}
