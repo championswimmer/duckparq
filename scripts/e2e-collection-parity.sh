@@ -6,6 +6,9 @@ cd "$ROOT_DIR"
 
 COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-duckparq-e2e-$$}"
 export COMPOSE_PROJECT_NAME
+E2E_RUN_ID="${E2E_RUN_ID:-$(date -u +%Y%m%d%H%M%S)-$$}"
+E2E_FLUSH_TIMEOUT="${E2E_FLUSH_TIMEOUT:-60}"
+E2E_BROWSER_REQUIRED="${E2E_BROWSER_REQUIRED:-1}"
 
 DUCKPARQ_BIND_ADDR="${DUCKPARQ_BIND_ADDR:-127.0.0.1}"
 DUCKPARQ_HTTP_PORT="${DUCKPARQ_HTTP_PORT:-8080}"
@@ -34,8 +37,15 @@ COLLECTOR_STATSD_HOST="${DUCKPARQ_BIND_ADDR}"
 COLLECTOR_STATSD_PORT="8125"
 MINIO_READY_URL="http://${DUCKPARQ_BIND_ADDR}:9000/minio/health/ready"
 
-TMP_DIR="$(mktemp -d)"
+TMP_DIR="${ROOT_DIR}/.e2e-work/run-$$"
+mkdir -p "$TMP_DIR"
 COOKIE_JAR="${TMP_DIR}/cookies.txt"
+METRIC_PREFIX="e2e.metric.${E2E_RUN_ID}"
+DIRECT_SERVICE="metric-direct-${E2E_RUN_ID}"
+COLLECTOR_SERVICE="metric-collector-${E2E_RUN_ID}"
+GRPC_SERVICE="metric-grpc-${E2E_RUN_ID}"
+DD_DIRECT_SERVICE="metric-dd-direct-${E2E_RUN_ID}"
+STATSD_SERVICE="metric-statsd-${E2E_RUN_ID}"
 
 # Fallback to Chainguard MinIO if Docker Hub's deprecated minio/minio:latest cannot be pulled.
 if ! docker image inspect minio/minio:latest >/dev/null 2>&1 || ! docker image inspect minio/mc:latest >/dev/null 2>&1; then
@@ -64,6 +74,7 @@ cleanup() {
     docker compose "${COMPOSE_ARGS[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
   fi
   rm -rf "$TMP_DIR"
+  rmdir "${ROOT_DIR}/.e2e-work" 2>/dev/null || true
   exit "$exit_code"
 }
 trap cleanup EXIT
@@ -79,8 +90,11 @@ require_cmd docker
 require_cmd curl
 require_cmd python3
 require_cmd go
+if [[ "${E2E_BROWSER_REQUIRED}" == "1" ]]; then
+  require_cmd node
+fi
 
-echo "[1/7] Starting docker compose stack (duckparq + otel-collector + local-s3 MinIO)..."
+echo "[1/8] Starting docker compose stack (duckparq + otel-collector + local-s3 MinIO)..."
 docker compose "${COMPOSE_ARGS[@]}" up --build -d
 
 wait_http_200() {
@@ -96,7 +110,7 @@ wait_http_200() {
   done
 }
 
-echo "[2/7] Verifying healthchecks (MinIO, duckparq :${DUCKPARQ_HTTP_PORT}/api/v1/health, otel-collector :13133)..."
+echo "[2/8] Verifying healthchecks (MinIO, duckparq :${DUCKPARQ_HTTP_PORT}/api/v1/health, otel-collector :13133)..."
 wait_http_200 "MinIO" "$MINIO_READY_URL"
 wait_http_200 "duckparq" "${DUCKPARQ_URL}/api/v1/health"
 wait_http_200 "otel-collector" "$COLLECTOR_HEALTH_URL"
@@ -110,7 +124,7 @@ assert data.get("s3Enabled") is True, f"expected s3Enabled=true, got {data}"
 print("  duckparq health ok:", data["status"], "s3Enabled=", data["s3Enabled"])
 PY
 
-echo "[3/7] Verifying ingest auth parity and logging into Query API..."
+echo "[3/8] Verifying ingest auth parity and logging into Query API..."
 unauth_code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "${DUCKPARQ_URL}/v1/traces" -H 'Content-Type: application/json' -d '{}')"
 if [[ "$unauth_code" != "401" ]]; then
   echo "expected 401 on unauthenticated POST /v1/traces, got $unauth_code" >&2
@@ -132,7 +146,7 @@ if [[ "$login_code" != "200" ]]; then
   exit 1
 fi
 
-echo "[4/7] Sending telemetry via OTLP gRPC (:4317), OTLP HTTP (:4318), Direct OTLP HTTP (:8080), Datadog (:8126 & :8080), and DogStatsD (:8125/udp)..."
+echo "[4/8] Sending telemetry via OTLP gRPC (:4317), OTLP HTTP (:4318), Direct OTLP HTTP (:8080), Datadog (:8126 & :8080), and DogStatsD (:8125/udp)..."
 
 NOW_NS="$(python3 -c 'import time; print(time.time_ns())')"
 # Stamp explicit-timestamp payloads at now - 2h, while DogStatsD stays at current time.
@@ -140,6 +154,8 @@ CLOSED_NS="$((NOW_NS - 7200 * 1000000000))"
 CLOSED_S="$((CLOSED_NS / 1000000000))"
 CLOSED_ISO="$(python3 -c "import datetime; print(datetime.datetime.fromtimestamp(${CLOSED_S}, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))")"
 LOG_SEARCH_TOKEN="logs-explorer-${NOW_NS}"
+METRIC_BASE_S="$((NOW_NS / 1000000000 - 120))"
+METRIC_BASE_NS="$((METRIC_BASE_S * 1000000000))"
 
 # 4a. OTLP/gRPC -> otel-collector:4317 (service: smoke-otlp-grpc)
 cat > "${TMP_DIR}/send_otlp_grpc.go" <<'GOEOF'
@@ -147,12 +163,15 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"flag"
 	"log"
 	"net/http"
 	"time"
 
+	"github.com/DataDog/agent-payload/v5/gogen"
+	"github.com/klauspost/compress/zstd"
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
@@ -177,6 +196,10 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:4317", "OTLP gRPC endpoint")
 	directURL := flag.String("direct-url", "", "direct OTLP/HTTP endpoint")
 	directToken := flag.String("direct-token", "", "direct OTLP/HTTP ingest token")
+	metricPrefix := flag.String("metric-prefix", "e2e.metric", "unique metric prefix")
+	metricService := flag.String("metric-service", "metric-grpc", "collector OTLP metric service")
+	ddService := flag.String("dd-service", "metric-dd-direct", "direct Datadog metric service")
+	metricBase := flag.Int64("metric-base", time.Now().Unix()-120, "metric timestamp in Unix seconds")
 	flag.Parse()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -195,6 +218,7 @@ func main() {
 	linkedTraceID := []byte{0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xbb, 0xbb, 0xbb, 0xbb, 0xbb, 0xbb, 0xbb, 0xbb}
 	linkedSpanID := []byte{0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03}
 	res := &resourcepb.Resource{Attributes: []*commonpb.KeyValue{kv("service.name", "smoke-otlp-grpc")}}
+	metricRes := &resourcepb.Resource{Attributes: []*commonpb.KeyValue{kv("service.name", *metricService)}}
 	traceReq := func(service string, span *tracepb.Span) *coltracepb.ExportTraceServiceRequest {
 		return &coltracepb.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{
 			Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{kv("service.name", service)}},
@@ -257,23 +281,55 @@ func main() {
 		}
 	}
 
+	metricStart := uint64(*metricBase * int64(time.Second))
+	fastSum, slowSum := 600.0, 3000.0
+	fastMin, fastMax, slowMin, slowMax := 10.0, 50.0, 100.0, 200.0
 	if _, err := colmetricspb.NewMetricsServiceClient(conn).Export(ctx, &colmetricspb.ExportMetricsServiceRequest{
 		ResourceMetrics: []*metricspb.ResourceMetrics{{
-			Resource: res,
+			Resource: metricRes,
 			ScopeMetrics: []*metricspb.ScopeMetrics{{
-				Metrics: []*metricspb.Metric{{
-					Name: "smoke.grpc.requests",
-					Unit: "1",
-					Data: &metricspb.Metric_Sum{Sum: &metricspb.Sum{
-						AggregationTemporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE,
-						IsMonotonic:            true,
-						DataPoints: []*metricspb.NumberDataPoint{{
-							StartTimeUnixNano: now - 10_000_000,
-							TimeUnixNano:      now,
-							Value:             &metricspb.NumberDataPoint_AsInt{AsInt: 3},
+				Metrics: []*metricspb.Metric{
+					{
+						Name: *metricPrefix + ".grpc.level", Unit: "item",
+						Data: &metricspb.Metric_Gauge{Gauge: &metricspb.Gauge{
+							DataPoints: []*metricspb.NumberDataPoint{{
+								TimeUnixNano: metricStart,
+								Value:        &metricspb.NumberDataPoint_AsDouble{AsDouble: 31},
+							}},
 						}},
-					}},
-				}},
+					},
+					{
+						Name: *metricPrefix + ".grpc.requests", Unit: "request",
+						Data: &metricspb.Metric_Sum{Sum: &metricspb.Sum{
+							AggregationTemporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE,
+							IsMonotonic:            true,
+							DataPoints: []*metricspb.NumberDataPoint{
+								{StartTimeUnixNano: metricStart, TimeUnixNano: metricStart, Value: &metricspb.NumberDataPoint_AsInt{AsInt: 10}},
+								{StartTimeUnixNano: metricStart, TimeUnixNano: metricStart + uint64(10*time.Second), Value: &metricspb.NumberDataPoint_AsInt{AsInt: 30}},
+							},
+						}},
+					},
+					{
+						Name: *metricPrefix + ".grpc.latency", Unit: "ms",
+						Data: &metricspb.Metric_Histogram{Histogram: &metricspb.Histogram{
+							AggregationTemporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA,
+							DataPoints: []*metricspb.HistogramDataPoint{
+								{
+									Attributes: []*commonpb.KeyValue{kv("http.route", "/fast")},
+									TimeUnixNano: metricStart + uint64(2*time.Second), Count: 20,
+									Sum: &fastSum, Min: &fastMin, Max: &fastMax,
+									ExplicitBounds: []float64{10, 50}, BucketCounts: []uint64{0, 20, 0},
+								},
+								{
+									Attributes: []*commonpb.KeyValue{kv("http.route", "/slow")},
+									TimeUnixNano: metricStart + uint64(12*time.Second), Count: 20,
+									Sum: &slowSum, Min: &slowMin, Max: &slowMax,
+									ExplicitBounds: []float64{10, 50}, BucketCounts: []uint64{0, 0, 20},
+								},
+							},
+						}},
+					},
+				},
 			}},
 		}},
 	}); err != nil {
@@ -299,12 +355,89 @@ func main() {
 	}); err != nil {
 		log.Fatalf("Export logs: %v", err)
 	}
+
+	postCompressed := func(path, encoding string, payload []byte) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, *directURL+path, bytes.NewReader(payload))
+		if err != nil {
+			log.Fatalf("create direct Datadog request: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/x-protobuf")
+		req.Header.Set("Content-Encoding", encoding)
+		req.Header.Set("DD-API-KEY", *directToken)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			log.Fatalf("send direct Datadog request: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusAccepted {
+			log.Fatalf("direct Datadog %s returned %s", path, resp.Status)
+		}
+	}
+	series, err := (&gogen.MetricPayload{Series: []*gogen.MetricPayload_MetricSeries{
+		{
+			Metric: *metricPrefix + ".dd.level", Type: gogen.MetricPayload_GAUGE, Unit: "item",
+			Tags: []string{"service:" + *ddService},
+			Points: []*gogen.MetricPayload_MetricPoint{{Timestamp: *metricBase, Value: 22}},
+		},
+		{
+			Metric: *metricPrefix + ".dd.requests", Type: gogen.MetricPayload_COUNT, Unit: "request",
+			Tags: []string{"service:" + *ddService}, Interval: 10,
+			Points: []*gogen.MetricPayload_MetricPoint{
+				{Timestamp: *metricBase, Value: 4},
+				{Timestamp: *metricBase + 10, Value: 6},
+			},
+		},
+	}}).Marshal()
+	if err != nil {
+		log.Fatalf("marshal direct Datadog series: %v", err)
+	}
+	var compressedSeries bytes.Buffer
+	zw := gzip.NewWriter(&compressedSeries)
+	if _, err := zw.Write(series); err != nil {
+		log.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		log.Fatal(err)
+	}
+	postCompressed("/api/v2/series", "gzip", compressedSeries.Bytes())
+
+	sketch, err := (&gogen.SketchPayload{Sketches: []gogen.SketchPayload_Sketch{
+		{
+			Metric: *metricPrefix + ".dd.latency",
+			Tags: []string{"service:" + *ddService, "http.route:/fast"},
+			Dogsketches: []gogen.SketchPayload_Sketch_Dogsketch{{
+				Ts: *metricBase + 2, Cnt: 20, Min: 10, Max: 50, Avg: 30, Sum: 600,
+				K: []int32{115, 190, 250}, N: []uint32{5, 10, 5},
+			}},
+		},
+		{
+			Metric: *metricPrefix + ".dd.latency",
+			Tags: []string{"service:" + *ddService, "http.route:/slow"},
+			Dogsketches: []gogen.SketchPayload_Sketch_Dogsketch{{
+				Ts: *metricBase + 12, Cnt: 20, Min: 100, Max: 200, Avg: 150, Sum: 3000,
+				K: []int32{230, 240, 260}, N: []uint32{5, 10, 5},
+			}},
+		},
+	}}).Marshal()
+	if err != nil {
+		log.Fatalf("marshal direct Datadog sketch: %v", err)
+	}
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		log.Fatalf("zstd.NewWriter: %v", err)
+	}
+	postCompressed("/api/v1/sketches", "zstd", encoder.EncodeAll(sketch, nil))
+	encoder.Close()
 }
 GOEOF
 go run "${TMP_DIR}/send_otlp_grpc.go" \
   -addr "$COLLECTOR_OTLP_GRPC_ADDR" \
   -direct-url "$DUCKPARQ_URL" \
-  -direct-token "$DUCKPARQ_INGEST_TOKEN"
+  -direct-token "$DUCKPARQ_INGEST_TOKEN" \
+  -metric-prefix "$METRIC_PREFIX" \
+  -metric-service "$GRPC_SERVICE" \
+  -dd-service "$DD_DIRECT_SERVICE" \
+  -metric-base "$METRIC_BASE_S"
 
 post_json() {
   local label="$1"
@@ -325,6 +458,8 @@ send_otlp_http() {
   local endpoint="$1"
   local service="$2"
   local auth_header="${3:-}"
+  local metric_service="${4:-$2}"
+  local metric_source="${5:-direct}"
   local trace_id="11112222333344445555666677778888"
   local root_span_id="0101010101010101"
   local child_span_id="0202020202020202"
@@ -359,9 +494,26 @@ send_otlp_http() {
     }]
   }" "${hdrs[@]}"
 
-  post_json "otlp-metrics(${service})" "${endpoint}/v1/metrics" "{
-    \"resourceMetrics\": [{\"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"${service}\"}}]},
-      \"scopeMetrics\": [{\"metrics\": [{\"name\": \"${service}.gauge\", \"unit\": \"1\", \"gauge\": {\"dataPoints\": [{\"timeUnixNano\": \"${CLOSED_NS}\", \"asDouble\": 42}]}}]}]
+  post_json "otlp-metrics(${metric_service})" "${endpoint}/v1/metrics" "{
+    \"resourceMetrics\": [{\"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"${metric_service}\"}}]},
+      \"scopeMetrics\": [{\"metrics\": [
+        {\"name\": \"${METRIC_PREFIX}.${metric_source}.level\", \"unit\": \"item\",
+          \"gauge\": {\"dataPoints\": [{\"timeUnixNano\": \"${METRIC_BASE_NS}\", \"asDouble\": 42}]}},
+        {\"name\": \"${METRIC_PREFIX}.${metric_source}.requests\", \"unit\": \"request\",
+          \"sum\": {\"aggregationTemporality\": 2, \"isMonotonic\": true, \"dataPoints\": [
+            {\"startTimeUnixNano\": \"${METRIC_BASE_NS}\", \"timeUnixNano\": \"${METRIC_BASE_NS}\", \"asInt\": \"10\"},
+            {\"startTimeUnixNano\": \"${METRIC_BASE_NS}\", \"timeUnixNano\": \"$((METRIC_BASE_NS + 10000000000))\", \"asInt\": \"30\"}
+          ]}},
+        {\"name\": \"${METRIC_PREFIX}.${metric_source}.latency\", \"unit\": \"ms\",
+          \"histogram\": {\"aggregationTemporality\": 1, \"dataPoints\": [
+            {\"attributes\": [{\"key\": \"http.route\", \"value\": {\"stringValue\": \"/fast\"}}],
+              \"timeUnixNano\": \"$((METRIC_BASE_NS + 2000000000))\", \"count\": \"20\", \"sum\": 600, \"min\": 10, \"max\": 50,
+              \"explicitBounds\": [10, 50], \"bucketCounts\": [\"0\", \"20\", \"0\"]},
+            {\"attributes\": [{\"key\": \"http.route\", \"value\": {\"stringValue\": \"/slow\"}}],
+              \"timeUnixNano\": \"$((METRIC_BASE_NS + 12000000000))\", \"count\": \"20\", \"sum\": 3000, \"min\": 100, \"max\": 200,
+              \"explicitBounds\": [10, 50], \"bucketCounts\": [\"0\", \"0\", \"20\"]}
+          ]}}
+      ]}]
     }]
   }" "${hdrs[@]}"
 
@@ -372,10 +524,10 @@ send_otlp_http() {
   }" "${hdrs[@]}"
 }
 
-send_otlp_http "$COLLECTOR_OTLP_HTTP_URL" "smoke-otlp-http" ""
+send_otlp_http "$COLLECTOR_OTLP_HTTP_URL" "smoke-otlp-http" "" "$COLLECTOR_SERVICE" "collector"
 
 # 4c. Direct OTLP/HTTP -> duckparq:8080 with ingest key (service: smoke-otlp-direct)
-send_otlp_http "$DUCKPARQ_URL" "smoke-otlp-direct" "Authorization: Bearer ${DUCKPARQ_INGEST_TOKEN}"
+send_otlp_http "$DUCKPARQ_URL" "smoke-otlp-direct" "Authorization: Bearer ${DUCKPARQ_INGEST_TOKEN}" "$DIRECT_SERVICE" "direct"
 
 # 4d. Datadog APM & Metrics -> otel-collector:8126 (service: smoke-dd-collector)
 post_json "dd-collector-traces" "${COLLECTOR_DD_URL}/v0.4/traces" "[[{
@@ -495,22 +647,24 @@ post_json "logs-explorer-dd" "${DUCKPARQ_URL}/api/v2/logs" "[
 ]" -H "DD-API-KEY: ${DUCKPARQ_INGEST_TOKEN}"
 
 # 4f. DogStatsD UDP -> otel-collector:8125/udp (service tag: #service:smoke-statsd)
-python3 - "$COLLECTOR_STATSD_HOST" "$COLLECTOR_STATSD_PORT" <<'PY'
+python3 - "$COLLECTOR_STATSD_HOST" "$COLLECTOR_STATSD_PORT" "$METRIC_PREFIX" "$STATSD_SERVICE" <<'PY'
 import socket, sys
-host, port = sys.argv[1], int(sys.argv[2])
+host, port, prefix, service = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-for pkt in (
-    b"smoke.statsd.requests:5|c|#service:smoke-statsd,env:e2e\n",
-    b"smoke.statsd.latency:37|ms|#service:smoke-statsd,env:e2e\n",
-    b"smoke.statsd.queue:9|g|#service:smoke-statsd,env:e2e\n",
+for metric, value, kind, tags in (
+    (prefix + ".statsd.level", "9", "g", f"service:{service},env:e2e"),
+    (prefix + ".statsd.requests", "4", "c", f"service:{service},env:e2e"),
+    (prefix + ".statsd.requests", "6", "c", f"service:{service},env:e2e"),
+    (prefix + ".statsd.latency", "25", "ms", f"service:{service},env:e2e,http.route:/fast"),
+    (prefix + ".statsd.latency", "75", "ms", f"service:{service},env:e2e,http.route:/slow"),
 ):
-    sock.sendto(pkt, (host, port))
+    sock.sendto(f"{metric}:{value}|{kind}|#{tags}\n".encode(), (host, port))
 sock.close()
 PY
 
-echo "[5/7] Waiting for all trace-pair services to ingest and flush..."
-EXPECTED_SERVICES="smoke-otlp-grpc,smoke-otlp-grpc-child,smoke-otlp-http,smoke-otlp-http-child,smoke-otlp-direct,smoke-otlp-direct-child,smoke-otlp-direct-protobuf,smoke-otlp-direct-protobuf-child,smoke-dd-collector,smoke-dd-collector-child,smoke-dd-collector-64,smoke-dd-collector-64-child,smoke-dd-direct,smoke-dd-logs,smoke-statsd"
-deadline=$((SECONDS + 60))
+echo "[5/8] Waiting for all services and typed metrics to ingest and flush..."
+EXPECTED_SERVICES="smoke-otlp-grpc,smoke-otlp-grpc-child,smoke-otlp-http,smoke-otlp-http-child,smoke-otlp-direct,smoke-otlp-direct-child,smoke-otlp-direct-protobuf,smoke-otlp-direct-protobuf-child,smoke-dd-collector,smoke-dd-collector-child,smoke-dd-collector-64,smoke-dd-collector-64-child,smoke-dd-direct,smoke-dd-logs,$GRPC_SERVICE,$DIRECT_SERVICE,$COLLECTOR_SERVICE,$DD_DIRECT_SERVICE,$STATSD_SERVICE"
+deadline=$((SECONDS + E2E_FLUSH_TIMEOUT))
 while true; do
   svcs_json="$(curl -fsS -b "$COOKIE_JAR" "${DUCKPARQ_URL}/api/v1/services")"
   if python3 - "$svcs_json" "$EXPECTED_SERVICES" <<'PY'
@@ -532,7 +686,60 @@ PY
   sleep 2
 done
 
-echo "[6/7] Waiting for DuckLake Parquet objects in MinIO (${DUCKPARQ_S3_BUCKET}/${DUCKPARQ_S3_PREFIX})..."
+DISCOVERY_START="$(python3 -c "import datetime; print(datetime.datetime.fromtimestamp(${METRIC_BASE_S} - 5, datetime.timezone.utc).isoformat().replace('+00:00','Z'))")"
+DISCOVERY_END="$(python3 -c "import datetime; print(datetime.datetime.fromtimestamp(${METRIC_BASE_S} + 180, datetime.timezone.utc).isoformat().replace('+00:00','Z'))")"
+deadline=$((SECONDS + E2E_FLUSH_TIMEOUT))
+while true; do
+  discovery_json="$(curl -fsS -b "$COOKIE_JAR" -G "${DUCKPARQ_URL}/api/v1/metrics/discover" \
+    --data-urlencode "start=${DISCOVERY_START}" \
+    --data-urlencode "end=${DISCOVERY_END}" \
+    --data-urlencode "prefix=${METRIC_PREFIX}." \
+    --data-urlencode "limit=100")"
+  if python3 - "$discovery_json" "$METRIC_PREFIX" "$GRPC_SERVICE" "$COLLECTOR_SERVICE" "$DIRECT_SERVICE" "$DD_DIRECT_SERVICE" "$STATSD_SERVICE" <<'PY'
+import json, sys
+items = json.loads(sys.argv[1]).get("metrics") or []
+prefix = sys.argv[2]
+sources = {
+    "grpc": (sys.argv[3], "cumulative_counter"),
+    "collector": (sys.argv[4], "cumulative_counter"),
+    "direct": (sys.argv[5], "cumulative_counter"),
+    "dd": (sys.argv[6], "delta_counter"),
+    "statsd": (sys.argv[7], "delta_counter"),
+}
+by_name = {item["name"]: item for item in items}
+for source, (service, counter_kind) in sources.items():
+    expected = {
+        f"{prefix}.{source}.level": ("gauge", {"gauge_level"}),
+        f"{prefix}.{source}.requests": (counter_kind, {"throughput"}),
+        f"{prefix}.{source}.latency": (
+            "exponential_histogram" if source == "statsd" else "histogram",
+            {"observation_count", "histogram_p95"},
+        ),
+    }
+    for name, (kind, operations) in expected.items():
+        metric = by_name.get(name)
+        if not metric:
+            raise SystemExit(1)
+        if metric.get("kind") != kind or service not in (metric.get("services") or []):
+            raise SystemExit(1)
+        if not operations.issubset(metric.get("valid_operations") or []):
+            raise SystemExit(1)
+    latency = by_name[f"{prefix}.{source}.latency"]
+    if "http.route" not in (latency.get("dimension_keys") or []):
+        raise SystemExit(1)
+print(f"  typed metric discovery ready: {len(items)} metric shapes across {len(sources)} collection paths")
+PY
+  then
+    break
+  fi
+  if (( SECONDS >= deadline )); then
+    echo "timed out waiting for typed metric discovery; last response: $discovery_json" >&2
+    exit 1
+  fi
+  sleep 2
+done
+
+echo "[6/8] Waiting for DuckLake Parquet objects in MinIO (${DUCKPARQ_S3_BUCKET}/${DUCKPARQ_S3_PREFIX})..."
 deadline=$((SECONDS + 45))
 while true; do
   minio_ls="$(docker compose "${COMPOSE_ARGS[@]}" exec -T minio sh -c \
@@ -558,9 +765,97 @@ PY
   sleep 2
 done
 
-echo "[7/7] Reopening DuckLake and verifying signals, paginated log search, and correlation..."
-docker compose "${COMPOSE_ARGS[@]}" restart duckparq >/dev/null
-wait_http_200 "reopened duckparq" "${DUCKPARQ_URL}/api/v1/health"
+METRIC_START_ISO="$(python3 -c "import datetime; print(datetime.datetime.fromtimestamp(${METRIC_BASE_S}, datetime.timezone.utc).isoformat().replace('+00:00','Z'))")"
+METRIC_END_ISO="$(python3 -c "import datetime; print(datetime.datetime.fromtimestamp(${METRIC_BASE_S} + 40, datetime.timezone.utc).isoformat().replace('+00:00','Z'))")"
+metric_range="{\"start\":\"${METRIC_START_ISO}\",\"end\":\"${METRIC_END_ISO}\"}"
+
+query_metric_chart() {
+  local payload="$1"
+  curl -fsS -b "$COOKIE_JAR" -H 'Content-Type: application/json' \
+    -X POST "${DUCKPARQ_URL}/api/v1/query" -d "$payload"
+}
+
+verify_metric_charts() {
+  local label="$1"
+  local gauge counter count p95 dd_gauge dd_counter dd_count unmatched
+  gauge="$(query_metric_chart "{\"signal\":\"metrics\",\"name\":\"${METRIC_PREFIX}.direct.level\",\"service\":\"${DIRECT_SERVICE}\",\"operation\":\"gauge_level\",\"metric_type\":\"gauge\",\"unit\":\"item\",\"range\":${metric_range},\"shape\":\"timeseries\"}")"
+  counter="$(query_metric_chart "{\"signal\":\"metrics\",\"name\":\"${METRIC_PREFIX}.direct.requests\",\"service\":\"${DIRECT_SERVICE}\",\"operation\":\"throughput\",\"metric_type\":\"cumulative_counter\",\"unit\":\"request\",\"aggregation_temporality\":\"CUMULATIVE\",\"monotonic\":true,\"range\":${metric_range},\"shape\":\"timeseries\"}")"
+  count="$(query_metric_chart "{\"signal\":\"metrics\",\"name\":\"${METRIC_PREFIX}.direct.latency\",\"service\":\"${DIRECT_SERVICE}\",\"operation\":\"observation_count\",\"metric_type\":\"histogram\",\"unit\":\"ms\",\"aggregation_temporality\":\"DELTA\",\"group_by\":\"http.route\",\"range\":${metric_range},\"shape\":\"timeseries\"}")"
+  p95="$(query_metric_chart "{\"signal\":\"metrics\",\"name\":\"${METRIC_PREFIX}.direct.latency\",\"service\":\"${DIRECT_SERVICE}\",\"operation\":\"histogram_p95\",\"metric_type\":\"histogram\",\"unit\":\"ms\",\"aggregation_temporality\":\"DELTA\",\"group_by\":\"http.route\",\"range\":${metric_range},\"shape\":\"timeseries\"}")"
+  dd_gauge="$(query_metric_chart "{\"signal\":\"metrics\",\"name\":\"${METRIC_PREFIX}.dd.level\",\"service\":\"${DD_DIRECT_SERVICE}\",\"operation\":\"gauge_level\",\"metric_type\":\"gauge\",\"unit\":\"item\",\"range\":${metric_range},\"shape\":\"timeseries\"}")"
+  dd_counter="$(query_metric_chart "{\"signal\":\"metrics\",\"name\":\"${METRIC_PREFIX}.dd.requests\",\"service\":\"${DD_DIRECT_SERVICE}\",\"operation\":\"throughput\",\"metric_type\":\"delta_counter\",\"unit\":\"request\",\"aggregation_temporality\":\"DELTA\",\"monotonic\":true,\"range\":${metric_range},\"shape\":\"timeseries\"}")"
+  dd_count="$(query_metric_chart "{\"signal\":\"metrics\",\"name\":\"${METRIC_PREFIX}.dd.latency\",\"service\":\"${DD_DIRECT_SERVICE}\",\"operation\":\"observation_count\",\"metric_type\":\"histogram\",\"unit\":\"\",\"aggregation_temporality\":\"DELTA\",\"group_by\":\"http.route\",\"range\":${metric_range},\"shape\":\"timeseries\"}")"
+  unmatched="$(query_metric_chart "{\"signal\":\"metrics\",\"name\":\"${METRIC_PREFIX}.direct.level\",\"service\":\"not-a-real-${E2E_RUN_ID}\",\"operation\":\"gauge_level\",\"metric_type\":\"gauge\",\"unit\":\"item\",\"range\":${metric_range},\"shape\":\"timeseries\"}")"
+
+  python3 - "$label" "$gauge" "$counter" "$count" "$p95" "$dd_gauge" "$dd_counter" "$dd_count" "$unmatched" <<'PY'
+import json, math, sys
+label = sys.argv[1]
+gauge, counter, count, p95, dd_gauge, dd_counter, dd_count, unmatched = map(json.loads, sys.argv[2:])
+
+def series(data, name):
+    matches = [item for item in data.get("series") or [] if item.get("name") == name]
+    assert len(matches) == 1, f"{label}: missing series {name}: {data}"
+    return matches[0]["values"]
+
+def exact(values, index, want):
+    got = values[index]
+    assert got is not None and math.isclose(got, want, rel_tol=0, abs_tol=1e-9), f"{label}: values[{index}]={got}, want {want}"
+
+assert len(gauge.get("timestamps") or []) == 40, f"{label}: gauge timestamps={gauge}"
+exact(series(gauge, gauge["series"][0]["name"]), 0, 42)
+assert series(gauge, gauge["series"][0]["name"])[1] is None, f"{label}: gauge missing empty bucket null"
+counter_values = series(counter, counter["series"][0]["name"])
+exact(counter_values, 0, 10)
+exact(counter_values, 10, 20)
+
+fast_count, slow_count = series(count, "/fast"), series(count, "/slow")
+exact(fast_count, 2, 20)
+exact(slow_count, 12, 20)
+assert fast_count[3] is None and slow_count[3] is None, f"{label}: histogram gaps must be null"
+fast_p95, slow_p95 = series(p95, "/fast"), series(p95, "/slow")
+exact(fast_p95, 2, 48)
+assert slow_p95[12] is not None and abs(slow_p95[12] - 192.5) <= 0.25, f"{label}: slow p95={slow_p95[12]}"
+assert fast_p95[13] is None, f"{label}: p95 empty bucket is not null"
+
+exact(series(dd_gauge, dd_gauge["series"][0]["name"]), 0, 22)
+dd_counter_values = series(dd_counter, dd_counter["series"][0]["name"])
+exact(dd_counter_values, 0, 4)
+exact(dd_counter_values, 10, 6)
+exact(series(dd_count, "/fast"), 2, 20)
+exact(series(dd_count, "/slow"), 12, 20)
+assert not unmatched.get("series") and not unmatched.get("timestamps"), f"{label}: unmatched service leaked {unmatched}"
+print(f"  {label} chart API values, p95 tolerance, null gaps, and service isolation verified")
+PY
+}
+
+echo "[7/8] Verifying chart API before and after duckparq catalog reopen..."
+verify_metric_charts "pre-restart"
+docker compose "${COMPOSE_ARGS[@]}" restart duckparq
+wait_http_200 "duckparq after catalog reopen" "${DUCKPARQ_URL}/api/v1/health"
+verify_metric_charts "post-restart"
+
+echo "[8/8] Running browser Metrics Explorer smoke and final read-back..."
+if [[ "${E2E_BROWSER_REQUIRED}" == "1" ]]; then
+  CHROMIUM_EXECUTABLE="${CHROMIUM_EXECUTABLE:-/snap/bin/chromium}"
+  if [[ ! -x "$CHROMIUM_EXECUTABLE" ]]; then
+    echo "Chromium is required for E2E browser coverage but is not executable: ${CHROMIUM_EXECUTABLE}" >&2
+    echo "Set CHROMIUM_EXECUTABLE to a system Chromium path, or E2E_BROWSER_REQUIRED=0 to skip explicitly." >&2
+    exit 1
+  fi
+  if [[ ! -d web/node_modules/playwright-core ]]; then
+    echo "playwright-core is required; run 'cd web && bun install' before E2E." >&2
+    exit 1
+  fi
+  DUCKPARQ_URL="$DUCKPARQ_URL" \
+    DUCKPARQ_ADMIN_PASSWORD="$DUCKPARQ_ADMIN_PASSWORD" \
+    METRIC_NAME="${METRIC_PREFIX}.direct.latency" \
+    METRIC_SERVICE="$DIRECT_SERVICE" \
+    CHROMIUM_EXECUTABLE="$CHROMIUM_EXECUTABLE" \
+    node web/scripts/metrics-browser-smoke.mjs
+else
+  echo "  browser smoke skipped because E2E_BROWSER_REQUIRED=0"
+fi
+
 services_post="$(curl -fsS -b "$COOKIE_JAR" "${DUCKPARQ_URL}/api/v1/services")"
 traces_post="$(curl -fsS -b "$COOKIE_JAR" "${DUCKPARQ_URL}/api/v1/traces?limit=200")"
 metrics_post="$(curl -fsS -b "$COOKIE_JAR" "${DUCKPARQ_URL}/api/v1/metrics?limit=500")"
@@ -589,7 +884,8 @@ search_second="$(curl -fsS -b "$COOKIE_JAR" --get \
   --data-urlencode "cursor=${cursor}" \
   "${DUCKPARQ_URL}/api/v1/logs/search")"
 
-python3 - "$services_post" "$traces_post" "$metrics_post" "$logs_post" "$EXPECTED_SERVICES" <<'PY'
+python3 - "$services_post" "$traces_post" "$metrics_post" "$logs_post" "$EXPECTED_SERVICES" \
+  "$GRPC_SERVICE" "$COLLECTOR_SERVICE" "$DIRECT_SERVICE" "$DD_DIRECT_SERVICE" "$STATSD_SERVICE" <<'PY'
 import json, sys
 
 services = set(json.loads(sys.argv[1]).get("services") or [])
@@ -613,7 +909,15 @@ want_trace_svcs = {
     "smoke-dd-collector-64", "smoke-dd-collector-64-child",
     "smoke-dd-direct",
 }
-want_metric_svcs = {"smoke-otlp-grpc", "smoke-otlp-http", "smoke-otlp-direct", "smoke-dd-collector", "smoke-dd-direct", "smoke-statsd"}
+want_metric_svcs = {
+    sys.argv[6],
+    sys.argv[7],
+    sys.argv[8],
+    sys.argv[9],
+    sys.argv[10],
+    "smoke-dd-collector",
+    "smoke-dd-direct",
+}
 want_log_svcs = {"smoke-otlp-grpc", "smoke-otlp-http", "smoke-otlp-direct", "smoke-dd-logs"}
 
 assert want_trace_svcs.issubset(trace_svcs), f"missing trace services after prune: {sorted(want_trace_svcs - trace_svcs)} (got {sorted(trace_svcs)})"

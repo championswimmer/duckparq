@@ -265,6 +265,30 @@ curl -fsS -X POST "${origin}/v1/logs" \\
 # Logs are queryable after the buffer flush (1m by default).
 # Open: ${origin}/?view=logs&service=curl-smoke-test&q=payment%20declined&trace_id=0102030405060708090a0b0c0d0e0f10`;
 
+  const curlMetricSnippet = `now_ns="$(date +%s)000000000"
+curl -fsS -X POST "${origin}/v1/metrics" \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer ${snippetToken}" \\
+  -d '{
+    "resourceMetrics": [{
+      "resource": {"attributes": [{
+        "key": "service.name",
+        "value": {"stringValue": "curl-metric-demo"}
+      }]},
+      "scopeMetrics": [{"metrics": [{
+        "name": "demo.queue.depth",
+        "unit": "item",
+        "gauge": {"dataPoints": [{
+          "timeUnixNano": "'"$now_ns"'",
+          "asDouble": 23
+        }]}
+      }]}]
+    }]
+  }'
+
+# Metrics Explorer: service curl-metric-demo, unit item,
+# operation Gauge level, expected chart value 23.`;
+
   const railwayInternalSnippet = `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.railway.internal:4318
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 # Or OTLP gRPC: http://otel-collector.railway.internal:4317
@@ -662,6 +686,31 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
             subtitle="Export a correlated structured error, then open the matching Logs search"
             code={logSearchSnippet}
           />
+          <SnippetCard
+            title="First Metric (curl)"
+            subtitle="Export one OTLP JSON gauge with a service, unit, and deterministic expected value"
+            code={curlMetricSnippet}
+          />
+        </div>
+
+        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-4">
+          <h3 className="text-sm font-semibold text-dp-heading">Reading the first metric</h3>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-dp-secondary">
+            <li>
+              In Metrics Explorer, search for <code className="font-mono text-dp-accent-ink">demo.queue.depth</code> and select service{" "}
+              <code className="font-mono text-dp-accent-ink">curl-metric-demo</code>.
+            </li>
+            <li>
+              Ingest is accepted immediately, but chart discovery waits for the configured DuckLake
+              flush interval (default <strong>1 minute</strong>, up to that delay after the first
+              point). Select a window that contains the export timestamp.
+            </li>
+            <li>
+              A <strong>missing</strong> point is an empty chart bucket and renders as null. A
+              <strong>filtered</strong> metric has no matching service, tag, dimension, shape, or
+              time range and produces no matching series at all.
+            </li>
+          </ul>
         </div>
 
         <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
