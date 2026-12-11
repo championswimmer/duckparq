@@ -80,3 +80,46 @@ The Services page lets an admin tag an exact service name, including one that ha
 - `GET /api/v1/tags` returns dropdown choices such as `{"axes":{"lang":["go"],"project":["onepixel"]}}`.
 - `GET /api/v1/services` returns sorted names in `services` and matching `{name,lastSeen,tags}` records in `serviceDetails`. A pre-tagged service has a null `lastSeen`. With a start or end time, discovery includes services observed within that range.
 - The services, traces, metrics and logs endpoints accept repeated filters such as `?tag=project:onepixel&tag=lang:go`. All tags and any exact `service` parameter must match. DuckLake receives the resolved names as bound parameters, so edits apply to historical telemetry immediately.
+
+### Widget aggregation
+
+Authenticated clients send a JSON query to `POST /api/v1/query`. For example, a latency chart can request p95 span duration per route for a tagged project.
+
+```json
+{
+  "signal": "spans",
+  "name": "GET /{code}",
+  "agg": "p95",
+  "field": "duration_ms",
+  "group_by": "http.route",
+  "filters": [{"key": "http.request.method", "eq": "GET"}],
+  "tags": {"project": "onepixel"},
+  "range": "1h",
+  "shape": "timeseries"
+}
+```
+
+| Parameter | Behavior |
+| --- | --- |
+| `signal`, `name` | `metrics` and `spans` match the exact name. For `logs`, the text matches a literal body substring, exact event name, or exact severity. Omitting the name includes the whole signal. |
+| `agg`, `field` | All signals support `count` and per-second `rate`. Metrics use `value` and spans use `duration_ms` for `sum`, `avg`, `min` and `max`. Spans also support continuous `p50`, `p95` and `p99`. The field can be inferred from the signal. |
+| `filters`, `tags` | Up to three attribute equalities and all service tags must match. Dotted keys identify a single attribute. An unknown tag filter gives an empty result. |
+| `group_by` | Omit to aggregate all matches, or specify `service_name`, an attribute key, or `tag:<axis>` for an existing axis. Missing tag values appear as `(untagged)` and missing attribute values as `(missing)`. |
+| `range` | `1h`, `6h`, `24h`, `7d`, or an object with `start` and `end` in RFC3339 or integer Unix seconds. Ranges include the start and exclude the end. |
+
+Metric rates sum the sample contributions and divide by elapsed seconds. Span and log rates count events per second. For a monotonic cumulative metric, both `sum` and `rate` use the increase since the previous sample from the same service, metric, scope, unit and attribute set. A reset contributes zero. The query looks back one additional range for a predecessor. Without one, the first sample establishes the baseline. Gauges and delta sums contribute their recorded values directly.
+
+| `shape` | Response |
+| --- | --- |
+| `timeseries` (default) | `{"timestamps":[...],"series":[{"name":"...","values":[...]}],"truncated":false}`. Shared Unix-second timestamps start at the range boundary. The server chooses a whole-second step for up to 100 buckets. Missing buckets are null. Series are ranked by total contribution across the range. |
+| `top` | `{"rows":[{"name":"...","value":42}],"truncated":false}`. Each group is aggregated over the entire range, ordered by that aggregate. |
+| `single` | `{"value":42,"previous":30,"delta":12}`. Both periods use the same aggregation and filters. The previous period has equal duration and ends at the current start. The delta is the signed change in the original unit (`value - previous`). Missing periods and unavailable deltas are null. Omit `group_by`. |
+
+Grouped results retain at most ten groups, breaking ties by name. `truncated` indicates additional groups were dropped. Empty chart and table results contain empty arrays. The 10-second deadline includes waiting for the embedded engine. Exceeding 100,000 matching input rows (including lookback and comparison periods) returns HTTP 422. A timeout returns HTTP 504. DuckLake receives bound time, service, attribute-path and value parameters.
+
+The editor can discover up to 100 sorted names or keys from the last seven days. Both endpoints accept repeated `tag=axis:value` parameters.
+
+- `GET /api/v1/query/names?signal=metrics` returns `{"names":[...]}`. Log suggestions use event names, falling back to severity.
+- `GET /api/v1/query/attributes?signal=metrics&name=requests` returns `{"attributes":[...]}`. Supplying only `name` searches all three signals.
+
+For the storage integration test, set `DUCKPARQ_TEST_MINIO_ENDPOINT` to a disposable MinIO instance with the default test credentials and a `duckparq-query-test` bucket. Running `go test -count=1 ./internal/query -run TestWidgetQueries` exercises the same assertions on local disk and on Parquet in that bucket.
