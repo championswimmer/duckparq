@@ -288,6 +288,7 @@ export function buildMetricQuery(
     operation: location.operation,
     metric_type: location.kind,
     unit: location.unit,
+    ...(location.service ? { service: location.service } : {}),
     ...(location.temporality ? { aggregation_temporality: location.temporality } : {}),
     ...(location.monotonic
       ? { monotonic: location.monotonic === "true" }
@@ -295,11 +296,7 @@ export function buildMetricQuery(
     ...(location.filters.length ? {
       filters: location.filters.map((filter) => ({ key: filter.key, eq: filter.value })),
     } : {}),
-    // The query API groups series; an exact service selector is represented in
-    // the discovery metadata and reduced client-side to its named series.
-    ...(location.groupBy || location.service
-      ? { group_by: location.groupBy || "service_name" }
-      : {}),
+    ...(location.groupBy ? { group_by: location.groupBy } : {}),
     ...(Object.keys(tags).length ? { tags } : {}),
     range: { start: location.start, end: location.end },
     shape: "timeseries",
@@ -319,11 +316,7 @@ export async function fetchMetricQuery(
     signal,
   });
   if (!response.ok) throw await metricRequestError(response, "Unable to load metric series.");
-  const result = (await response.json()) as MetricTimeseriesResponse;
-  if (location.service && !location.groupBy && result.series.length) {
-    result.series = result.series.filter((series) => series.name === location.service);
-  }
-  return result;
+  return (await response.json()) as MetricTimeseriesResponse;
 }
 
 export function tagsFromMetricQuery(query: string) {

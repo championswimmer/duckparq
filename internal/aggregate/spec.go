@@ -24,6 +24,7 @@ type Filter struct {
 type Spec struct {
 	Signal                 string            `json:"signal"`
 	Name                   string            `json:"name,omitempty"`
+	Service                string            `json:"service,omitempty"`
 	Filters                []Filter          `json:"filters,omitempty"`
 	Agg                    string            `json:"agg,omitempty"`
 	Operation              string            `json:"operation,omitempty"`
@@ -178,6 +179,9 @@ func (s Spec) Plan(now time.Time) (Plan, error) {
 	}
 	if s.Signal != "metrics" && (metricType != "" || unit != nil || temporality != "" || s.Monotonic != nil) {
 		return p, errors.New("metric selectors require the metrics signal")
+	}
+	if s.Signal != "metrics" && s.Service != "" {
+		return p, errors.New("service selector requires the metrics signal")
 	}
 	if s.Field != "" && !(s.Signal == "metrics" && s.Field == "value" || s.Signal == "spans" && s.Field == "duration_ms") {
 		return p, errors.New("invalid field for signal")

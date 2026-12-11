@@ -200,6 +200,7 @@ describe("metric URL and contract helpers", () => {
         unit: requests.unit,
         temporality: "CUMULATIVE",
         monotonic: "true",
+        service: "api",
         operation: "throughput",
         groupBy: "http.route",
         filters: [{ key: "http.method", value: "POST" }],
@@ -215,6 +216,7 @@ describe("metric URL and contract helpers", () => {
       unit: "request",
       aggregation_temporality: "CUMULATIVE",
       monotonic: true,
+      service: "api",
       filters: [{ key: "http.method", eq: "POST" }],
       group_by: "http.route",
       tags: { environment: "prod", region: "eu" },
@@ -270,6 +272,7 @@ describe("Metrics", () => {
         aggregation_temporality: "DELTA",
         monotonic: false,
         tags: { environment: "prod" },
+        service: "api",
         group_by: "http.route",
       }));
     });

@@ -215,6 +215,10 @@ func appendMetricSelector(where string, args []any, p aggregate.Plan) (string, [
 		return where, args
 	}
 	conds := []string{}
+	if p.Service != "" {
+		conds = append(conds, "service_name = ?")
+		args = append(args, p.Service)
+	}
 	if p.MetricType != "" {
 		metricType := p.MetricType
 		if p.MetricKind == "rate" {

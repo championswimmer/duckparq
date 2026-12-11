@@ -48,9 +48,13 @@ func TestInvalidWidgetRejectedBeforeStorage(t *testing.T) {
 		{"field", "duration_ms"}, {"step", 120}, {"range", "30d"}, {"range", map[string]int{"start": 3, "end": 2}},
 		{"group_by", "tag:"}, {"filters", []any{map[string]string{"key": "http.route"}}},
 		{"operation", "gauge_level"}, {"operation", "median"},
+		{"service", "not-allowed-on-spans"},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			spec := map[string]any{"signal": "metrics", "range": "1h", "agg": "count", "tags": map[string]string{"role": "api"}}
+			if tc.key == "service" {
+				spec["signal"] = "spans"
+			}
 			spec[tc.key] = tc.value
 			postWidget(t, api, spec, 400, nil)
 		})
@@ -208,6 +212,16 @@ func exerciseWidgets(t *testing.T, s3 config.S3Config) {
 		}
 	}
 	spec := req("metrics", "sum", "requests", "timeseries")
+	spec["service"] = "other"
+	spec["group_by"] = "stream.id"
+	var scoped aggregate.Timeseries
+	postWidget(t, api, spec, 200, &scoped)
+	if len(scoped.Series) != 1 || scoped.Series[0].Name != "a" ||
+		scoped.Series[0].Values[1] == nil || *scoped.Series[0].Values[1] != 5 ||
+		scoped.Series[0].Values[2] == nil || *scoped.Series[0].Values[2] != 3 {
+		t.Fatalf("service-scoped metric query: %+v", scoped.Series)
+	}
+	spec = req("metrics", "sum", "requests", "timeseries")
 	spec["tags"] = map[string]string{"lang": "go", "role": "api"}
 	spec["group_by"] = "tag:role"
 	var line aggregate.Timeseries
