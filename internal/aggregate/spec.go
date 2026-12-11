@@ -13,6 +13,9 @@ import (
 	"github.com/championswimmer/duckparq/internal/tags"
 )
 
+// MaxRequestBytes also bounds the executable query of a saved widget.
+const MaxRequestBytes = 32 << 10
+
 type Filter struct {
 	Key string  `json:"key"`
 	Eq  *string `json:"eq"`
@@ -106,16 +109,9 @@ func (s Spec) Plan(now time.Time) (Plan, error) {
 			return p, errors.New("invalid attribute key or equality value")
 		}
 	}
-	normalized := make(map[string]string, len(s.Tags))
-	for axis, value := range s.Tags {
-		a, v, err := tags.Normalize(axis, value)
-		if err != nil {
-			return p, err
-		}
-		if _, ok := normalized[a]; ok {
-			return p, errors.New("duplicate tag axis")
-		}
-		normalized[a] = v
+	normalized, err := tags.NormalizeFilter(s.Tags)
+	if err != nil {
+		return p, err
 	}
 	s.Tags = normalized
 	start, end, err := bounds(s.Range, now)
@@ -137,11 +133,16 @@ func ValidAttributeKey(key string) bool {
 	return attributeKey.MatchString(key) && !strings.HasPrefix(key, "tag:") && !strings.Contains(key, "--")
 }
 
+// PresetDuration is shared by the query range and the dashboard time picker.
+func PresetDuration(name string) (time.Duration, bool) {
+	d, ok := map[string]time.Duration{"1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour}[name]
+	return d, ok
+}
+
 func bounds(raw json.RawMessage, now time.Time) (time.Time, time.Time, error) {
 	var preset string
 	if json.Unmarshal(raw, &preset) == nil {
-		d := map[string]time.Duration{"1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour}[preset]
-		if d > 0 {
+		if d, ok := PresetDuration(preset); ok {
 			end := now.UTC().Truncate(time.Second)
 			return end.Add(-d), end, nil
 		}

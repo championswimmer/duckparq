@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/championswimmer/duckparq/internal/auth"
+	"github.com/championswimmer/duckparq/internal/dashboards"
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/query"
 )
@@ -23,6 +24,7 @@ type Options struct {
 	StaticDir          string
 	CORSAllowedOrigins []string
 	Datadog            *ingest.DatadogHandler
+	Dashboards         *dashboards.Store
 }
 
 // NewHandler wires OTLP ingestion routes, Auth routes, Query API routes,
@@ -69,6 +71,10 @@ func NewHandlerWithOptions(otlp *ingest.OTLPHandler, api *query.API, authHandler
 	mux.HandleFunc("POST /api/v1/auth/ingest-keys", authHandler.RequireAuth(authHandler.HandleCreateIngestKey))
 	mux.HandleFunc("DELETE /api/v1/auth/ingest-keys/{id}", authHandler.RequireAuth(authHandler.HandleRevokeIngestKey))
 	mux.HandleFunc("POST /api/v1/auth/ingest-keys/{id}/revoke", authHandler.RequireAuth(authHandler.HandleRevokeIngestKey))
+
+	if opts.Dashboards != nil {
+		opts.Dashboards.RegisterRoutes(mux, authHandler.RequireAuth)
+	}
 
 	// Protected Query REST API
 	mux.HandleFunc("POST /api/v1/query", authHandler.RequireAuth(api.HandleAggregate))

@@ -28,6 +28,22 @@ func Normalize(axis, value string) (string, string, error) {
 	return axis, value, nil
 }
 
+// NormalizeFilter validates each axis/value independently of the current registry.
+func NormalizeFilter(filter map[string]string) (map[string]string, error) {
+	values := make(map[string]string, len(filter))
+	for axis, value := range filter {
+		a, v, err := Normalize(axis, value)
+		if err != nil {
+			return nil, err
+		}
+		if _, exists := values[a]; exists {
+			return nil, fmt.Errorf("%w: duplicate axis %q", ErrInvalid, a)
+		}
+		values[a] = v
+	}
+	return values, nil
+}
+
 type Registry struct{ db *sql.DB }
 
 func NewRegistry(db *sql.DB) (*Registry, error) {
@@ -45,16 +61,9 @@ func (r *Registry) Replace(ctx context.Context, service string, tags map[string]
 	if service == "" || tags == nil {
 		return fmt.Errorf("%w: supply a service name and a tags object", ErrInvalid)
 	}
-	values := make(map[string]string, len(tags))
-	for axis, value := range tags {
-		a, v, err := Normalize(axis, value)
-		if err != nil {
-			return err
-		}
-		if _, exists := values[a]; exists {
-			return fmt.Errorf("%w: duplicate axis %q", ErrInvalid, a)
-		}
-		values[a] = v
+	values, err := NormalizeFilter(tags)
+	if err != nil {
+		return err
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
