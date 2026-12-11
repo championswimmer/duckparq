@@ -384,6 +384,13 @@ func convertLogs(req *collogspb.ExportLogsServiceRequest) []LogRecord {
 				if severity == "" {
 					severity = severityFromNumber(severityNum)
 				}
+				attrs := mergeAttributes(scopeAttrs, lr.GetAttributes())
+				traceID := hex.EncodeToString(lr.GetTraceId())
+				if len(lr.GetTraceId()) == 16 && traceID[:16] == "0000000000000000" {
+					if upper, ok := normalizeDatadogTraceUpper(attrs["_dd.p.tid"]); ok {
+						traceID = upper + traceID[16:]
+					}
+				}
 
 				logs = append(logs, LogRecord{
 					Timestamp:         ts,
@@ -392,12 +399,12 @@ func convertLogs(req *collogspb.ExportLogsServiceRequest) []LogRecord {
 					Severity:          severity,
 					SeverityNumber:    int32(severityNum),
 					Body:              anyValueToString(lr.GetBody()),
-					TraceID:           hex.EncodeToString(lr.GetTraceId()),
-					SpanID:            hex.EncodeToString(lr.GetSpanId()),
+					TraceID:           canonicalTraceIDBytes(traceID),
+					SpanID:            canonicalSpanIDHex(hex.EncodeToString(lr.GetSpanId())),
 					EventName:         lr.GetEventName(),
 					ScopeName:         scopeName,
 					ScopeVersion:      scopeVersion,
-					Attributes:        mergeAttributes(scopeAttrs, lr.GetAttributes()),
+					Attributes:        attrs,
 				})
 			}
 		}

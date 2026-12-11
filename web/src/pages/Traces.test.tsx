@@ -34,6 +34,7 @@ const props = {
   onLocationChange: vi.fn(),
   onClearFilters: vi.fn(),
   onConnect: vi.fn(),
+  onOpenLogs: vi.fn(),
 };
 
 const at = (offset: number) => new Date(Date.parse(trace.start_time) + offset).toISOString();
@@ -335,6 +336,30 @@ describe("Traces", () => {
     );
 
     expect(await screen.findByText(/Partial trace: showing 1 of 125 retained spans/)).toBeTruthy();
+  });
+
+  it("restores a selected span and opens its cross-service logs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) =>
+        Promise.resolve(
+          url.includes("/search?")
+            ? jsonResponse({ traces: [trace] })
+            : jsonResponse(detailResponse()),
+        ),
+      ),
+    );
+    const onOpenLogs = vi.fn();
+    render(
+      <Traces
+        {...props}
+        location={{ ...DEFAULT_TRACE_LOCATION, traceID: trace.trace_id, spanID: childAtForty.span_id }}
+        onOpenLogs={onOpenLogs}
+      />,
+    );
+    expect(await screen.findByRole("complementary", { name: "Span inspector: charge card" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "View span logs" }));
+    expect(onOpenLogs).toHaveBeenCalledWith(trace.trace_id, childAtForty.span_id);
   });
 
   it("distinguishes an unknown trace from a listed trace that expired", async () => {

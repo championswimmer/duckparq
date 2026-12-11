@@ -65,6 +65,7 @@ type DuckLakeEngine struct {
 	catalogBackupStore ObjectStore
 	catalogBackupKey   string
 	nowFunc            func() time.Time
+	nextLogSequence    uint64
 }
 
 // InstallDuckDBExtensions installs and verifies the httpfs and ducklake extensions
@@ -374,14 +375,65 @@ CREATE TABLE IF NOT EXISTS lake.logs (
 	severity_number INTEGER NOT NULL DEFAULT 0,
 	event_name VARCHAR NOT NULL DEFAULT '',
 	scope_name VARCHAR NOT NULL DEFAULT '',
-	scope_version VARCHAR NOT NULL DEFAULT ''
+	scope_version VARCHAR NOT NULL DEFAULT '',
+	log_id VARCHAR NOT NULL DEFAULT '',
+	log_sequence UBIGINT NOT NULL DEFAULT 0
 );
 ALTER TABLE lake.logs SET PARTITIONED BY (year(timestamp), month(timestamp), day(timestamp));`
 
 	if _, err := e.db.ExecContext(ctx, ddl); err != nil {
 		return fmt.Errorf("initialize ducklake schema: %w", err)
 	}
+	if err := e.migrateLogSearchColumns(ctx); err != nil {
+		return err
+	}
 	return nil
+}
+
+func (e *DuckLakeEngine) migrateLogSearchColumns(ctx context.Context) error {
+	columns, err := e.logColumnNames(ctx)
+	if err != nil {
+		return err
+	}
+	if !columns["log_id"] {
+		if _, err := e.db.ExecContext(ctx, "ALTER TABLE lake.logs ADD COLUMN log_id VARCHAR NOT NULL DEFAULT ''"); err != nil {
+			return fmt.Errorf("add logs.log_id: %w", err)
+		}
+	}
+	if !columns["log_sequence"] {
+		if _, err := e.db.ExecContext(ctx, "ALTER TABLE lake.logs ADD COLUMN log_sequence UBIGINT NOT NULL DEFAULT 0"); err != nil {
+			return fmt.Errorf("add logs.log_sequence: %w", err)
+		}
+	}
+	if _, err := e.db.ExecContext(ctx, "UPDATE lake.logs SET log_id = 'legacy-' || CAST(uuid() AS VARCHAR) WHERE log_id = ''"); err != nil {
+		return fmt.Errorf("backfill logs.log_id: %w", err)
+	}
+	var sequence uint64
+	if err := e.db.QueryRowContext(ctx, "SELECT COALESCE(MAX(log_sequence), 0) FROM lake.logs").Scan(&sequence); err != nil {
+		return fmt.Errorf("read max log sequence: %w", err)
+	}
+	e.nextLogSequence = sequence
+	return nil
+}
+
+func (e *DuckLakeEngine) logColumnNames(ctx context.Context) (map[string]bool, error) {
+	rows, err := e.db.QueryContext(ctx, "SELECT name FROM pragma_table_info('lake.logs')")
+	if err != nil {
+		return nil, fmt.Errorf("inspect lake.logs columns: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	columns := make(map[string]bool)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("scan lake.logs column: %w", err)
+		}
+		columns[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate lake.logs columns: %w", err)
+	}
+	return columns, nil
 }
 
 // FlushBatch satisfies ingest.Flusher by atomically appending buffered signals into DuckLake.
@@ -570,6 +622,15 @@ func (e *DuckLakeEngine) appendLogsOnConn(conn *sql.Conn, logs []ingest.LogRecor
 	}
 	return e.withLakeAppender(conn, "logs", func(a *duckdb.Appender) error {
 		for _, l := range logs {
+			if l.Sequence == 0 {
+				e.nextLogSequence++
+				l.Sequence = e.nextLogSequence
+			} else if l.Sequence > e.nextLogSequence {
+				e.nextLogSequence = l.Sequence
+			}
+			if l.ID == "" {
+				l.ID = fmt.Sprintf("%020d", l.Sequence)
+			}
 			attrs, err := encodeAttributes(l.Attributes)
 			if err != nil {
 				return fmt.Errorf("encode log attributes: %w", err)
@@ -587,6 +648,8 @@ func (e *DuckLakeEngine) appendLogsOnConn(conn *sql.Conn, logs []ingest.LogRecor
 				l.EventName,
 				l.ScopeName,
 				l.ScopeVersion,
+				l.ID,
+				l.Sequence,
 			); err != nil {
 				return fmt.Errorf("append log row: %w", err)
 			}
@@ -954,44 +1017,103 @@ func (e *DuckLakeEngine) QueryMetrics(ctx context.Context, params QueryParams) (
 }
 
 func (e *DuckLakeEngine) QueryLogs(ctx context.Context, params QueryParams) ([]ingest.LogRecord, error) {
-	return queryLakeRows(e, ctx, ingest.SignalLogs, params, func(rows *sql.Rows) (ingest.LogRecord, error) {
-		var l ingest.LogRecord
-		var rawAttrs string
-		var obsTime sql.NullTime
-		var sevNum sql.NullInt32
-		var eventName, scopeName, scopeVersion sql.NullString
-		if err := rows.Scan(
-			&l.Timestamp,
-			&l.ServiceName,
-			&l.Severity,
-			&l.Body,
-			&l.TraceID,
-			&l.SpanID,
-			&rawAttrs,
-			&obsTime,
-			&sevNum,
-			&eventName,
-			&scopeName,
-			&scopeVersion,
-		); err != nil {
-			return ingest.LogRecord{}, err
-		}
-		attrs, err := decodeAttributes(rawAttrs)
+	params.Cursor = ""
+	return queryLakeRows(e, ctx, ingest.SignalLogs, params, scanLakeLog)
+}
+
+func scanLakeLog(rows *sql.Rows) (ingest.LogRecord, error) {
+	var l ingest.LogRecord
+	var rawAttrs string
+	var obsTime sql.NullTime
+	var sevNum sql.NullInt32
+	var eventName, scopeName, scopeVersion sql.NullString
+	if err := rows.Scan(
+		&l.Timestamp,
+		&l.ServiceName,
+		&l.Severity,
+		&l.Body,
+		&l.TraceID,
+		&l.SpanID,
+		&rawAttrs,
+		&obsTime,
+		&sevNum,
+		&eventName,
+		&scopeName,
+		&scopeVersion,
+		&l.ID,
+		&l.Sequence,
+	); err != nil {
+		return ingest.LogRecord{}, err
+	}
+	attrs, err := decodeAttributes(rawAttrs)
+	if err != nil {
+		return ingest.LogRecord{}, err
+	}
+	l.Timestamp = l.Timestamp.UTC()
+	if obsTime.Valid {
+		t := obsTime.Time.UTC()
+		l.ObservedTimestamp = &t
+	}
+	l.SeverityNumber = sevNum.Int32
+	l.EventName = eventName.String
+	l.ScopeName = scopeName.String
+	l.ScopeVersion = scopeVersion.String
+	l.Attributes = attrs
+	return l, nil
+}
+
+func (e *DuckLakeEngine) SearchLogs(ctx context.Context, params QueryParams) (LogSearchResult, error) {
+	cursor, err := decodeLogCursor(params.Cursor, params)
+	if err != nil {
+		return LogSearchResult{}, err
+	}
+	limit := normalizeLimit(params.Limit, 200)
+	conds, args := signalFilterClauses(ingest.SignalLogs, signalSpecs[ingest.SignalLogs], params)
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return LogSearchResult{}, errEngineClosed
+	}
+	snapshot := cursor.SnapshotSequence
+	if params.Cursor == "" {
+		snapshot = e.nextLogSequence
+	}
+	conds = append(conds, "log_sequence <= ?")
+	args = append(args, snapshot)
+	if !cursor.Timestamp.IsZero() {
+		conds = append(conds, "(timestamp < ? OR (timestamp = ? AND (log_sequence < ? OR (log_sequence = ? AND log_id < ?))))")
+		args = append(args, cursor.Timestamp, cursor.Timestamp, cursor.Sequence, cursor.Sequence, cursor.ID)
+	}
+
+	query := "SELECT " + signalSpecs[ingest.SignalLogs].exportCols + " FROM lake.logs"
+	if len(conds) > 0 {
+		query += " WHERE " + strings.Join(conds, " AND ")
+	}
+	query += " ORDER BY timestamp DESC, log_sequence DESC, log_id DESC LIMIT ?"
+	args = append(args, limit+1)
+	rows, err := e.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return LogSearchResult{}, fmt.Errorf("search lake.logs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	result := LogSearchResult{Logs: make([]ingest.LogRecord, 0, limit+1)}
+	for rows.Next() {
+		log, err := scanLakeLog(rows)
 		if err != nil {
-			return ingest.LogRecord{}, err
+			return LogSearchResult{}, fmt.Errorf("scan lake.logs: %w", err)
 		}
-		l.Timestamp = l.Timestamp.UTC()
-		if obsTime.Valid {
-			t := obsTime.Time.UTC()
-			l.ObservedTimestamp = &t
-		}
-		l.SeverityNumber = sevNum.Int32
-		l.EventName = eventName.String
-		l.ScopeName = scopeName.String
-		l.ScopeVersion = scopeVersion.String
-		l.Attributes = attrs
-		return l, nil
-	})
+		result.Logs = append(result.Logs, log)
+	}
+	if err := rows.Err(); err != nil {
+		return LogSearchResult{}, fmt.Errorf("iterate lake.logs: %w", err)
+	}
+	if len(result.Logs) > limit {
+		result.Logs = result.Logs[:limit]
+		result.NextCursor = encodeLogCursor(result.Logs[len(result.Logs)-1], snapshot, params)
+	}
+	return result, nil
 }
 
 func queryLakeRows[T any](
@@ -1013,7 +1135,11 @@ func queryLakeRows[T any](
 	if len(conds) > 0 {
 		fmt.Fprintf(&b, " WHERE %s", strings.Join(conds, " AND "))
 	}
-	fmt.Fprintf(&b, " ORDER BY %s DESC LIMIT ?", spec.tsCol)
+	if signal == ingest.SignalLogs {
+		fmt.Fprintf(&b, " ORDER BY %s DESC, log_sequence DESC, log_id DESC LIMIT ?", spec.tsCol)
+	} else {
+		fmt.Fprintf(&b, " ORDER BY %s DESC LIMIT ?", spec.tsCol)
+	}
 	args = append(args, limit)
 
 	e.mu.Lock()

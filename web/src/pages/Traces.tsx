@@ -33,6 +33,7 @@ interface Props {
   onLocationChange: (location: TraceLocation) => void;
   onClearFilters: () => void;
   onConnect: () => void;
+  onOpenLogs: (traceID: string, spanID?: string) => void;
 }
 
 export function Traces({
@@ -41,6 +42,7 @@ export function Traces({
   onLocationChange,
   onClearFilters,
   onConnect,
+  onOpenLogs,
 }: Props) {
   const [result, setResult] = useState<TraceSearchResponse | null>(null);
   const [error, setError] = useState("");
@@ -69,6 +71,7 @@ export function Traces({
     location.maxElapsedMs,
     location.cursor,
     location.traceID,
+    location.spanID,
   ]);
 
   useEffect(() => {
@@ -148,11 +151,11 @@ export function Traces({
       return;
     }
     setIdError("");
-    onLocationChange({ ...location, traceID });
+    onLocationChange({ ...location, traceID, spanID: "" });
   }
 
   function openTrace(trace: TraceSummary) {
-    onLocationChange({ ...location, traceID: trace.trace_id });
+    onLocationChange({ ...location, traceID: trace.trace_id, spanID: "" });
   }
 
   async function copy(value: string, key: string) {
@@ -215,6 +218,7 @@ export function Traces({
                 <option value="6h">Last 6 hours</option>
                 <option value="24h">Last 24 hours</option>
                 <option value="7d">Last 7 days</option>
+                <option value="30d">Last 30 days</option>
               </select>
             </label>
             <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-2">
@@ -317,13 +321,15 @@ export function Traces({
       {selectedID && (
         <TraceWaterfall
           traceID={selectedID}
+          spanID={location.spanID}
           detail={detail}
           error={detailError}
           wasInResults={Boolean(result?.traces.some((trace) => trace.trace_id === selectedID))}
           copiedKey={copied}
           onCopy={(value, key) => void copy(value, key)}
-          onClose={() => onLocationChange({ ...location, traceID: "" })}
+          onClose={() => onLocationChange({ ...location, traceID: "", spanID: "" })}
           onRetry={() => setRevision((value) => value + 1)}
+          onOpenLogs={(spanID) => onOpenLogs(selectedID, spanID)}
         />
       )}
 

@@ -33,6 +33,12 @@ import {
   writeTraceLocation,
   type TraceLocation,
 } from "./lib/traces";
+import {
+  DEFAULT_LOG_LOCATION,
+  readLogLocation,
+  writeLogLocation,
+  type LogLocation,
+} from "./lib/logs";
 
 type Tab = "dashboards" | "traces" | "metrics" | "logs" | "services" | "connect";
 
@@ -61,6 +67,7 @@ export function App() {
   const [envWarningDismissed, setEnvWarningDismissed] = useState(false);
   const [tagRevision, setTagRevision] = useState(0);
   const [traceLocation, setTraceLocation] = useState<TraceLocation>(readTraceLocation);
+  const [logLocation, setLogLocation] = useState<LogLocation>(readLogLocation);
   const refreshTags = () => setTagRevision((revision) => revision + 1);
   const { query, select, clear: clearTagQuery } = useTagQuery();
   const tagAxes = useTagAxes(Boolean(auth?.authenticated), tagRevision);
@@ -71,6 +78,7 @@ export function App() {
       setTab(readTab());
       setDashboardID(readDashboardID());
       setTraceLocation(readTraceLocation());
+      setLogLocation(readLogLocation());
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -81,6 +89,13 @@ export function App() {
     url.searchParams.set("view", nextTab);
     if (nextDashboardID == null) url.searchParams.delete("dashboard");
     else url.searchParams.set("dashboard", String(nextDashboardID));
+    if (nextTab === "traces") {
+      writeTraceLocation(url.searchParams, DEFAULT_TRACE_LOCATION);
+      setTraceLocation({ ...DEFAULT_TRACE_LOCATION });
+    } else if (nextTab === "logs") {
+      writeLogLocation(url.searchParams, DEFAULT_LOG_LOCATION);
+      setLogLocation({ ...DEFAULT_LOG_LOCATION });
+    }
     window.history.pushState(null, "", url);
     setTab(nextTab);
     setDashboardID(nextDashboardID);
@@ -97,6 +112,25 @@ export function App() {
     setTraceLocation(nextLocation);
   }
 
+  function navigateLogs(nextLocation: LogLocation) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", "logs");
+    url.searchParams.delete("dashboard");
+    writeLogLocation(url.searchParams, nextLocation);
+    window.history.pushState(null, "", url);
+    setTab("logs");
+    setDashboardID(null);
+    setLogLocation(nextLocation);
+  }
+
+  function openTraceFromLog(traceID: string, spanID = "") {
+    navigateTrace({ ...DEFAULT_TRACE_LOCATION, traceID, spanID, range: "7d" });
+  }
+
+  function openLogsFromTrace(traceID: string, spanID = "") {
+    navigateLogs({ ...DEFAULT_LOG_LOCATION, traceID, spanID, range: "30d" });
+  }
+
   function selectServiceTag(axis: string, value: string) {
     if (traceLocation.cursor) {
       const url = new URL(window.location.href);
@@ -105,11 +139,23 @@ export function App() {
       window.history.replaceState(null, "", url);
       setTraceLocation(location);
     }
+    if (tab === "logs" && logLocation.cursor) {
+      const url = new URL(window.location.href);
+      const location = { ...logLocation, cursor: "" };
+      writeLogLocation(url.searchParams, location);
+      window.history.replaceState(null, "", url);
+      setLogLocation(location);
+    }
     select(axis, value);
   }
 
   function clearTraceFilters() {
     navigateTrace({ ...DEFAULT_TRACE_LOCATION });
+    clearTagQuery(true);
+  }
+
+  function clearLogFilters() {
+    navigateLogs({ ...DEFAULT_LOG_LOCATION });
     clearTagQuery(true);
   }
 
@@ -360,10 +406,20 @@ export function App() {
             onLocationChange={navigateTrace}
             onClearFilters={clearTraceFilters}
             onConnect={() => navigate("connect")}
+            onOpenLogs={openLogsFromTrace}
           />
         )}
         {tab === "metrics" && <Metrics />}
-        {tab === "logs" && <Logs />}
+        {tab === "logs" && (
+          <Logs
+            location={logLocation}
+            tagQuery={query}
+            onLocationChange={navigateLogs}
+            onClearFilters={clearLogFilters}
+            onOpenTrace={openTraceFromLog}
+            onConnect={() => navigate("connect")}
+          />
+        )}
         {tab === "services" && <Services key={query} axes={tagAxes.axes} query={query} revision={tagRevision} refresh={refreshTags} />}
         {tab === "connect" && <Connect />}
       </main>

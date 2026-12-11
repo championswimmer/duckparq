@@ -12,6 +12,7 @@ const secondaryButton =
 
 interface Props {
   traceID: string;
+  spanID: string;
   detail: TraceDetailResponse | null;
   error: Error | null;
   wasInResults: boolean;
@@ -19,10 +20,12 @@ interface Props {
   onCopy: (value: string, key: string) => void;
   onClose: () => void;
   onRetry: () => void;
+  onOpenLogs: (spanID?: string) => void;
 }
 
 export function TraceWaterfall({
   traceID,
+  spanID,
   detail,
   error,
   wasInResults,
@@ -30,6 +33,7 @@ export function TraceWaterfall({
   onCopy,
   onClose,
   onRetry,
+  onOpenLogs,
 }: Props) {
   const waterfall = useMemo(
     () => buildTraceWaterfall(detail?.spans ?? []),
@@ -39,8 +43,12 @@ export function TraceWaterfall({
   const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
-    setSelectedKey(waterfall.rows[0]?.key ?? "");
-  }, [detail, waterfall.rows]);
+    setSelectedKey(
+      waterfall.rows.find((row) => row.span.span_id === spanID)?.key ??
+        waterfall.rows[0]?.key ??
+        "",
+    );
+  }, [detail, waterfall.rows, spanID]);
 
   const selected =
     waterfall.rows.find((row) => row.key === selectedKey) ?? waterfall.rows[0];
@@ -86,6 +94,9 @@ export function TraceWaterfall({
         <button type="button" onClick={onClose} className={secondaryButton}>
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to list
+        </button>
+        <button type="button" onClick={() => onOpenLogs()} className={secondaryButton}>
+          View trace logs
         </button>
       </div>
 
@@ -177,6 +188,7 @@ export function TraceWaterfall({
                   row={selected}
                   copiedKey={copiedKey}
                   onCopy={onCopy}
+                  onOpenLogs={() => onOpenLogs(selected.span.span_id)}
                 />
               )}
             </div>
@@ -261,11 +273,13 @@ function SpanInspector({
   row,
   copiedKey,
   onCopy,
+  onOpenLogs,
 }: {
   span: TraceSpan;
   row: WaterfallRow;
   copiedKey: string;
   onCopy: (value: string, key: string) => void;
+  onOpenLogs: () => void;
 }) {
   const status = span.status_code || "UNSET";
   const error = status.toUpperCase() === "ERROR";
@@ -273,6 +287,9 @@ function SpanInspector({
     <aside aria-label={`Span inspector: ${span.name}`} className="min-w-0 bg-dp-inset/25 p-4">
       <p className="font-mono text-[10px] uppercase tracking-wide text-dp-mist-ink">Span inspector</p>
       <h3 className="mt-1 break-words text-sm font-semibold text-dp-heading">{span.name || "unnamed span"}</h3>
+      <button type="button" className={`${secondaryButton} mt-3`} onClick={onOpenLogs}>
+        View span logs
+      </button>
       <div className="mt-1 flex flex-wrap items-center gap-1.5">
         <span className="font-mono text-[10px] text-dp-secondary">{span.service_name || "unknown"}</span>
         <span

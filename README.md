@@ -29,6 +29,8 @@ A small, self-contained observability and analytics tool designed for individual
 5. **React + uPlot Frontend (`web/`)**: Fast, minimal React + TypeScript + Tailwind + **uPlot** dashboard built for high-density time-series OTel charts.
 
 See [docs/architecture.md](docs/architecture.md) for the full design breakdown.
+The query contracts are documented in [docs/trace-api.md](docs/trace-api.md)
+and [docs/log-api.md](docs/log-api.md).
 
 ## Quickstart (Local Development)
 
@@ -113,7 +115,7 @@ For headless or automated deployments, you can optionally pre-configure the init
 - [ ] **Phase 1**: OTLP protobuf/JSON ingest decoding + in-memory ring buffer -> DuckDB tables
 - [ ] **Phase 2**: DuckDB Parquet export + S3/Tigris/R2 uploader + federated hot/cold queries
 - [ ] **Phase 3**: Datadog sidecar compatibility extensions & DogStatsD edge cases
-- [ ] **Phase 4**: Live React + uPlot dashboards (Overview, Traces waterfall, Metrics explorer, Log tail)
+- [ ] **Phase 4**: Live React + uPlot dashboards (Overview, Traces waterfall, Metrics explorer, searchable Logs explorer)
 
 ## License
 

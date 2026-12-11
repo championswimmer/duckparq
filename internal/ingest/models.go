@@ -88,6 +88,8 @@ type MetricPoint struct {
 
 // LogRecord represents a structured log event.
 type LogRecord struct {
+	ID                string            `json:"id,omitempty"`
+	Sequence          uint64            `json:"-"`
 	Timestamp         time.Time         `json:"timestamp"`
 	ObservedTimestamp *time.Time        `json:"observed_timestamp,omitempty"`
 	ServiceName       string            `json:"service_name"`

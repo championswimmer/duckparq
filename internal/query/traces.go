@@ -191,6 +191,7 @@ func canonicalTraceID(raw string) (string, error) {
 	if err != nil || len(id) != 32 || len(decoded) != 16 {
 		return "", fmt.Errorf("invalid trace_id %q: expected 32 hexadecimal characters", raw)
 	}
+
 	allZero := true
 	for _, b := range decoded {
 		if b != 0 {
@@ -202,6 +203,20 @@ func canonicalTraceID(raw string) (string, error) {
 		return "", errors.New("invalid trace_id: all-zero trace IDs are not valid")
 	}
 	return strings.ToLower(id), nil
+}
+
+func canonicalSpanID(raw string) (string, error) {
+	id := strings.TrimSpace(raw)
+	decoded, err := hex.DecodeString(id)
+	if err != nil || len(id) != 16 || len(decoded) != 8 {
+		return "", fmt.Errorf("invalid span_id %q: expected 16 hexadecimal characters", raw)
+	}
+	for _, b := range decoded {
+		if b != 0 {
+			return strings.ToLower(id), nil
+		}
+	}
+	return "", errors.New("invalid span_id: all-zero span IDs are not valid")
 }
 
 func parseTraceLimit(raw string, def, max int, name string) (int, error) {

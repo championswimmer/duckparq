@@ -256,6 +256,15 @@ DD_LOGS_CONFIG_LOGS_DD_URL=${origin}`;
 
 # Look up trace ID 0102030405060708090a0b0c0d0e0f10 in Trace Explorer`;
 
+  const logSearchSnippet = `TOKEN=${snippetToken}
+curl -fsS -X POST "${origin}/v1/logs" \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer $TOKEN" \\
+  -d '{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"curl-smoke-test"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"'"$(date +%s%N)"'","severityText":"ERROR","severityNumber":17,"body":{"kvlistValue":{"values":[{"key":"error","value":{"stringValue":"payment declined"}},{"key":"attempt","value":{"intValue":"3"}}]}},"traceId":"0102030405060708090a0b0c0d0e0f10","spanId":"0102030405060708"}]}]}]}'
+
+# Logs are queryable after the buffer flush (1m by default).
+# Open: ${origin}/?view=logs&service=curl-smoke-test&q=payment%20declined&trace_id=0102030405060708090a0b0c0d0e0f10`;
+
   const railwayInternalSnippet = `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.railway.internal:4318
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 # Or OTLP gRPC: http://otel-collector.railway.internal:4317
@@ -647,6 +656,11 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
             title="Quick Verification (curl)"
             subtitle="Send a standard-hex OTLP trace and look it up in Trace Explorer"
             code={curlSmokeSnippet}
+          />
+          <SnippetCard
+            title="Structured Log Investigation"
+            subtitle="Export a correlated structured error, then open the matching Logs search"
+            code={logSearchSnippet}
           />
         </div>
 

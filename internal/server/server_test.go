@@ -99,13 +99,22 @@ func TestServerPublicAndTOFUFlow(t *testing.T) {
 		}
 	}
 
-	protectedPaths := []string{"/api/v1/services", "/api/v1/traces", "/api/v1/traces/search", "/api/v1/metrics", "/api/v1/logs"}
+	protectedPaths := []string{"/api/v1/services", "/api/v1/traces", "/api/v1/traces/search", "/api/v1/metrics", "/api/v1/logs/search", "/api/v1/logs"}
 	for _, path := range protectedPaths {
 		pReq := httptest.NewRequest(http.MethodGet, path, nil)
 		pRec := httptest.NewRecorder()
 		h.ServeHTTP(pRec, pReq)
 		if pRec.Code != http.StatusUnauthorized {
 			t.Fatalf("GET %s before setup = %d, want 401", path, pRec.Code)
+		}
+	}
+	for _, path := range protectedPaths {
+		pReq := httptest.NewRequest(http.MethodGet, path, nil)
+		pReq.Header.Set("Authorization", "Bearer "+testIngestKey)
+		pRec := httptest.NewRecorder()
+		h.ServeHTTP(pRec, pReq)
+		if pRec.Code != http.StatusUnauthorized {
+			t.Fatalf("GET %s with ingest key alone = %d, want 401", path, pRec.Code)
 		}
 	}
 

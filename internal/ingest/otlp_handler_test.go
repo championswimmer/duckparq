@@ -1258,6 +1258,31 @@ func TestHandleOTLPFidelityTracesMetricsLogs(t *testing.T) {
 	})
 }
 
+func TestHandleOTLPJSONLogsAcceptsCanonicalHexIDs(t *testing.T) {
+	h, buf, flusher := newTestHandlerAndFlusher()
+	raw := `{"resourceLogs":[{"scopeLogs":[{"logRecords":[{
+		"timeUnixNano":"1700000000000000000",
+		"traceId":"11112222333344445555666677778888",
+		"spanId":"0202020202020202",
+		"body":{"stringValue":"hex ids"}
+	}]}]}]}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/logs", strings.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.HandleLogs(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if err := buf.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(flusher.logs) != 1 ||
+		flusher.logs[0].TraceID != "11112222333344445555666677778888" ||
+		flusher.logs[0].SpanID != "0202020202020202" {
+		t.Fatalf("log IDs = %+v", flusher.logs)
+	}
+}
+
 func TestHandleOTLPDeflateZstdAndBackpressure(t *testing.T) {
 	t.Run("deflate (zlib and raw) and zstd encodings succeed", func(t *testing.T) {
 		rawJSON := []byte(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"comp-svc"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"1700000000000000000","severityText":"INFO","body":{"stringValue":"compressed-ok"}}]}]}]}`)

@@ -139,6 +139,7 @@ NOW_NS="$(python3 -c 'import time; print(time.time_ns())')"
 CLOSED_NS="$((NOW_NS - 7200 * 1000000000))"
 CLOSED_S="$((CLOSED_NS / 1000000000))"
 CLOSED_ISO="$(python3 -c "import datetime; print(datetime.datetime.fromtimestamp(${CLOSED_S}, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))")"
+LOG_SEARCH_TOKEN="logs-explorer-${NOW_NS}"
 
 # 4a. OTLP/gRPC -> otel-collector:4317 (service: smoke-otlp-grpc)
 cat > "${TMP_DIR}/send_otlp_grpc.go" <<'GOEOF'
@@ -466,6 +467,33 @@ post_json "dd-direct-logs" "${DUCKPARQ_URL}/api/v2/logs" "[{
     \"ddtags\": \"env:e2e\"
   }]" -H "DD-API-KEY: ${DUCKPARQ_INGEST_TOKEN}"
 
+# Structured OTLP and native Datadog records exercise log search, pagination,
+# body JSON fidelity, standalone events, and trace/span correlation.
+post_json "logs-explorer-otlp" "${DUCKPARQ_URL}/v1/logs" "{
+  \"resourceLogs\": [{\"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"smoke-otlp-direct\"}}]},
+    \"scopeLogs\": [{\"logRecords\": [{
+      \"timeUnixNano\": \"${CLOSED_NS}\", \"observedTimeUnixNano\": \"${CLOSED_NS}\",
+      \"severityNumber\": 17, \"severityText\": \"ERROR\", \"eventName\": \"payment.failed\",
+      \"traceId\": \"11112222333344445555666677778888\", \"spanId\": \"0202020202020202\",
+      \"body\": {\"kvlistValue\": {\"values\": [
+        {\"key\": \"search\", \"value\": {\"stringValue\": \"${LOG_SEARCH_TOKEN}\"}},
+        {\"key\": \"error\", \"value\": {\"stringValue\": \"payment declined\"}},
+        {\"key\": \"attempt\", \"value\": {\"intValue\": \"3\"}}
+      ]}},
+      \"attributes\": [{\"key\": \"http.route\", \"value\": {\"stringValue\": \"/checkout\"}}]
+    }]}]
+  }]
+}" -H "Authorization: Bearer ${DUCKPARQ_INGEST_TOKEN}"
+
+post_json "logs-explorer-dd" "${DUCKPARQ_URL}/api/v2/logs" "[
+  {\"timestamp\":\"${CLOSED_ISO}\",\"service\":\"smoke-dd-logs\",\"status\":\"error\",
+   \"message\":{\"search\":\"${LOG_SEARCH_TOKEN}\",\"error\":\"payment declined\",\"provider\":\"test\"},
+   \"event_name\":\"payment.failed\",\"dd.trace_id\":\"11112222333344445555666677778888\",
+   \"dd.span_id\":\"0202020202020202\",\"ddtags\":\"env:e2e,http.route:/checkout\"},
+  {\"timestamp\":\"${CLOSED_ISO}\",\"service\":\"smoke-dd-logs\",\"status\":\"info\",
+   \"message\":\"standalone ${LOG_SEARCH_TOKEN}\"}
+]" -H "DD-API-KEY: ${DUCKPARQ_INGEST_TOKEN}"
+
 # 4f. DogStatsD UDP -> otel-collector:8125/udp (service tag: #service:smoke-statsd)
 python3 - "$COLLECTOR_STATSD_HOST" "$COLLECTOR_STATSD_PORT" <<'PY'
 import socket, sys
@@ -530,11 +558,36 @@ PY
   sleep 2
 done
 
-echo "[7/7] Verifying all signals remain queryable via DuckLake..."
+echo "[7/7] Reopening DuckLake and verifying signals, paginated log search, and correlation..."
+docker compose "${COMPOSE_ARGS[@]}" restart duckparq >/dev/null
+wait_http_200 "reopened duckparq" "${DUCKPARQ_URL}/api/v1/health"
 services_post="$(curl -fsS -b "$COOKIE_JAR" "${DUCKPARQ_URL}/api/v1/services")"
 traces_post="$(curl -fsS -b "$COOKIE_JAR" "${DUCKPARQ_URL}/api/v1/traces?limit=200")"
 metrics_post="$(curl -fsS -b "$COOKIE_JAR" "${DUCKPARQ_URL}/api/v1/metrics?limit=500")"
 logs_post="$(curl -fsS -b "$COOKIE_JAR" "${DUCKPARQ_URL}/api/v1/logs?limit=200")"
+search_first="$(curl -fsS -b "$COOKIE_JAR" --get \
+  --data-urlencode "q=${LOG_SEARCH_TOKEN}" \
+  --data-urlencode "start=${CLOSED_ISO}" \
+  --data-urlencode "limit=2" \
+  "${DUCKPARQ_URL}/api/v1/logs/search")"
+read -r cursor effective_start effective_end < <(
+  python3 - "$search_first" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1])
+print(data.get("next_cursor", ""), data["start"], data["end"])
+PY
+)
+if [[ -z "$cursor" ]]; then
+  echo "expected a log search continuation cursor" >&2
+  exit 1
+fi
+search_second="$(curl -fsS -b "$COOKIE_JAR" --get \
+  --data-urlencode "q=${LOG_SEARCH_TOKEN}" \
+  --data-urlencode "start=${effective_start}" \
+  --data-urlencode "end=${effective_end}" \
+  --data-urlencode "limit=2" \
+  --data-urlencode "cursor=${cursor}" \
+  "${DUCKPARQ_URL}/api/v1/logs/search")"
 
 python3 - "$services_post" "$traces_post" "$metrics_post" "$logs_post" "$EXPECTED_SERVICES" <<'PY'
 import json, sys
@@ -606,5 +659,41 @@ if error_span := [s for s in spans if s.get("service_name") == "smoke-dd-collect
 
 print(f"  DuckLake read-back ok: services={len(services)} spans={len(spans)} metrics={len(metrics)} logs={len(logs)}")
 PY
+
+python3 - "$search_first" "$search_second" "$LOG_SEARCH_TOKEN" <<'PY'
+import json, sys
+pages = [json.loads(sys.argv[1]), json.loads(sys.argv[2])]
+token = sys.argv[3]
+logs = pages[0].get("logs") or []
+logs += pages[1].get("logs") or []
+assert len(logs) >= 2, f"expected paginated log matches, got {logs}"
+assert pages[0].get("next_cursor") and not pages[1].get("next_cursor"), pages
+assert len({log.get("id") for log in logs}) == len(logs), f"duplicate page identity: {logs}"
+assert all(token in log.get("body", "") for log in logs), logs
+for log in logs:
+    try:
+        body = json.loads(log.get("body", ""))
+    except json.JSONDecodeError:
+        continue
+    if isinstance(body, dict) and body.get("error") == "payment declined":
+        assert body.get("search") == token, body
+        assert log.get("event_name") == "payment.failed", log
+        assert log.get("trace_id") == "11112222333344445555666677778888", log
+        assert log.get("span_id") == "0202020202020202", log
+        assert log.get("attributes", {}).get("http.route") == "/checkout", log
+print("  Logs explorer search/pagination/body/correlation ok")
+PY
+
+trace_detail="$(curl -fsS -b "$COOKIE_JAR" "${DUCKPARQ_URL}/api/v1/traces/11112222333344445555666677778888")"
+python3 - "$trace_detail" <<'PY'
+import json, sys
+detail = json.loads(sys.argv[1])
+assert detail.get("trace_id") == "11112222333344445555666677778888"
+assert any(span.get("span_id") == "0202020202020202" for span in detail.get("spans") or []), detail
+print("  Logs explorer correlation reaches the retained trace/span")
+PY
+
+SHARED_LOG_URL="${DUCKPARQ_URL}/?view=logs&q=${LOG_SEARCH_TOKEN}&start=${effective_start}&end=${effective_end}"
+echo "  browser/shared search URL: ${SHARED_LOG_URL}"
 
 echo "PASS: E2E collection parity verified across OTLP gRPC/HTTP, direct OTLP, Datadog APM/metrics/logs, DogStatsD, MinIO DuckLake Parquet, and read-back."

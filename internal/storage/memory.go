@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -14,10 +15,11 @@ import (
 // MemoryStubEngine is a lightweight in-memory Engine implementation kept for
 // fast unit tests that do not require embedded DuckDB persistence.
 type MemoryStubEngine struct {
-	mu      sync.RWMutex
-	spans   []ingest.Span
-	metrics []ingest.MetricPoint
-	logs    []ingest.LogRecord
+	mu              sync.RWMutex
+	spans           []ingest.Span
+	metrics         []ingest.MetricPoint
+	logs            []ingest.LogRecord
+	nextLogSequence uint64
 }
 
 // NewMemoryStubEngine creates a new in-memory stub Engine.
@@ -62,7 +64,18 @@ func (e *MemoryStubEngine) InsertLogs(_ context.Context, logs []ingest.LogRecord
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.logs = append(e.logs, logs...)
+	for _, log := range logs {
+		if log.Sequence == 0 {
+			e.nextLogSequence++
+			log.Sequence = e.nextLogSequence
+		} else if log.Sequence > e.nextLogSequence {
+			e.nextLogSequence = log.Sequence
+		}
+		if log.ID == "" {
+			log.ID = fmt.Sprintf("%020d", log.Sequence)
+		}
+		e.logs = append(e.logs, log)
+	}
 	return nil
 }
 
@@ -355,28 +368,45 @@ func (e *MemoryStubEngine) QueryMetrics(_ context.Context, params QueryParams) (
 func (e *MemoryStubEngine) QueryLogs(_ context.Context, params QueryParams) ([]ingest.LogRecord, error) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
+	params.Cursor = ""
+	result, err := e.searchLogsLocked(params, e.nextLogSequence)
+	return result.Logs, err
+}
+
+func (e *MemoryStubEngine) SearchLogs(_ context.Context, params QueryParams) (LogSearchResult, error) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.searchLogsLocked(params, e.nextLogSequence)
+}
+
+func (e *MemoryStubEngine) searchLogsLocked(params QueryParams, latestSequence uint64) (LogSearchResult, error) {
+	cursor, err := decodeLogCursor(params.Cursor, params)
+	if err != nil {
+		return LogSearchResult{}, err
+	}
+	snapshot := cursor.SnapshotSequence
+	if params.Cursor == "" {
+		snapshot = latestSequence
+	}
+
+	matches := make([]ingest.LogRecord, 0, len(e.logs))
+	for _, log := range e.logs {
+		if log.Sequence > snapshot || !matchesLog(log, params) || logAfterCursor(log, cursor) {
+			continue
+		}
+		matches = append(matches, log)
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		return logNewer(matches[i], matches[j])
+	})
 
 	limit := normalizeLimit(params.Limit, 200)
-	out := make([]ingest.LogRecord, 0, min(limit, len(e.logs)))
-	for _, l := range e.logs {
-		if !params.MatchesService(l.ServiceName) {
-			continue
-		}
-		if params.Severity != "" && !strings.EqualFold(l.Severity, params.Severity) {
-			continue
-		}
-		if params.TraceID != "" && l.TraceID != params.TraceID {
-			continue
-		}
-		if !withinTimeRange(l.Timestamp, params.Start, params.End) {
-			continue
-		}
-		out = append(out, l)
-		if len(out) >= limit {
-			break
-		}
+	result := LogSearchResult{Logs: matches}
+	if len(matches) > limit {
+		result.Logs = matches[:limit]
+		result.NextCursor = encodeLogCursor(result.Logs[len(result.Logs)-1], snapshot, params)
 	}
-	return out, nil
+	return result, nil
 }
 
 func withinTimeRange(ts, start, end time.Time) bool {
@@ -388,6 +418,42 @@ func withinTimeRange(ts, start, end time.Time) bool {
 		return false
 	}
 	return true
+}
+
+func matchesLog(log ingest.LogRecord, params QueryParams) bool {
+	if !params.MatchesService(log.ServiceName) ||
+		(params.Severity != "" && !strings.EqualFold(log.Severity, params.Severity)) ||
+		(params.TraceID != "" && log.TraceID != params.TraceID) ||
+		(params.SpanID != "" && log.SpanID != params.SpanID) ||
+		(params.EventName != "" && log.EventName != params.EventName) ||
+		(params.BodySearch != "" && !strings.Contains(strings.ToLower(log.Body), strings.ToLower(params.BodySearch))) ||
+		!withinTimeRange(log.Timestamp, params.Start, params.End) {
+		return false
+	}
+	return params.AttributeKey == "" || log.Attributes[params.AttributeKey] == params.AttributeValue
+}
+
+func logNewer(left, right ingest.LogRecord) bool {
+	if !left.Timestamp.Equal(right.Timestamp) {
+		return left.Timestamp.After(right.Timestamp)
+	}
+	if left.Sequence != right.Sequence {
+		return left.Sequence > right.Sequence
+	}
+	return left.ID > right.ID
+}
+
+func logAfterCursor(log ingest.LogRecord, cursor logCursor) bool {
+	if cursor.Timestamp.IsZero() {
+		return false
+	}
+	if !log.Timestamp.Equal(cursor.Timestamp) {
+		return log.Timestamp.After(cursor.Timestamp)
+	}
+	if log.Sequence != cursor.Sequence {
+		return log.Sequence > cursor.Sequence
+	}
+	return log.ID >= cursor.ID
 }
 
 func (e *MemoryStubEngine) Close() error {
