@@ -20,6 +20,7 @@ import {
   hasTraceFilters,
   normalizeTraceID,
 } from "../lib/traces";
+import { TraceWaterfall } from "../components/TraceWaterfall";
 
 const fieldClass =
   "w-full rounded-md border border-dp-default bg-dp-inset px-2.5 py-2 text-sm text-dp-primary placeholder:text-dp-muted focus:border-dp-focus focus:outline-none focus:ring-2 focus:ring-dp-focus-ring";
@@ -44,7 +45,7 @@ export function Traces({
   const [result, setResult] = useState<TraceSearchResponse | null>(null);
   const [error, setError] = useState("");
   const [detail, setDetail] = useState<TraceDetailResponse | null>(null);
-  const [detailError, setDetailError] = useState("");
+  const [detailError, setDetailError] = useState<Error | null>(null);
   const [revision, setRevision] = useState(0);
   const [draft, setDraft] = useState(location);
   const [traceInput, setTraceInput] = useState(location.traceID);
@@ -101,20 +102,20 @@ export function Traces({
     const traceID = normalizeTraceID(location.traceID);
     if (!traceID) {
       setDetail(null);
-      setDetailError("");
+      setDetailError(null);
       return;
     }
     const controller = new AbortController();
     const sequence = ++detailSeq.current;
     setDetail(null);
-    setDetailError("");
+    setDetailError(null);
     void fetchTraceDetail(traceID, controller.signal)
       .then((response) => {
         if (!controller.signal.aborted && detailSeq.current === sequence) setDetail(response);
       })
       .catch((err: Error) => {
         if (!controller.signal.aborted && detailSeq.current === sequence) {
-          setDetailError(err.message || "Unable to load this trace.");
+          setDetailError(err);
         }
       });
     return () => controller.abort();
@@ -314,12 +315,13 @@ export function Traces({
       </div>
 
       {selectedID && (
-        <TraceSelection
+        <TraceWaterfall
           traceID={selectedID}
           detail={detail}
           error={detailError}
-          copied={copied === selectedID}
-          onCopy={() => void copy(selectedID, selectedID)}
+          wasInResults={Boolean(result?.traces.some((trace) => trace.trace_id === selectedID))}
+          copiedKey={copied}
+          onCopy={(value, key) => void copy(value, key)}
           onClose={() => onLocationChange({ ...location, traceID: "" })}
           onRetry={() => setRevision((value) => value + 1)}
         />
@@ -494,74 +496,6 @@ function TraceTable({
           })}
         </tbody>
       </table>
-    </div>
-  );
-}
-
-function TraceSelection({
-  traceID,
-  detail,
-  error,
-  copied,
-  onCopy,
-  onClose,
-  onRetry,
-}: {
-  traceID: string;
-  detail: TraceDetailResponse | null;
-  error: string;
-  copied: boolean;
-  onCopy: () => void;
-  onClose: () => void;
-  onRetry: () => void;
-}) {
-  return (
-    <section aria-labelledby="selected-trace-title" className="rounded-xl border border-dp-strong bg-dp-surface p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-dp-mist-ink">
-            Selected trace
-          </p>
-          <div className="mt-1 flex items-center gap-2">
-            <h2 id="selected-trace-title" className="break-all font-mono text-sm font-medium text-dp-heading">
-              {traceID}
-            </h2>
-            <button type="button" onClick={onCopy} aria-label={`Copy selected trace ID ${traceID}`} className="shrink-0 rounded p-1 text-dp-secondary hover:bg-dp-elevated">
-              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-            </button>
-          </div>
-        </div>
-        <button type="button" onClick={onClose} className={secondaryButton}>
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to results
-        </button>
-      </div>
-      {error ? (
-        <p role="alert" className="mt-4 text-sm text-dp-err-ink">
-          {error} <button type="button" className="underline" onClick={onRetry}>Retry</button>
-        </p>
-      ) : !detail ? (
-        <p role="status" className="mt-4 text-sm text-dp-secondary">Loading trace details…</p>
-      ) : (
-        <div className="mt-4 grid gap-3 border-t border-dp-subtle pt-4 sm:grid-cols-4">
-          <SelectionStat label="Root / representative" value={rootConditionLabel(detail.summary)} />
-          <SelectionStat label="Service" value={detail.summary.root_service || "unknown"} />
-          <SelectionStat label="Elapsed" value={formatElapsed(detail.summary.elapsed_ms)} mono />
-          <SelectionStat label="Spans" value={`${detail.count} · ${detail.summary.error_count} errors`} mono />
-          <p className="sm:col-span-4 text-xs leading-relaxed text-dp-secondary">
-            Trace selected and addressable. The span waterfall will be added in the next explorer layer.
-          </p>
-        </div>
-      )}
-    </section>
-  );
-}
-
-function SelectionStat({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div>
-      <p className="font-mono text-[10px] uppercase tracking-wide text-dp-muted">{label}</p>
-      <p className={`mt-1 truncate text-sm text-dp-primary ${mono ? "font-mono tabular-nums" : ""}`}>{value}</p>
     </div>
   );
 }

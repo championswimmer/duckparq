@@ -24,9 +24,42 @@ export interface TraceSearchResponse {
 export interface TraceDetailResponse {
   trace_id: string;
   summary: TraceSummary;
-  spans: unknown[];
+  spans: TraceSpan[];
   count: number;
   truncated: boolean;
+}
+
+export interface TraceSpanEvent {
+  timestamp: string;
+  name: string;
+  attributes?: Record<string, string>;
+}
+
+export interface TraceSpanLink {
+  trace_id: string;
+  span_id: string;
+  trace_state?: string;
+  attributes?: Record<string, string>;
+}
+
+export interface TraceSpan {
+  trace_id: string;
+  span_id: string;
+  parent_span_id?: string;
+  trace_state?: string;
+  service_name: string;
+  name: string;
+  kind?: string;
+  start_time: string;
+  end_time: string;
+  duration_ms: number;
+  status_code?: string;
+  status_message?: string;
+  scope_name?: string;
+  scope_version?: string;
+  attributes?: Record<string, string>;
+  events?: TraceSpanEvent[];
+  links?: TraceSpanLink[];
 }
 
 export interface TraceLocation {
@@ -154,11 +187,21 @@ export async function fetchTraceDetail(
   );
 }
 
+export class TraceRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "TraceRequestError";
+  }
+}
+
 async function fetchTraceJSON<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, { credentials: "same-origin", signal });
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(body?.error || "Unable to load traces.");
+    throw new TraceRequestError(body?.error || "Unable to load traces.", response.status);
   }
   return (await response.json()) as T;
 }
