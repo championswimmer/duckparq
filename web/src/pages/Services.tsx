@@ -139,7 +139,7 @@ function TagEditor({ editor, axes, saved, cancel }: {
               <span className="text-dp-secondary">Suggested axes:</span>
               {Object.keys(STARTER_AXES).map((a) => (
                 <button key={a} type="button" aria-pressed={normalizedAxis === a} onClick={() => pickAxis(a)}
-                  className={`${button} font-mono text-xs ${normalizedAxis === a ? "border-dp-default" : ""}`}>{a}</button>
+                  className={`${button} font-mono text-xs ${normalizedAxis === a ? "border-dp-focus bg-dp-mist-soft text-dp-mist-ink" : ""}`}>{a}</button>
               ))}
             </div>
             <p className="text-dp-secondary">
