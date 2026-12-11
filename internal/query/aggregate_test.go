@@ -47,10 +47,40 @@ func TestInvalidWidgetRejectedBeforeStorage(t *testing.T) {
 		{"tags", map[string]string{"bad;axis": "api"}}, {"signal", "other"}, {"agg", "p50"}, {"agg", "median"},
 		{"field", "duration_ms"}, {"step", 120}, {"range", "30d"}, {"range", map[string]int{"start": 3, "end": 2}},
 		{"group_by", "tag:"}, {"filters", []any{map[string]string{"key": "http.route"}}},
+		{"operation", "gauge_level"}, {"operation", "median"},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			spec := map[string]any{"signal": "metrics", "range": "1h", "agg": "count", "tags": map[string]string{"role": "api"}}
 			spec[tc.key] = tc.value
+			postWidget(t, api, spec, 400, nil)
+		})
+	}
+}
+
+func TestMetricOperationValidation(t *testing.T) {
+	api := NewAPI(nil, false, nil)
+	emptyUnit := ""
+	valid := map[string]any{
+		"signal": "metrics", "name": "requests", "operation": "delta_total",
+		"metric_type": "delta_counter", "unit": emptyUnit, "range": "1h",
+	}
+	for name, mutate := range map[string]func(map[string]any){
+		"missing name": func(spec map[string]any) { delete(spec, "name") },
+		"missing type": func(spec map[string]any) { delete(spec, "metric_type") },
+		"missing unit": func(spec map[string]any) { delete(spec, "unit") },
+		"wrong type":   func(spec map[string]any) { spec["metric_type"] = "gauge" },
+		"nonmonotonic": func(spec map[string]any) { spec["monotonic"] = false },
+		"agg conflict": func(spec map[string]any) { spec["agg"] = "sum" },
+		"selector on spans": func(spec map[string]any) {
+			spec["signal"], spec["operation"], spec["agg"] = "spans", "", "count"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			spec := make(map[string]any, len(valid)+1)
+			for key, value := range valid {
+				spec[key] = value
+			}
+			mutate(spec)
 			postWidget(t, api, spec, 400, nil)
 		})
 	}
