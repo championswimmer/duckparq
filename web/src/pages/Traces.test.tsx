@@ -160,7 +160,7 @@ describe("trace query helpers", () => {
   });
 
   it("round-trips URL state and validates trace IDs", () => {
-    const params = new URLSearchParams("view=traces&tag=environment:prod");
+    const params = new URLSearchParams("tag=environment:prod");
     writeTraceLocation(params, {
       ...DEFAULT_TRACE_LOCATION,
       range: "1h",

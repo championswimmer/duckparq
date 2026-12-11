@@ -1,3 +1,5 @@
+import { setAppRoute } from "./navigation";
+
 export type MetricKind =
   | "gauge"
   | "rate"
@@ -184,8 +186,7 @@ export function writeMetricLocation(params: URLSearchParams, location: MetricLoc
 
 export function frozenMetricShareURL(base: string, location: MetricLocation) {
   const url = new URL(base);
-  url.searchParams.set("view", "metrics");
-  url.searchParams.delete("dashboard");
+  setAppRoute(url, { view: "metrics", dashboardID: null });
   writeMetricLocation(url.searchParams, location);
   return url.toString();
 }

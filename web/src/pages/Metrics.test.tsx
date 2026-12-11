@@ -111,7 +111,7 @@ const baseLocation: MetricLocation = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  window.history.replaceState(null, "", "/?view=metrics");
+  window.history.replaceState(null, "", "/metrics");
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { writeText: vi.fn().mockResolvedValue(undefined) },
@@ -147,7 +147,7 @@ function Harness({
   return (
     <>
       <output data-testid="metric-url">{new URLSearchParams(
-        writeMetricLocation(new URLSearchParams("view=metrics"), location),
+        writeMetricLocation(new URLSearchParams(), location),
       ).toString()}</output>
       <Metrics
         location={location}
@@ -176,15 +176,16 @@ describe("metric URL and contract helpers", () => {
       groupBy: "http.route",
       range: "6h",
     };
-    const params = new URLSearchParams("view=metrics&tag=environment:prod");
+    const params = new URLSearchParams("tag=environment:prod");
     writeMetricLocation(params, location);
 
     expect(readMetricLocation(params.toString())).toEqual(location);
     expect(params.getAll("tag")).toEqual(["environment:prod"]);
     expect(params.get("start")).toBe(location.start);
     expect(params.get("end")).toBe(location.end);
-    const shared = new URL(frozenMetricShareURL("https://duckparq.test/?view=traces&trace_id=x", location));
-    expect(shared.searchParams.get("view")).toBe("metrics");
+    const shared = new URL(frozenMetricShareURL("https://duckparq.test/traces?trace_id=x", location));
+    expect(shared.pathname).toBe("/metrics");
+    expect(shared.searchParams.get("view")).toBeNull();
     expect(shared.searchParams.get("metric")).toBe(requests.name);
     expect(shared.searchParams.get("start")).toBe(location.start);
     expect(shared.searchParams.get("trace_id")).toBe("x");
@@ -281,7 +282,7 @@ describe("Metrics", () => {
 
   it("reopens a shared exact metric and shares the frozen window again", async () => {
     const shared = new URLSearchParams(
-      "view=metrics&metric=http.server.requests&metric_kind=cumulative_counter&metric_type=sum&unit=request&temporality=CUMULATIVE&monotonic=true&operation=throughput&service=api&range=1h&start=2026-12-11T11%3A00%3A00.000Z&end=2026-12-11T12%3A00%3A00.000Z",
+      "metric=http.server.requests&metric_kind=cumulative_counter&metric_type=sum&unit=request&temporality=CUMULATIVE&monotonic=true&operation=throughput&service=api&range=1h&start=2026-12-11T11%3A00%3A00.000Z&end=2026-12-11T12%3A00%3A00.000Z",
     );
     render(<Harness initial={readMetricLocation(shared.toString())} />);
 

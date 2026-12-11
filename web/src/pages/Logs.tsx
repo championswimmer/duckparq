@@ -21,6 +21,7 @@ import {
   type LogRecord,
   type LogSearchResponse,
 } from "../lib/logs";
+import { setAppRoute } from "../lib/navigation";
 import type { TraceRange } from "../lib/traces";
 
 const fieldClass =
@@ -135,7 +136,7 @@ export function Logs({
   async function share() {
     if (!result) return;
     const url = new URL(window.location.href);
-    url.searchParams.set("view", "logs");
+    setAppRoute(url, { view: "logs", dashboardID: null });
     const fixed: LogLocation = {
       ...location,
       start: result.start,

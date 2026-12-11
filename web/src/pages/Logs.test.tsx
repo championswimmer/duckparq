@@ -83,7 +83,7 @@ describe("log query helpers", () => {
   });
 
   it("round-trips a fixed shared URL without losing tags", () => {
-    const params = new URLSearchParams("view=logs&tag=environment:prod");
+    const params = new URLSearchParams("tag=environment:prod");
     const location = {
       ...DEFAULT_LOG_LOCATION,
       start: "2026-12-11T11:00:00Z",
