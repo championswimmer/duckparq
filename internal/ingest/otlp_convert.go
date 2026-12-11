@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -19,6 +20,35 @@ import (
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 )
+
+func validateOTLPTraceIDs(req *coltracepb.ExportTraceServiceRequest) error {
+	for resourceIndex, rs := range req.GetResourceSpans() {
+		for scopeIndex, ss := range rs.GetScopeSpans() {
+			for spanIndex, span := range ss.GetSpans() {
+				location := fmt.Sprintf("resourceSpans[%d].scopeSpans[%d].spans[%d]", resourceIndex, scopeIndex, spanIndex)
+				if len(span.GetTraceId()) != 16 {
+					return fmt.Errorf("%s.traceId decoded to %d bytes, want 16", location, len(span.GetTraceId()))
+				}
+				if len(span.GetSpanId()) != 8 {
+					return fmt.Errorf("%s.spanId decoded to %d bytes, want 8", location, len(span.GetSpanId()))
+				}
+				if parent := span.GetParentSpanId(); len(parent) != 0 && len(parent) != 8 {
+					return fmt.Errorf("%s.parentSpanId decoded to %d bytes, want 8 or 0", location, len(parent))
+				}
+				for linkIndex, link := range span.GetLinks() {
+					linkLocation := fmt.Sprintf("%s.links[%d]", location, linkIndex)
+					if len(link.GetTraceId()) != 16 {
+						return fmt.Errorf("%s.traceId decoded to %d bytes, want 16", linkLocation, len(link.GetTraceId()))
+					}
+					if len(link.GetSpanId()) != 8 {
+						return fmt.Errorf("%s.spanId decoded to %d bytes, want 8", linkLocation, len(link.GetSpanId()))
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
 
 func convertTraces(req *coltracepb.ExportTraceServiceRequest) []Span {
 	var spans []Span
@@ -36,13 +66,21 @@ func convertTraces(req *coltracepb.ExportTraceServiceRequest) []Span {
 			for _, s := range ss.GetSpans() {
 				startNs := s.GetStartTimeUnixNano()
 				endNs := s.GetEndTimeUnixNano()
+				attrs := mergeAttributes(scopeAttrs, s.GetAttributes())
+				statusMessage := s.GetStatus().GetMessage()
+				if statusMessage == "" {
+					statusMessage = attrs["error.message"]
+				}
+				if statusMessage == "" {
+					statusMessage = attrs["error.msg"]
+				}
 				var durationMs float64
 				if startNs > 0 && endNs >= startNs {
 					durationMs = float64(endNs-startNs) / 1e6
 				}
 
 				spans = append(spans, Span{
-					TraceID:       hex.EncodeToString(s.GetTraceId()),
+					TraceID:       formatOTLPTraceID(s.GetTraceId(), s.GetAttributes()),
 					SpanID:        hex.EncodeToString(s.GetSpanId()),
 					ParentSpanID:  hex.EncodeToString(s.GetParentSpanId()),
 					TraceState:    s.GetTraceState(),
@@ -53,10 +91,10 @@ func convertTraces(req *coltracepb.ExportTraceServiceRequest) []Span {
 					EndTime:       unixNanoToUTC(endNs),
 					DurationMs:    durationMs,
 					StatusCode:    strings.TrimPrefix(s.GetStatus().GetCode().String(), "STATUS_CODE_"),
-					StatusMessage: s.GetStatus().GetMessage(),
+					StatusMessage: statusMessage,
 					ScopeName:     scopeName,
 					ScopeVersion:  scopeVersion,
-					Attributes:    mergeAttributes(scopeAttrs, s.GetAttributes()),
+					Attributes:    attrs,
 					Events:        convertSpanEvents(s.GetEvents()),
 					Links:         convertSpanLinks(s.GetLinks()),
 				})
@@ -64,6 +102,23 @@ func convertTraces(req *coltracepb.ExportTraceServiceRequest) []Span {
 		}
 	}
 	return spans
+}
+
+func formatOTLPTraceID(traceID []byte, attrs []*commonpb.KeyValue) string {
+	normalized := hex.EncodeToString(traceID)
+	if len(traceID) != 16 {
+		return normalized
+	}
+	for _, kv := range attrs {
+		if kv.GetKey() != "_dd.p.tid" {
+			continue
+		}
+		upper, ok := normalizeDatadogTraceUpper(anyValueToString(kv.GetValue()))
+		if ok && normalized[:16] == "0000000000000000" {
+			return upper + normalized[16:]
+		}
+	}
+	return normalized
 }
 
 func convertSpanEvents(events []*tracepb.Span_Event) []SpanEvent {

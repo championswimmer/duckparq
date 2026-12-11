@@ -252,7 +252,9 @@ DD_LOGS_CONFIG_LOGS_DD_URL=${origin}`;
   const curlSmokeSnippet = `curl -fsS -X POST "${origin}/v1/traces" \\
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer ${snippetToken}" \\
-  -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"curl-smoke-test"}}]},"scopeSpans":[{"spans":[{"traceId":"AQIDBAUGBwgJCgsMDQ4PEA==","spanId":"AQIDBAUGBwg=","name":"GET /health","kind":2,"startTimeUnixNano":"'"$(date +%s)000000000"'","endTimeUnixNano":"'"$(date +%s)001000000"'"}]}]}]}'`;
+  -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"curl-smoke-test"}}]},"scopeSpans":[{"spans":[{"traceId":"0102030405060708090a0b0c0d0e0f10","spanId":"0102030405060708","name":"GET /health","kind":2,"startTimeUnixNano":"'"$(date +%s)000000000"'","endTimeUnixNano":"'"$(date +%s)001000000"'"}]}]}]}'
+
+# Look up trace ID 0102030405060708090a0b0c0d0e0f10 in Trace Explorer`;
 
   const railwayInternalSnippet = `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.railway.internal:4318
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
@@ -643,7 +645,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           />
           <SnippetCard
             title="Quick Verification (curl)"
-            subtitle="Send a sample OTLP trace span immediately and verify ingestion"
+            subtitle="Send a standard-hex OTLP trace and look it up in Trace Explorer"
             code={curlSmokeSnippet}
           />
         </div>

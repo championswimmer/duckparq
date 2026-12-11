@@ -145,9 +145,11 @@ cat > "${TMP_DIR}/send_otlp_grpc.go" <<'GOEOF'
 package main
 
 import (
+	"bytes"
 	"context"
 	"flag"
 	"log"
+	"net/http"
 	"time"
 
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
@@ -160,6 +162,7 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/proto"
 )
 
 func kv(k, v string) *commonpb.KeyValue {
@@ -171,6 +174,8 @@ func kv(k, v string) *commonpb.KeyValue {
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:4317", "OTLP gRPC endpoint")
+	directURL := flag.String("direct-url", "", "direct OTLP/HTTP endpoint")
+	directToken := flag.String("direct-token", "", "direct OTLP/HTTP ingest token")
 	flag.Parse()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -183,31 +188,72 @@ func main() {
 	defer conn.Close()
 
 	now := uint64(time.Now().UTC().Add(-2 * time.Hour).UnixNano())
-	traceID := []byte{0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x01}
-	spanID := []byte{0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80}
+	traceID := []byte{0x11, 0x11, 0x22, 0x22, 0x33, 0x33, 0x44, 0x44, 0x55, 0x55, 0x66, 0x66, 0x77, 0x77, 0x88, 0x88}
+	rootSpanID := []byte{0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01}
+	childSpanID := []byte{0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02}
+	linkedTraceID := []byte{0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xbb, 0xbb, 0xbb, 0xbb, 0xbb, 0xbb, 0xbb, 0xbb}
+	linkedSpanID := []byte{0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03}
 	res := &resourcepb.Resource{Attributes: []*commonpb.KeyValue{kv("service.name", "smoke-otlp-grpc")}}
-
-	if _, err := coltracepb.NewTraceServiceClient(conn).Export(ctx, &coltracepb.ExportTraceServiceRequest{
-		ResourceSpans: []*tracepb.ResourceSpans{{
-			Resource: res,
+	traceReq := func(service string, span *tracepb.Span) *coltracepb.ExportTraceServiceRequest {
+		return &coltracepb.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{
+			Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{kv("service.name", service)}},
 			ScopeSpans: []*tracepb.ScopeSpans{{
-				Spans: []*tracepb.Span{{
-					TraceId:           traceID,
-					SpanId:            spanID,
-					Name:              "grpc.smoke.call",
-					Kind:              tracepb.Span_SPAN_KIND_SERVER,
-					StartTimeUnixNano: now - 10_000_000,
-					EndTimeUnixNano:   now,
-					Status:            &tracepb.Status{Code: tracepb.Status_STATUS_CODE_OK},
-					Events: []*tracepb.Span_Event{{
-						TimeUnixNano: now - 5_000_000,
-						Name:         "grpc.event",
-					}},
-				}},
+				Scope: &commonpb.InstrumentationScope{Name: "e2e-tracer", Version: "1.0.0"},
+				Spans: []*tracepb.Span{span},
 			}},
-		}},
-	}); err != nil {
-		log.Fatalf("Export traces: %v", err)
+		}}}
+	}
+	child := &tracepb.Span{
+		TraceId: traceID, SpanId: childSpanID, ParentSpanId: rootSpanID,
+		Name: "grpc.smoke.child", Kind: tracepb.Span_SPAN_KIND_CLIENT,
+		StartTimeUnixNano: now - 8_000_000, EndTimeUnixNano: now - 1_000_000,
+		Status:     &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: "expected smoke error"},
+		Attributes: []*commonpb.KeyValue{kv("transport", "grpc")},
+		Events:     []*tracepb.Span_Event{{TimeUnixNano: now - 4_000_000, Name: "grpc.event"}},
+		Links:      []*tracepb.Span_Link{{TraceId: linkedTraceID, SpanId: linkedSpanID}},
+	}
+	root := &tracepb.Span{
+		TraceId: traceID, SpanId: rootSpanID,
+		Name: "grpc.smoke.root", Kind: tracepb.Span_SPAN_KIND_SERVER,
+		StartTimeUnixNano: now - 10_000_000, EndTimeUnixNano: now,
+		Status:     &tracepb.Status{Code: tracepb.Status_STATUS_CODE_OK},
+		Attributes: []*commonpb.KeyValue{kv("transport", "grpc")},
+	}
+	grpcExports := []*coltracepb.ExportTraceServiceRequest{
+		traceReq("smoke-otlp-grpc-child", child),
+		traceReq("smoke-otlp-grpc", root),
+	}
+	traceClient := coltracepb.NewTraceServiceClient(conn)
+	for _, export := range grpcExports {
+		if _, err := traceClient.Export(ctx, export); err != nil {
+			log.Fatalf("Export traces: %v", err)
+		}
+	}
+
+	if *directURL != "" {
+		for _, export := range []*coltracepb.ExportTraceServiceRequest{
+			traceReq("smoke-otlp-direct-protobuf-child", child),
+			traceReq("smoke-otlp-direct-protobuf", root),
+		} {
+			payload, err := proto.Marshal(export)
+			if err != nil {
+				log.Fatalf("marshal direct protobuf trace: %v", err)
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, *directURL+"/v1/traces", bytes.NewReader(payload))
+			if err != nil {
+				log.Fatalf("create direct protobuf request: %v", err)
+			}
+			req.Header.Set("Content-Type", "application/x-protobuf")
+			req.Header.Set("Authorization", "Bearer "+*directToken)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				log.Fatalf("send direct protobuf trace: %v", err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				log.Fatalf("direct protobuf trace returned %s", resp.Status)
+			}
+		}
 	}
 
 	if _, err := colmetricspb.NewMetricsServiceClient(conn).Export(ctx, &colmetricspb.ExportMetricsServiceRequest{
@@ -245,7 +291,7 @@ func main() {
 					EventName:            "smoke.grpc.log",
 					Body:                 &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: "otlp grpc smoke log"}},
 					TraceId:              traceID,
-					SpanId:               spanID,
+					SpanId:               rootSpanID,
 				}},
 			}},
 		}},
@@ -254,7 +300,10 @@ func main() {
 	}
 }
 GOEOF
-go run "${TMP_DIR}/send_otlp_grpc.go" -addr "$COLLECTOR_OTLP_GRPC_ADDR"
+go run "${TMP_DIR}/send_otlp_grpc.go" \
+  -addr "$COLLECTOR_OTLP_GRPC_ADDR" \
+  -direct-url "$DUCKPARQ_URL" \
+  -direct-token "$DUCKPARQ_INGEST_TOKEN"
 
 post_json() {
   local label="$1"
@@ -274,22 +323,38 @@ post_json() {
 send_otlp_http() {
   local endpoint="$1"
   local service="$2"
-  local id_format="$3" # "hex" for OTLP Collector pjson, "b64" for protojson
-  local auth_header="${4:-}"
-  local trace_id="22222222222222222222222222222222"
-  local span_id="3333333333333333"
-  if [[ "$id_format" == "b64" ]]; then
-    trace_id="IiIiIiIiIiIiIiIiIiIiIg==" # 16 bytes
-    span_id="MzMzMzMzMzM="              # 8 bytes
-  fi
+  local auth_header="${3:-}"
+  local trace_id="11112222333344445555666677778888"
+  local root_span_id="0101010101010101"
+  local child_span_id="0202020202020202"
+  local linked_trace_id="aaaaaaaaaaaaaaaabbbbbbbbbbbbbbbb"
+  local linked_span_id="0303030303030303"
   local -a hdrs=()
   if [[ -n "$auth_header" ]]; then
     hdrs+=(-H "$auth_header")
   fi
 
+  # The child arrives in a separate export before its root, from a different service.
+  post_json "otlp-traces(${service}-child)" "${endpoint}/v1/traces" "{
+    \"resourceSpans\": [{\"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"${service}-child\"}}]},
+      \"scopeSpans\": [{\"scope\": {\"name\": \"e2e-tracer\", \"version\": \"1.0.0\"}, \"spans\": [{
+        \"traceId\": \"${trace_id}\", \"spanId\": \"${child_span_id}\", \"parentSpanId\": \"${root_span_id}\",
+        \"name\": \"${service}.child\", \"kind\": 3, \"startTimeUnixNano\": \"$((CLOSED_NS - 4000000))\", \"endTimeUnixNano\": \"$((CLOSED_NS - 1000000))\",
+        \"status\": {\"code\": 2, \"message\": \"expected smoke error\"},
+        \"attributes\": [{\"key\": \"transport\", \"value\": {\"stringValue\": \"http\"}}],
+        \"events\": [{\"timeUnixNano\": \"$((CLOSED_NS - 3000000))\", \"name\": \"http.event\"}],
+        \"links\": [{\"traceId\": \"${linked_trace_id}\", \"spanId\": \"${linked_span_id}\"}]
+      }]}]
+    }]
+  }" "${hdrs[@]}"
+
   post_json "otlp-traces(${service})" "${endpoint}/v1/traces" "{
     \"resourceSpans\": [{\"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"${service}\"}}]},
-      \"scopeSpans\": [{\"spans\": [{\"traceId\": \"${trace_id}\", \"spanId\": \"${span_id}\", \"name\": \"${service}.op\", \"kind\": 2, \"startTimeUnixNano\": \"$((CLOSED_NS - 5000000))\", \"endTimeUnixNano\": \"${CLOSED_NS}\", \"status\": {\"code\": 1}}]}]
+      \"scopeSpans\": [{\"scope\": {\"name\": \"e2e-tracer\", \"version\": \"1.0.0\"}, \"spans\": [{
+        \"traceId\": \"${trace_id}\", \"spanId\": \"${root_span_id}\", \"name\": \"${service}.root\", \"kind\": 2,
+        \"startTimeUnixNano\": \"$((CLOSED_NS - 5000000))\", \"endTimeUnixNano\": \"${CLOSED_NS}\", \"status\": {\"code\": 1},
+        \"attributes\": [{\"key\": \"transport\", \"value\": {\"stringValue\": \"http\"}}]
+      }]}]
     }]
   }" "${hdrs[@]}"
 
@@ -306,10 +371,10 @@ send_otlp_http() {
   }" "${hdrs[@]}"
 }
 
-send_otlp_http "$COLLECTOR_OTLP_HTTP_URL" "smoke-otlp-http" "hex" ""
+send_otlp_http "$COLLECTOR_OTLP_HTTP_URL" "smoke-otlp-http" ""
 
 # 4c. Direct OTLP/HTTP -> duckparq:8080 with ingest key (service: smoke-otlp-direct)
-send_otlp_http "$DUCKPARQ_URL" "smoke-otlp-direct" "b64" "Authorization: Bearer ${DUCKPARQ_INGEST_TOKEN}"
+send_otlp_http "$DUCKPARQ_URL" "smoke-otlp-direct" "Authorization: Bearer ${DUCKPARQ_INGEST_TOKEN}"
 
 # 4d. Datadog APM & Metrics -> otel-collector:8126 (service: smoke-dd-collector)
 post_json "dd-collector-traces" "${COLLECTOR_DD_URL}/v0.4/traces" "[[{
@@ -322,6 +387,41 @@ post_json "dd-collector-traces" "${COLLECTOR_DD_URL}/v0.4/traces" "[[{
   \"type\": \"web\",
   \"start\": ${CLOSED_NS},
   \"duration\": 12000000,
+  \"error\": 0,
+  \"meta\": {\"_dd.p.tid\": \"6542341200000000\"}
+},{
+  \"trace_id\": 9001001,
+  \"span_id\": 9001003,
+  \"parent_id\": 9001002,
+  \"name\": \"dd.collector.child\",
+  \"resource\": \"GET /dd-collector-child\",
+  \"service\": \"smoke-dd-collector-child\",
+  \"type\": \"http\",
+  \"start\": $((CLOSED_NS + 1000000)),
+  \"duration\": 5000000,
+  \"error\": 1,
+  \"meta\": {\"_dd.p.tid\": \"6542341200000000\", \"error.message\": \"collector child failed\"}
+}],[{
+  \"trace_id\": 9101001,
+  \"span_id\": 9101002,
+  \"parent_id\": 0,
+  \"name\": \"dd.collector.64.root\",
+  \"resource\": \"GET /dd-collector-64\",
+  \"service\": \"smoke-dd-collector-64\",
+  \"type\": \"web\",
+  \"start\": $((CLOSED_NS + 10000000)),
+  \"duration\": 3000000,
+  \"error\": 0
+},{
+  \"trace_id\": 9101001,
+  \"span_id\": 9101003,
+  \"parent_id\": 9101002,
+  \"name\": \"dd.collector.64.child\",
+  \"resource\": \"GET /dd-collector-64-child\",
+  \"service\": \"smoke-dd-collector-64-child\",
+  \"type\": \"http\",
+  \"start\": $((CLOSED_NS + 11000000)),
+  \"duration\": 1000000,
   \"error\": 0
 }]]"
 
@@ -380,8 +480,8 @@ for pkt in (
 sock.close()
 PY
 
-echo "[5/7] Waiting for all 7 services (including DogStatsD #service:smoke-statsd) to ingest and flush..."
-EXPECTED_SERVICES="smoke-otlp-grpc,smoke-otlp-http,smoke-otlp-direct,smoke-dd-collector,smoke-dd-direct,smoke-dd-logs,smoke-statsd"
+echo "[5/7] Waiting for all trace-pair services to ingest and flush..."
+EXPECTED_SERVICES="smoke-otlp-grpc,smoke-otlp-grpc-child,smoke-otlp-http,smoke-otlp-http-child,smoke-otlp-direct,smoke-otlp-direct-child,smoke-otlp-direct-protobuf,smoke-otlp-direct-protobuf-child,smoke-dd-collector,smoke-dd-collector-child,smoke-dd-collector-64,smoke-dd-collector-64-child,smoke-dd-direct,smoke-dd-logs,smoke-statsd"
 deadline=$((SECONDS + 60))
 while true; do
   svcs_json="$(curl -fsS -b "$COOKIE_JAR" "${DUCKPARQ_URL}/api/v1/services")"
@@ -451,13 +551,58 @@ trace_svcs = {s.get("service_name") for s in spans}
 metric_svcs = {m.get("service_name") for m in metrics}
 log_svcs = {l.get("service_name") for l in logs}
 
-want_trace_svcs = {"smoke-otlp-grpc", "smoke-otlp-http", "smoke-otlp-direct", "smoke-dd-collector", "smoke-dd-direct"}
+want_trace_svcs = {
+    "smoke-otlp-grpc", "smoke-otlp-grpc-child",
+    "smoke-otlp-http", "smoke-otlp-http-child",
+    "smoke-otlp-direct", "smoke-otlp-direct-child",
+    "smoke-otlp-direct-protobuf", "smoke-otlp-direct-protobuf-child",
+    "smoke-dd-collector", "smoke-dd-collector-child",
+    "smoke-dd-collector-64", "smoke-dd-collector-64-child",
+    "smoke-dd-direct",
+}
 want_metric_svcs = {"smoke-otlp-grpc", "smoke-otlp-http", "smoke-otlp-direct", "smoke-dd-collector", "smoke-dd-direct", "smoke-statsd"}
 want_log_svcs = {"smoke-otlp-grpc", "smoke-otlp-http", "smoke-otlp-direct", "smoke-dd-logs"}
 
 assert want_trace_svcs.issubset(trace_svcs), f"missing trace services after prune: {sorted(want_trace_svcs - trace_svcs)} (got {sorted(trace_svcs)})"
 assert want_metric_svcs.issubset(metric_svcs), f"missing metric services after prune: {sorted(want_metric_svcs - metric_svcs)} (got {sorted(metric_svcs)})"
 assert want_log_svcs.issubset(log_svcs), f"missing log services after prune: {sorted(want_log_svcs - log_svcs)} (got {sorted(log_svcs)})"
+
+otlp_pairs = [
+    ("smoke-otlp-grpc", "smoke-otlp-grpc-child"),
+    ("smoke-otlp-http", "smoke-otlp-http-child"),
+    ("smoke-otlp-direct", "smoke-otlp-direct-child"),
+    ("smoke-otlp-direct-protobuf", "smoke-otlp-direct-protobuf-child"),
+]
+expected_trace_id = "11112222333344445555666677778888"
+expected_root_span_id = "0101010101010101"
+expected_child_span_id = "0202020202020202"
+for root_service, child_service in otlp_pairs:
+    root_matches = [s for s in spans if s.get("service_name") == root_service and s.get("name", "").endswith(".root")]
+    child_matches = [s for s in spans if s.get("service_name") == child_service and s.get("name", "").endswith(".child")]
+    assert len(root_matches) == 1, f"{root_service}: expected one OTLP root, got {root_matches}"
+    assert len(child_matches) == 1, f"{child_service}: expected one OTLP child, got {child_matches}"
+    root, child = root_matches[0], child_matches[0]
+    assert root.get("trace_id") == expected_trace_id and child.get("trace_id") == expected_trace_id, f"{root_service}: trace IDs differ: {root} / {child}"
+    assert root.get("span_id") == expected_root_span_id and child.get("span_id") == expected_child_span_id, f"{root_service}: span IDs differ: {root} / {child}"
+    assert child.get("parent_span_id") == expected_root_span_id, f"{root_service}: child parent mismatch: {child}"
+    assert root.get("scope_name") == "e2e-tracer" and root.get("scope_version") == "1.0.0", f"{root_service}: root scope missing: {root}"
+    assert child.get("status_code") == "ERROR" and child.get("status_message") == "expected smoke error", f"{child_service}: child status missing: {child}"
+    assert len(child.get("events") or []) == 1, f"{child_service}: event missing: {child}"
+    assert len(child.get("links") or []) == 1 and child["links"][0].get("trace_id") == "aaaaaaaaaaaaaaaabbbbbbbbbbbbbbbb", f"{child_service}: link mismatch: {child}"
+
+dd_pairs = [
+    ("smoke-dd-collector", "smoke-dd-collector-child", "6542341200000000" + f"{9001001:016x}"),
+    ("smoke-dd-collector-64", "smoke-dd-collector-64-child", f"{9101001:032x}"),
+]
+for root_service, child_service, expected_dd_trace_id in dd_pairs:
+    root_matches = [s for s in spans if s.get("service_name") == root_service]
+    child_matches = [s for s in spans if s.get("service_name") == child_service]
+    assert len(root_matches) == 1 and len(child_matches) == 1, f"{root_service}: Datadog pair mismatch"
+    root, child = root_matches[0], child_matches[0]
+    assert root.get("trace_id") == expected_dd_trace_id and child.get("trace_id") == expected_dd_trace_id, f"{root_service}: Datadog trace IDs differ: {root} / {child}"
+    assert child.get("parent_span_id") == root.get("span_id"), f"{root_service}: Datadog parent mismatch: {root} / {child}"
+if error_span := [s for s in spans if s.get("service_name") == "smoke-dd-collector-child"]:
+    assert error_span[0].get("status_message") == "collector child failed", f"Datadog error message lost: {error_span[0]}"
 
 print(f"  DuckLake read-back ok: services={len(services)} spans={len(spans)} metrics={len(metrics)} logs={len(logs)}")
 PY

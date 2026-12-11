@@ -5,6 +5,9 @@ import (
 	"compress/flate"
 	"compress/gzip"
 	"compress/zlib"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -155,7 +158,17 @@ func handleOTLP[Req proto.Message, Resp proto.Message](
 	case contentTypeProtobuf:
 		err = proto.Unmarshal(body, req)
 	case contentTypeJSON:
-		err = protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, req)
+		if _, ok := any(req).(*coltracepb.ExportTraceServiceRequest); ok {
+			body, err = normalizeOTLPTraceJSON(body)
+		}
+		if err == nil {
+			err = protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, req)
+		}
+	}
+	if err == nil {
+		if traceReq, ok := any(req).(*coltracepb.ExportTraceServiceRequest); ok {
+			err = validateOTLPTraceIDs(traceReq)
+		}
 	}
 	if err != nil {
 		http.Error(w, "invalid OTLP payload", http.StatusBadRequest)
@@ -187,6 +200,152 @@ func handleOTLP[Req proto.Message, Resp proto.Message](
 	w.Header().Set("Content-Type", mediaType)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(respBytes)
+}
+
+func normalizeOTLPTraceJSON(body []byte) ([]byte, error) {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		if err == nil {
+			return nil, errors.New("multiple JSON values")
+		}
+		return nil, err
+	}
+	root, ok := value.(map[string]any)
+	if !ok {
+		return body, nil
+	}
+
+	changed := false
+	err := walkJSONObjects(root, "resourceSpans", "resource_spans", func(resourceSpans map[string]any) error {
+		return walkJSONObjects(resourceSpans, "scopeSpans", "scope_spans", func(scopeSpans map[string]any) error {
+			return walkJSONObjects(scopeSpans, "spans", "", func(span map[string]any) error {
+				for _, field := range []struct {
+					jsonName  string
+					protoName string
+					size      int
+					emptyOK   bool
+				}{
+					{jsonName: "traceId", protoName: "trace_id", size: 16},
+					{jsonName: "spanId", protoName: "span_id", size: 8},
+					{jsonName: "parentSpanId", protoName: "parent_span_id", size: 8, emptyOK: true},
+				} {
+					didChange, err := normalizeOTLPJSONIDField(span, field.jsonName, field.protoName, field.size, field.emptyOK)
+					changed = changed || didChange
+					if err != nil {
+						return err
+					}
+				}
+				return walkJSONObjects(span, "links", "", func(link map[string]any) error {
+					for _, field := range []struct {
+						jsonName  string
+						protoName string
+						size      int
+					}{
+						{jsonName: "traceId", protoName: "trace_id", size: 16},
+						{jsonName: "spanId", protoName: "span_id", size: 8},
+					} {
+						didChange, err := normalizeOTLPJSONIDField(link, field.jsonName, field.protoName, field.size, false)
+						changed = changed || didChange
+						if err != nil {
+							return err
+						}
+					}
+					return nil
+				})
+			})
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !changed {
+		return body, nil
+	}
+	return json.Marshal(value)
+}
+
+func walkJSONObjects(parent map[string]any, jsonName, protoName string, fn func(map[string]any) error) error {
+	names := []string{jsonName}
+	if protoName != "" && protoName != jsonName {
+		names = append(names, protoName)
+	}
+	for _, name := range names {
+		raw, ok := parent[name]
+		if !ok {
+			continue
+		}
+		items, ok := raw.([]any)
+		if !ok {
+			continue
+		}
+		for _, item := range items {
+			obj, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			if err := fn(obj); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func normalizeOTLPJSONIDField(parent map[string]any, jsonName, protoName string, size int, emptyOK bool) (bool, error) {
+	changed := false
+	for _, name := range []string{jsonName, protoName} {
+		raw, ok := parent[name]
+		if !ok {
+			continue
+		}
+		encoded, ok := raw.(string)
+		if !ok {
+			return false, fmt.Errorf("%s must be a string", name)
+		}
+		normalized, isHex, err := normalizeOTLPJSONID(encoded, size, emptyOK)
+		if err != nil {
+			return false, fmt.Errorf("%s: %w", name, err)
+		}
+		if isHex {
+			parent[name] = normalized
+			changed = true
+		}
+	}
+	return changed, nil
+}
+
+func normalizeOTLPJSONID(encoded string, size int, emptyOK bool) (string, bool, error) {
+	if encoded == "" && emptyOK {
+		return encoded, false, nil
+	}
+	if len(encoded) == size*2 {
+		decoded, err := hex.DecodeString(encoded)
+		if err == nil {
+			return base64.StdEncoding.EncodeToString(decoded), true, nil
+		}
+	}
+
+	encoding := base64.StdEncoding
+	if strings.ContainsAny(encoded, "-_") {
+		encoding = base64.URLEncoding
+	}
+	if len(encoded)%4 != 0 {
+		encoding = encoding.WithPadding(base64.NoPadding)
+	}
+	decoded, err := encoding.DecodeString(encoded)
+	if err != nil {
+		return "", false, fmt.Errorf("invalid hex or base64 encoding")
+	}
+	if len(decoded) != size {
+		return "", false, fmt.Errorf("decoded length is %d bytes, want %d", len(decoded), size)
+	}
+	return encoded, false, nil
 }
 
 func decompressBounded(encoding string, compressed []byte, limit int64) ([]byte, error) {
