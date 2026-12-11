@@ -361,6 +361,70 @@ func TestE2ECollectionParityIngestAuthCORSAndParquetReadBack(t *testing.T) {
 		t.Fatalf("POST /v1/traces (json+zstd) = %d: %s", c, string(b))
 	}
 
+	// Use one recognizable two-service trace as the end-to-end fixture. Export
+	// the child first so independently batched collector payloads reconstruct
+	// the same parent relationship.
+	e2eTraceID := "deadc0de000000000000000000000050"
+	e2eRootSpanID := "1111222233334444"
+	e2eChildSpanID := "5555666677778888"
+	e2eStart := tsCold.Add(4 * time.Minute)
+	e2eRootEnd := e2eStart.Add(250 * time.Millisecond)
+	e2eChildStart := e2eStart.Add(50 * time.Millisecond)
+	e2eChildEnd := e2eStart.Add(200 * time.Millisecond)
+	sendE2ETraceSpan := func(payload string) {
+		t.Helper()
+		c, _, b := h.doReq(t, http.MethodPost, "/v1/traces", []byte(payload), map[string]string{
+			"Content-Type":  "application/json",
+			"Authorization": "Bearer " + envKey,
+		})
+		if c != http.StatusOK {
+			t.Fatalf("POST trace explorer fixture = %d: %s", c, string(b))
+		}
+	}
+	sendE2ETraceSpan(fmt.Sprintf(`{
+		"resourceSpans":[{
+			"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"e2e-trace-child"}}]},
+			"scopeSpans":[{
+				"scope":{"name":"trace-e2e-child","version":"1.0.0"},
+				"spans":[{
+					"traceId":%q,
+					"spanId":%q,
+					"parentSpanId":%q,
+					"name":"payments.charge",
+					"kind":3,
+					"startTimeUnixNano":"%d",
+					"endTimeUnixNano":"%d",
+					"status":{"code":2,"message":"gateway rejected payment"},
+					"events":[{
+						"timeUnixNano":"%d",
+						"name":"exception",
+						"attributes":[
+							{"key":"exception.type","value":{"stringValue":"GatewayRejected"}},
+							{"key":"exception.message","value":{"stringValue":"gateway rejected payment"}}
+						]
+					}]
+				}]
+			}]
+		}]
+	}`, e2eTraceID, e2eChildSpanID, e2eRootSpanID, e2eChildStart.UnixNano(), e2eChildEnd.UnixNano(), e2eStart.Add(125*time.Millisecond).UnixNano()))
+	sendE2ETraceSpan(fmt.Sprintf(`{
+		"resourceSpans":[{
+			"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"e2e-trace-root"}}]},
+			"scopeSpans":[{
+				"scope":{"name":"trace-e2e-root","version":"1.0.0"},
+				"spans":[{
+					"traceId":%q,
+					"spanId":%q,
+					"name":"POST /e2e/checkout",
+					"kind":2,
+					"startTimeUnixNano":"%d",
+					"endTimeUnixNano":"%d",
+					"status":{"code":1}
+				}]
+			}]
+		}]
+	}`, e2eTraceID, e2eRootSpanID, e2eStart.UnixNano(), e2eRootEnd.UnixNano()))
+
 	// 5. OTLP/HTTP metrics: gauge, monotonic cumulative sum, histogram with buckets, and summary (protobuf + zlib deflate & JSON + plain).
 	sumVal := 120.0
 	minVal := 5.0
@@ -689,7 +753,7 @@ func TestE2ECollectionParityIngestAuthCORSAndParquetReadBack(t *testing.T) {
 	if allSvcCode != http.StatusOK {
 		t.Fatalf("GET /api/v1/services = %d", allSvcCode)
 	}
-	wantAllSvcs := []string{"dd-json-auth", "dd-msgpack-checkout", "hot-live-svc", "otel-json-payments", "otel-pb-orders"}
+	wantAllSvcs := []string{"dd-json-auth", "dd-msgpack-checkout", "e2e-trace-child", "e2e-trace-root", "hot-live-svc", "otel-json-payments", "otel-pb-orders"}
 	if got := toStringSlice(allSvcBody["services"]); !reflect.DeepEqual(got, wantAllSvcs) {
 		t.Fatalf("all services = %v, want %v", got, wantAllSvcs)
 	}
@@ -732,6 +796,76 @@ func TestE2ECollectionParityIngestAuthCORSAndParquetReadBack(t *testing.T) {
 	qCode, ddJSONTraces := h.doJSON(t, http.MethodGet, fmt.Sprintf("/api/v1/traces?service=dd-json-auth&start=%s&end=%s", startParam, endParam), nil, nil, adminCookies...)
 	if qCode != http.StatusOK || ddJSONTraces["count"] != float64(1) {
 		t.Fatalf("GET dd-json-auth traces = (%d, %+v)", qCode, ddJSONTraces)
+	}
+
+	// Search by the child service must still return the complete trace summary.
+	qCode, e2eSearch := h.doJSON(t, http.MethodGet, fmt.Sprintf(
+		"/api/v1/traces/search?service=e2e-trace-child&start=%s&end=%s&limit=10",
+		startParam, endParam,
+	), nil, nil, adminCookies...)
+	if qCode != http.StatusOK {
+		t.Fatalf("GET trace explorer search = %d: %+v", qCode, e2eSearch)
+	}
+	e2eMatches := e2eSearch["traces"].([]any)
+	if len(e2eMatches) != 1 {
+		t.Fatalf("child-service trace search = %+v, want one result", e2eSearch)
+	}
+	e2eSummary := e2eMatches[0].(map[string]any)
+	if e2eSummary["trace_id"] != e2eTraceID ||
+		e2eSummary["root_span_id"] != e2eRootSpanID ||
+		e2eSummary["root_service"] != "e2e-trace-root" ||
+		e2eSummary["root_operation"] != "POST /e2e/checkout" ||
+		e2eSummary["span_count"] != float64(2) ||
+		e2eSummary["service_count"] != float64(2) ||
+		e2eSummary["error_count"] != float64(1) ||
+		e2eSummary["elapsed_ms"] != float64(250) {
+		t.Fatalf("unexpected child-service summary: %+v", e2eSummary)
+	}
+
+	// Exact detail ignores the service candidate filter and returns both spans,
+	// IDs, elapsed time, failed status, and the exception event.
+	qCode, e2eDetail := h.doJSON(t, http.MethodGet, "/api/v1/traces/"+e2eTraceID, nil, nil, adminCookies...)
+	if qCode != http.StatusOK || e2eDetail["trace_id"] != e2eTraceID ||
+		e2eDetail["count"] != float64(2) || e2eDetail["truncated"] != false {
+		t.Fatalf("GET exact trace detail = (%d, %+v)", qCode, e2eDetail)
+	}
+	detailSummary := e2eDetail["summary"].(map[string]any)
+	if detailSummary["elapsed_ms"] != float64(250) ||
+		detailSummary["span_count"] != float64(2) ||
+		detailSummary["service_count"] != float64(2) ||
+		detailSummary["error_count"] != float64(1) {
+		t.Fatalf("unexpected exact detail summary: %+v", detailSummary)
+	}
+	spanByService := make(map[string]map[string]any)
+	for _, raw := range e2eDetail["spans"].([]any) {
+		span := raw.(map[string]any)
+		spanByService[span["service_name"].(string)] = span
+	}
+	if len(spanByService) != 2 {
+		t.Fatalf("exact detail services = %v, want root+child", spanByService)
+	}
+	rootSpan := spanByService["e2e-trace-root"]
+	childSpan := spanByService["e2e-trace-child"]
+	if rootSpan["span_id"] != e2eRootSpanID || childSpan["span_id"] != e2eChildSpanID ||
+		childSpan["parent_span_id"] != e2eRootSpanID || childSpan["status_code"] != "ERROR" {
+		t.Fatalf("unexpected exact trace IDs/parent/status: root=%+v child=%+v", rootSpan, childSpan)
+	}
+	events := childSpan["events"].([]any)
+	if len(events) != 1 || events[0].(map[string]any)["name"] != "exception" {
+		t.Fatalf("unexpected failed-child events: %+v", childSpan["events"])
+	}
+	eventAttrs := events[0].(map[string]any)["attributes"].(map[string]any)
+	if eventAttrs["exception.type"] != "GatewayRejected" ||
+		eventAttrs["exception.message"] != "gateway rejected payment" {
+		t.Fatalf("unexpected exception attributes: %+v", eventAttrs)
+	}
+
+	// Keep the legacy raw-span endpoint covered for this same trace fixture.
+	qCode, e2eRaw := h.doJSON(t, http.MethodGet,
+		"/api/v1/traces?trace_id="+e2eTraceID+"&limit=10",
+		nil, nil, adminCookies...)
+	if qCode != http.StatusOK || e2eRaw["count"] != float64(2) {
+		t.Fatalf("GET legacy raw trace = (%d, %+v)", qCode, e2eRaw)
 	}
 
 	// Verify OTLP metrics (gauge, monotonic sum, histogram buckets, summary) from cold Parquet.
@@ -803,8 +937,8 @@ func TestE2ECollectionParityIngestAuthCORSAndParquetReadBack(t *testing.T) {
 		t.Fatalf("GET /api/v1/stats = %d", statsCode)
 	}
 	ingStats := statsBody["ingest"].(map[string]any)
-	if ingStats["accepted_spans"] != float64(5) || ingStats["accepted_metrics"] != float64(8) || ingStats["accepted_logs"] != float64(5) {
-		t.Fatalf("unexpected ingest stats = %+v, want spans=5 metrics=8 logs=5", ingStats)
+	if ingStats["accepted_spans"] != float64(7) || ingStats["accepted_metrics"] != float64(8) || ingStats["accepted_logs"] != float64(5) {
+		t.Fatalf("unexpected ingest stats = %+v, want spans=7 metrics=8 logs=5", ingStats)
 	}
 
 	// 10. Run DuckLake maintenance (Retention=1h) and verify expired rows are deleted while recent data survives.
@@ -812,7 +946,7 @@ func TestE2ECollectionParityIngestAuthCORSAndParquetReadBack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunMaintenance: %v", err)
 	}
-	if report.SpansDeleted != 4 || report.MetricsDeleted != 8 || report.LogsDeleted != 5 {
+	if report.SpansDeleted != 6 || report.MetricsDeleted != 8 || report.LogsDeleted != 5 {
 		t.Fatalf("unexpected RunMaintenance deletions: %+v", report)
 	}
 

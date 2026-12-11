@@ -32,7 +32,7 @@ try {
 
   await page.getByLabel("Admin Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("button", { name: "Metrics", exact: true }).click();
+  await page.getByRole("link", { name: "Metrics", exact: true }).click();
   await page.getByRole("heading", { name: "Metrics Explorer" }).waitFor();
 
   await page.getByLabel("Metric name or prefix").fill(metricName);

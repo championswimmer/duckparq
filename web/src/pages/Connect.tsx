@@ -142,12 +142,30 @@ DD_TRACE_AGENT_URL=${origin}
 DD_DD_URL=${origin}
 DD_LOGS_CONFIG_LOGS_DD_URL=${origin}`;
 
-  const curlSmokeSnippet = `curl -fsS -X POST "${origin}/v1/traces" \\
+  const curlSmokeSnippet = `TRACE_ID=0102030405060708090a0b0c0d0e0f10
+ROOT_SPAN_ID=0102030405060708
+CHILD_SPAN_ID=1112131415161718
+NOW_NS=$(date +%s%N)
+
+# Export the failed child first.
+curl -fsS -X POST "${origin}/v1/traces" \\
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer ${snippetToken}" \\
-  -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"curl-smoke-test"}}]},"scopeSpans":[{"spans":[{"traceId":"0102030405060708090a0b0c0d0e0f10","spanId":"0102030405060708","name":"GET /health","kind":2,"startTimeUnixNano":"'"$(date +%s)000000000"'","endTimeUnixNano":"'"$(date +%s)001000000"'"}]}]}]}'
+  --data-binary @- <<JSON
+{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"curl-smoke-child"}}]},"scopeSpans":[{"spans":[{"traceId":"\${TRACE_ID}","spanId":"\${CHILD_SPAN_ID}","parentSpanId":"\${ROOT_SPAN_ID}","name":"payments.charge","kind":3,"startTimeUnixNano":"$((NOW_NS+50000000))","endTimeUnixNano":"$((NOW_NS+200000000))","status":{"code":2,"message":"gateway rejected payment"},"events":[{"timeUnixNano":"$((NOW_NS+125000000))","name":"exception","attributes":[{"key":"exception.type","value":{"stringValue":"GatewayRejected"}},{"key":"exception.message","value":{"stringValue":"gateway rejected payment"}}]}]}]}]}]}
+JSON
 
-# Look up trace ID 0102030405060708090a0b0c0d0e0f10 in Trace Explorer`;
+# Export the root separately.
+curl -fsS -X POST "${origin}/v1/traces" \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer ${snippetToken}" \\
+  --data-binary @- <<JSON
+{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"curl-smoke-root"}}]},"scopeSpans":[{"spans":[{"traceId":"\${TRACE_ID}","spanId":"\${ROOT_SPAN_ID}","name":"POST /curl-smoke/checkout","kind":2,"startTimeUnixNano":"\${NOW_NS}","endTimeUnixNano":"$((NOW_NS+250000000))","status":{"code":1}}]}]}]}
+JSON
+
+# Trace Explorer: filter Service = curl-smoke-child, then open trace ID
+# 0102030405060708090a0b0c0d0e0f10 (up to the configured flush interval;
+# 1 minute by default, plus collector batching when sending through a collector).`;
 
   const logSearchSnippet = `TOKEN=${snippetToken}
 curl -fsS -X POST "${origin}/v1/logs" \\

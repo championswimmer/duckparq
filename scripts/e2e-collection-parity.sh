@@ -156,6 +156,18 @@ CLOSED_ISO="$(python3 -c "import datetime; print(datetime.datetime.fromtimestamp
 LOG_SEARCH_TOKEN="logs-explorer-${NOW_NS}"
 METRIC_BASE_S="$((NOW_NS / 1000000000 - 120))"
 METRIC_BASE_NS="$((METRIC_BASE_S * 1000000000))"
+TRACE_ID="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+TRACE_ROOT_SPAN_ID="$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+TRACE_CHILD_SPAN_ID="$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+TRACE_ROOT_SERVICE="trace-e2e-root-${E2E_RUN_ID}"
+TRACE_CHILD_SERVICE="trace-e2e-child-${E2E_RUN_ID}"
+TRACE_ROOT_OPERATION="POST /trace-e2e/checkout-${E2E_RUN_ID}"
+TRACE_CHILD_OPERATION="payments.charge-${E2E_RUN_ID}"
+TRACE_START_NS="$NOW_NS"
+TRACE_END_NS="$((TRACE_START_NS + 250000000))"
+TRACE_CHILD_START_NS="$((TRACE_START_NS + 50000000))"
+TRACE_CHILD_END_NS="$((TRACE_START_NS + 200000000))"
+TRACE_EXCEPTION_NS="$((TRACE_START_NS + 125000000))"
 
 # 4a. OTLP/gRPC -> otel-collector:4317 (service: smoke-otlp-grpc)
 cat > "${TMP_DIR}/send_otlp_grpc.go" <<'GOEOF'
@@ -662,8 +674,50 @@ for metric, value, kind, tags in (
 sock.close()
 PY
 
+# 4g. One unique trace explorer fixture. Export child and root separately so the
+# collector batch boundary cannot hide a parent-ordering bug.
+post_json "trace-explorer-child" "${COLLECTOR_OTLP_HTTP_URL}/v1/traces" "{
+  \"resourceSpans\": [{
+    \"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"${TRACE_CHILD_SERVICE}\"}}]},
+    \"scopeSpans\": [{\"scope\": {\"name\": \"trace-e2e\", \"version\": \"1.0.0\"}, \"spans\": [{
+      \"traceId\": \"${TRACE_ID}\", \"spanId\": \"${TRACE_CHILD_SPAN_ID}\", \"parentSpanId\": \"${TRACE_ROOT_SPAN_ID}\",
+      \"name\": \"${TRACE_CHILD_OPERATION}\", \"kind\": 3,
+      \"startTimeUnixNano\": \"${TRACE_CHILD_START_NS}\", \"endTimeUnixNano\": \"${TRACE_CHILD_END_NS}\",
+      \"status\": {\"code\": 2, \"message\": \"gateway rejected payment\"},
+      \"events\": [{\"timeUnixNano\": \"${TRACE_EXCEPTION_NS}\", \"name\": \"exception\", \"attributes\": [
+        {\"key\": \"exception.type\", \"value\": {\"stringValue\": \"GatewayRejected\"}},
+        {\"key\": \"exception.message\", \"value\": {\"stringValue\": \"gateway rejected payment\"}}
+      ]}]
+    }]}]
+  }]
+}"
+
+post_json "trace-explorer-root" "${COLLECTOR_OTLP_HTTP_URL}/v1/traces" "{
+  \"resourceSpans\": [{
+    \"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"${TRACE_ROOT_SERVICE}\"}}]},
+    \"scopeSpans\": [{\"scope\": {\"name\": \"trace-e2e\", \"version\": \"1.0.0\"}, \"spans\": [{
+      \"traceId\": \"${TRACE_ID}\", \"spanId\": \"${TRACE_ROOT_SPAN_ID}\", \"name\": \"${TRACE_ROOT_OPERATION}\", \"kind\": 2,
+      \"startTimeUnixNano\": \"${TRACE_START_NS}\", \"endTimeUnixNano\": \"${TRACE_END_NS}\", \"status\": {\"code\": 1}
+    }]}]
+  }]
+}"
+
 echo "[5/8] Waiting for all services and typed metrics to ingest and flush..."
 EXPECTED_SERVICES="smoke-otlp-grpc,smoke-otlp-grpc-child,smoke-otlp-http,smoke-otlp-http-child,smoke-otlp-direct,smoke-otlp-direct-child,smoke-otlp-direct-protobuf,smoke-otlp-direct-protobuf-child,smoke-dd-collector,smoke-dd-collector-child,smoke-dd-collector-64,smoke-dd-collector-64-child,smoke-dd-direct,smoke-dd-logs,$GRPC_SERVICE,$DIRECT_SERVICE,$COLLECTOR_SERVICE,$DD_DIRECT_SERVICE,$STATSD_SERVICE"
+EXPECTED_SERVICES="${EXPECTED_SERVICES},${TRACE_ROOT_SERVICE},${TRACE_CHILD_SERVICE}"
+# Visibility deadline: collector batch timeout (2s in collector/otel-collector-config.yaml)
+# plus two flush cycles plus query slack, but never below E2E_FLUSH_TIMEOUT.
+VISIBILITY_TIMEOUT="$(python3 - "$DUCKPARQ_FLUSH_INTERVAL" "$E2E_FLUSH_TIMEOUT" <<'PY'
+import re, sys
+raw = sys.argv[1].strip().lower()
+match = re.fullmatch(r'(?P<value>\d+(?:\.\d+)?)(?P<unit>ns|us|µs|ms|s|m|h)', raw)
+units = {'ns': 1e-9, 'us': 1e-6, 'µs': 1e-6, 'ms': 1e-3, 's': 1, 'm': 60, 'h': 3600}
+if not match:
+    raise SystemExit(f"unsupported DUCKPARQ_FLUSH_INTERVAL: {raw}")
+flush_seconds = float(match['value']) * units[match['unit']]
+print(max(int(sys.argv[2]), int(30 + 2 + 2 * flush_seconds)))
+PY
+)"
 deadline=$((SECONDS + E2E_FLUSH_TIMEOUT))
 while true; do
   svcs_json="$(curl -fsS -b "$COOKIE_JAR" "${DUCKPARQ_URL}/api/v1/services")"
@@ -734,6 +788,81 @@ PY
   fi
   if (( SECONDS >= deadline )); then
     echo "timed out waiting for typed metric discovery; last response: $discovery_json" >&2
+    exit 1
+  fi
+  sleep 2
+done
+
+echo "  polling grouped trace search/detail for ${TRACE_ID} (deadline ${VISIBILITY_TIMEOUT}s accounts for collector + flush)..."
+deadline=$((SECONDS + VISIBILITY_TIMEOUT))
+while true; do
+  TRACE_SEARCH_JSON="$(curl -fsS -b "$COOKIE_JAR" \
+    --get "${DUCKPARQ_URL}/api/v1/traces/search" \
+    --data-urlencode "service=${TRACE_CHILD_SERVICE}" \
+    --data-urlencode "operation=${TRACE_CHILD_OPERATION}" \
+    --data-urlencode "error=true" \
+    --data-urlencode "min_elapsed_ms=249" \
+    --data-urlencode "max_elapsed_ms=251" \
+    --data-urlencode "limit=10" || true)"
+  TRACE_DETAIL_JSON="$(curl -fsS -b "$COOKIE_JAR" \
+    "${DUCKPARQ_URL}/api/v1/traces/${TRACE_ID}?limit=100" || true)"
+  if python3 - "$TRACE_SEARCH_JSON" "$TRACE_DETAIL_JSON" \
+      "$TRACE_ID" "$TRACE_ROOT_SPAN_ID" "$TRACE_CHILD_SPAN_ID" \
+      "$TRACE_ROOT_SERVICE" "$TRACE_CHILD_SERVICE" \
+      "$TRACE_ROOT_OPERATION" "$TRACE_CHILD_OPERATION" <<'PY'
+import json, sys
+try:
+    search, detail = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+except (json.JSONDecodeError, IndexError):
+    raise SystemExit(1)
+trace_id, root_id, child_id, root_svc, child_svc, root_op, child_op = sys.argv[3:]
+traces = search.get("traces") or []
+if len(traces) != 1:
+    raise SystemExit(1)
+summary = traces[0]
+expected_summary = {
+    "trace_id": trace_id,
+    "root_span_id": root_id,
+    "root_service": root_svc,
+    "root_operation": root_op,
+    "span_count": 2,
+    "service_count": 2,
+    "error_count": 1,
+    "elapsed_ms": 250,
+}
+if any(summary.get(k) != v for k, v in expected_summary.items()):
+    raise SystemExit(1)
+if detail.get("trace_id") != trace_id or detail.get("count") != 2 or detail.get("truncated") is not False:
+    raise SystemExit(1)
+detail_summary = detail.get("summary") or {}
+if any(detail_summary.get(k) != v for k, v in expected_summary.items()):
+    raise SystemExit(1)
+spans = detail.get("spans") or []
+by_service = {span.get("service_name"): span for span in spans}
+root, child = by_service.get(root_svc), by_service.get(child_svc)
+if not root or not child:
+    raise SystemExit(1)
+if root.get("span_id") != root_id or child.get("span_id") != child_id:
+    raise SystemExit(1)
+if child.get("parent_span_id") != root_id or child.get("status_code") != "ERROR":
+    raise SystemExit(1)
+if child.get("duration_ms") != 150 or root.get("duration_ms") != 250:
+    raise SystemExit(1)
+events = child.get("events") or []
+if len(events) != 1 or events[0].get("name") != "exception":
+    raise SystemExit(1)
+attrs = events[0].get("attributes") or {}
+if attrs.get("exception.type") != "GatewayRejected" or attrs.get("exception.message") != "gateway rejected payment":
+    raise SystemExit(1)
+print("  grouped trace search/detail ok:", trace_id, "elapsed=250ms spans=2 services=2 errors=1")
+PY
+  then
+    printf '%s' "$TRACE_SEARCH_JSON" > "${TMP_DIR}/trace-search.before.json"
+    printf '%s' "$TRACE_DETAIL_JSON" > "${TMP_DIR}/trace-detail.before.json"
+    break
+  fi
+  if (( SECONDS >= deadline )); then
+    echo "timed out waiting for grouped trace ${TRACE_ID}; search=$TRACE_SEARCH_JSON detail=$TRACE_DETAIL_JSON" >&2
     exit 1
   fi
   sleep 2
@@ -828,13 +957,44 @@ print(f"  {label} chart API values, p95 tolerance, null gaps, and service isolat
 PY
 }
 
-echo "[7/8] Verifying chart API before and after duckparq catalog reopen..."
+echo "[7/8] Verifying chart API and trace search/detail before and after duckparq catalog reopen..."
 verify_metric_charts "pre-restart"
 docker compose "${COMPOSE_ARGS[@]}" restart duckparq
 wait_http_200 "duckparq after catalog reopen" "${DUCKPARQ_URL}/api/v1/health"
 verify_metric_charts "post-restart"
 
-echo "[8/8] Running browser Metrics Explorer smoke and final read-back..."
+TRACE_SEARCH_AFTER="$(curl -fsS -b "$COOKIE_JAR" \
+  --get "${DUCKPARQ_URL}/api/v1/traces/search" \
+  --data-urlencode "service=${TRACE_CHILD_SERVICE}" \
+  --data-urlencode "operation=${TRACE_CHILD_OPERATION}" \
+  --data-urlencode "error=true" \
+  --data-urlencode "min_elapsed_ms=249" \
+  --data-urlencode "max_elapsed_ms=251" \
+  --data-urlencode "limit=10")"
+TRACE_DETAIL_AFTER="$(curl -fsS -b "$COOKIE_JAR" \
+  "${DUCKPARQ_URL}/api/v1/traces/${TRACE_ID}?limit=100")"
+TRACE_RAW_AFTER="$(curl -fsS -b "$COOKIE_JAR" \
+  --get "${DUCKPARQ_URL}/api/v1/traces" \
+  --data-urlencode "trace_id=${TRACE_ID}" \
+  --data-urlencode "limit=10")"
+python3 - \
+  "${TMP_DIR}/trace-search.before.json" "${TMP_DIR}/trace-detail.before.json" \
+  "$TRACE_SEARCH_AFTER" "$TRACE_DETAIL_AFTER" "$TRACE_RAW_AFTER" \
+  "$TRACE_ID" "$TRACE_ROOT_SERVICE" "$TRACE_CHILD_SERVICE" <<'PY'
+import json, pathlib, sys
+search_before = json.loads(pathlib.Path(sys.argv[1]).read_text())
+detail_before = json.loads(pathlib.Path(sys.argv[2]).read_text())
+search_after, detail_after, raw_after = map(json.loads, sys.argv[3:6])
+trace_id, root_service, child_service = sys.argv[6:]
+assert search_after == search_before, f"search changed after restart:\nbefore={search_before}\nafter={search_after}"
+assert detail_after == detail_before, f"detail changed after restart:\nbefore={detail_before}\nafter={detail_after}"
+assert detail_after["trace_id"] == trace_id and detail_after["count"] == 2
+assert raw_after["count"] == 2, f"legacy raw endpoint lost spans: {raw_after}"
+assert {span["service_name"] for span in raw_after["spans"]} == {root_service, child_service}
+print("  same-catalog exact search/detail and legacy raw-span read survived restart")
+PY
+
+echo "[8/8] Running browser Metrics Explorer and trace waterfall smokes and final read-back..."
 if [[ "${E2E_BROWSER_REQUIRED}" == "1" ]]; then
   CHROMIUM_EXECUTABLE="${CHROMIUM_EXECUTABLE:-/snap/bin/chromium}"
   if [[ ! -x "$CHROMIUM_EXECUTABLE" ]]; then
@@ -852,6 +1012,14 @@ if [[ "${E2E_BROWSER_REQUIRED}" == "1" ]]; then
     METRIC_SERVICE="$DIRECT_SERVICE" \
     CHROMIUM_EXECUTABLE="$CHROMIUM_EXECUTABLE" \
     node web/scripts/metrics-browser-smoke.mjs
+  DUCKPARQ_URL="$DUCKPARQ_URL" \
+    DUCKPARQ_ADMIN_PASSWORD="$DUCKPARQ_ADMIN_PASSWORD" \
+    TRACE_ID="$TRACE_ID" \
+    TRACE_ROOT_SERVICE="$TRACE_ROOT_SERVICE" \
+    TRACE_CHILD_SERVICE="$TRACE_CHILD_SERVICE" \
+    TRACE_CHILD_OPERATION="$TRACE_CHILD_OPERATION" \
+    CHROMIUM_EXECUTABLE="$CHROMIUM_EXECUTABLE" \
+    node web/scripts/trace-browser-smoke.mjs
 else
   echo "  browser smoke skipped because E2E_BROWSER_REQUIRED=0"
 fi
@@ -1000,4 +1168,4 @@ PY
 SHARED_LOG_URL="${DUCKPARQ_URL}/logs?q=${LOG_SEARCH_TOKEN}&start=${effective_start}&end=${effective_end}"
 echo "  browser/shared search URL: ${SHARED_LOG_URL}"
 
-echo "PASS: E2E collection parity verified across OTLP gRPC/HTTP, direct OTLP, Datadog APM/metrics/logs, DogStatsD, MinIO DuckLake Parquet, and read-back."
+echo "PASS: E2E collection parity verified across OTLP gRPC/HTTP, direct OTLP, Datadog APM/metrics/logs, DogStatsD, MinIO DuckLake Parquet, restart persistence, trace search/detail, and read-back."
