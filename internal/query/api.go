@@ -2,6 +2,7 @@ package query
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -15,6 +16,13 @@ import (
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/storage"
 	"github.com/championswimmer/duckparq/internal/tags"
+)
+
+const (
+	LogSearchDefaultWindow   = 24 * time.Hour
+	LogSearchMaxWindow       = 30 * 24 * time.Hour
+	LogSearchDefaultPageSize = 100
+	LogSearchMaxPageSize     = 200
 )
 
 // IngestStatsProvider supplies live ingest buffer and flush counters.
@@ -159,6 +167,79 @@ func (a *API) HandleLogs(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type LogSearchResponse struct {
+	Logs       []ingest.LogRecord `json:"logs"`
+	Count      int                `json:"count"`
+	Start      time.Time          `json:"start"`
+	End        time.Time          `json:"end"`
+	NextCursor string             `json:"next_cursor,omitempty"`
+}
+
+// HandleLogSearch serves a bounded, snapshot-stable page for the Logs explorer.
+func (a *API) HandleLogSearch(w http.ResponseWriter, r *http.Request) {
+	params, _, ok := a.queryParams(w, r, false)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	limit, err := parseTraceLimit(q.Get("limit"), LogSearchDefaultPageSize, LogSearchMaxPageSize, "limit")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	params.Limit = limit
+
+	now := time.Now().UTC()
+	if a.nowFunc != nil {
+		now = a.nowFunc().UTC()
+	}
+	if params.End.IsZero() {
+		params.End = now
+	}
+	if params.Start.IsZero() {
+		params.Start = params.End.Add(-LogSearchDefaultWindow)
+	}
+	if params.End.Before(params.Start) {
+		writeError(w, http.StatusBadRequest, "invalid time range: end must not be before start")
+		return
+	}
+	if params.End.Sub(params.Start) > LogSearchMaxWindow {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid time range: window must not exceed %s", LogSearchMaxWindow))
+		return
+	}
+	if params.TraceID != "" {
+		params.TraceID, err = canonicalTraceID(params.TraceID)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	if params.SpanID != "" {
+		params.SpanID, err = canonicalSpanID(params.SpanID)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
+	result, err := a.engine.SearchLogs(r.Context(), params)
+	if err != nil {
+		if errors.Is(err, storage.ErrInvalidLogCursor) {
+			writeError(w, http.StatusBadRequest, "invalid or mismatched log cursor")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, LogSearchResponse{
+		Logs:       result.Logs,
+		Count:      len(result.Logs),
+		Start:      params.Start.UTC(),
+		End:        params.End.UTC(),
+		NextCursor: result.NextCursor,
+	})
+}
+
 func parseParams(q url.Values) (storage.QueryParams, error) {
 
 	var limit int
@@ -181,17 +262,31 @@ func parseParams(q url.Values) (storage.QueryParams, error) {
 	if !start.IsZero() && !end.IsZero() && end.Before(start) {
 		return storage.QueryParams{}, fmt.Errorf("invalid time range: end (%s) must not be before start (%s)", end.Format(time.RFC3339Nano), start.Format(time.RFC3339Nano))
 	}
+	attributeKey := strings.TrimSpace(q.Get("attribute_key"))
+	attributeValue := q.Get("attribute_value")
+	if (attributeKey == "") != (attributeValue == "" && !q.Has("attribute_value")) {
+		return storage.QueryParams{}, errors.New("attribute_key and attribute_value must be provided together")
+	}
+	bodySearch := q.Get("q")
+	if bodySearch == "" {
+		bodySearch = q.Get("body")
+	}
 
 	return storage.QueryParams{
-		Service:    q.Get("service"),
-		Limit:      limit,
-		Start:      start,
-		End:        end,
-		TraceID:    strings.TrimSpace(q.Get("trace_id")),
-		Operation:  strings.TrimSpace(q.Get("operation")),
-		Cursor:     strings.TrimSpace(q.Get("cursor")),
-		MetricName: strings.TrimSpace(q.Get("metric_name")),
-		Severity:   strings.TrimSpace(q.Get("severity")),
+		Service:        q.Get("service"),
+		Limit:          limit,
+		Start:          start,
+		End:            end,
+		TraceID:        strings.TrimSpace(q.Get("trace_id")),
+		SpanID:         strings.TrimSpace(q.Get("span_id")),
+		Operation:      strings.TrimSpace(q.Get("operation")),
+		Cursor:         strings.TrimSpace(q.Get("cursor")),
+		MetricName:     strings.TrimSpace(q.Get("metric_name")),
+		Severity:       strings.TrimSpace(q.Get("severity")),
+		BodySearch:     bodySearch,
+		EventName:      strings.TrimSpace(q.Get("event_name")),
+		AttributeKey:   attributeKey,
+		AttributeValue: attributeValue,
 	}, nil
 }
 

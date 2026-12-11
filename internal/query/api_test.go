@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -150,6 +151,7 @@ func TestAPIDuckLakeEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewDuckLakeEngine: %v", err)
 	}
+
 	t.Cleanup(func() { _ = engine.Close() })
 
 	expiredTS := now.Add(-48 * time.Hour)
@@ -245,6 +247,68 @@ func TestAPIDuckLakeEndToEnd(t *testing.T) {
 	mustUnmarshal(t, svcAllRec.Body.Bytes(), &svcOut)
 	if len(svcOut.Services) != 1 || svcOut.Services[0] != "live-svc" {
 		t.Fatalf("expected only [live-svc] after retention maintenance, got %+v", svcOut)
+	}
+}
+
+func TestAPILogSearchContract(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	engine := storage.NewMemoryStubEngine()
+	traceID := "0123456789abcdef0123456789abcdef"
+	spanID := "0123456789abcdef"
+	if err := engine.InsertLogs(t.Context(), []ingest.LogRecord{
+		{Timestamp: now.Add(-time.Minute), ServiceName: "checkout", Severity: "ERROR", Body: "failed 100%", TraceID: traceID, SpanID: spanID, EventName: "exception", Attributes: map[string]string{"tenant": "acme"}},
+		{Timestamp: now.Add(-time.Minute), ServiceName: "checkout", Severity: "ERROR", Body: "failed 100%", TraceID: traceID, SpanID: spanID, EventName: "exception", Attributes: map[string]string{"tenant": "acme"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	api := NewAPI(engine, false, testRegistry(t))
+	api.nowFunc = func() time.Time { return now }
+
+	searchURL := "/api/v1/logs/search?q=100%25&service=checkout&severity=error&trace_id=" + traceID +
+		"&span_id=" + spanID + "&event_name=exception&attribute_key=tenant&attribute_value=acme&limit=1"
+	firstRec := doQuery(t, api.HandleLogSearch, searchURL)
+	if firstRec.Code != http.StatusOK {
+		t.Fatalf("first page status = %d: %s", firstRec.Code, firstRec.Body.String())
+	}
+	var first LogSearchResponse
+	mustUnmarshal(t, firstRec.Body.Bytes(), &first)
+	if first.Count != 1 || first.NextCursor == "" || !first.Start.Equal(now.Add(-24*time.Hour)) || !first.End.Equal(now) {
+		t.Fatalf("unexpected first page: %+v", first)
+	}
+
+	secondRec := doQuery(t, api.HandleLogSearch, searchURL+"&cursor="+url.QueryEscape(first.NextCursor))
+	if secondRec.Code != http.StatusOK {
+		t.Fatalf("second page status = %d: %s", secondRec.Code, secondRec.Body.String())
+	}
+	var second LogSearchResponse
+	mustUnmarshal(t, secondRec.Body.Bytes(), &second)
+	if second.Count != 1 || second.NextCursor != "" || second.Logs[0].ID == first.Logs[0].ID {
+		t.Fatalf("unexpected final page: %+v", second)
+	}
+
+	for _, invalid := range []string{
+		"/api/v1/logs/search?limit=0",
+		"/api/v1/logs/search?start=" + now.Add(-31*24*time.Hour).Format(time.RFC3339),
+		"/api/v1/logs/search?trace_id=bad",
+		"/api/v1/logs/search?span_id=bad",
+		"/api/v1/logs/search?attribute_key=tenant",
+		"/api/v1/logs/search?cursor=bad",
+		"/api/v1/logs/search?cursor=" + url.QueryEscape(first.NextCursor) + "&service=other",
+	} {
+		rec := doQuery(t, api.HandleLogSearch, invalid)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s status = %d, body = %s", invalid, rec.Code, rec.Body.String())
+		}
+	}
+
+	legacy := doQuery(t, api.HandleLogs, "/api/v1/logs?severity=error&service=checkout")
+	var raw struct {
+		Logs  []ingest.LogRecord `json:"logs"`
+		Count int                `json:"count"`
+	}
+	mustUnmarshal(t, legacy.Body.Bytes(), &raw)
+	if legacy.Code != http.StatusOK || raw.Count != 2 || len(raw.Logs) != 2 {
+		t.Fatalf("legacy response changed: %d %+v", legacy.Code, raw)
 	}
 }
 

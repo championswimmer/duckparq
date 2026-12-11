@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -32,11 +33,16 @@ type QueryParams struct {
 	Cursor         string
 	// HasError and elapsed bounds are trace-summary predicates. Service,
 	// operation and time fields remain candidate-span predicates.
-	HasError     *bool
-	MinElapsedMs *float64
-	MaxElapsedMs *float64
-	MetricName   string
-	Severity     string
+	HasError       *bool
+	MinElapsedMs   *float64
+	MaxElapsedMs   *float64
+	MetricName     string
+	Severity       string
+	BodySearch     string
+	EventName      string
+	SpanID         string
+	AttributeKey   string
+	AttributeValue string
 }
 
 type TraceRootCondition string
@@ -78,6 +84,12 @@ type TraceDetailResult struct {
 	Truncated bool          `json:"truncated"`
 }
 
+// LogSearchResult is one stable, snapshot-bounded log page.
+type LogSearchResult struct {
+	Logs       []ingest.LogRecord `json:"logs"`
+	NextCursor string             `json:"next_cursor,omitempty"`
+}
+
 func (p QueryParams) MatchesService(name string) bool {
 	if p.Service != "" && name != p.Service {
 		return false
@@ -106,6 +118,7 @@ type Engine interface {
 	QueryTrace(ctx context.Context, traceID string, limit int) (TraceDetailResult, error)
 	QueryMetrics(ctx context.Context, params QueryParams) ([]ingest.MetricPoint, error)
 	QueryLogs(ctx context.Context, params QueryParams) ([]ingest.LogRecord, error)
+	SearchLogs(ctx context.Context, params QueryParams) (LogSearchResult, error)
 	Close() error
 }
 
@@ -140,7 +153,7 @@ var signalSpecs = map[ingest.Signal]signalSpec{
 	ingest.SignalLogs: {
 		table:        "logs",
 		tsCol:        "timestamp",
-		exportCols:   "timestamp, service_name, severity, body, trace_id, span_id, attributes, observed_timestamp, severity_number, event_name, scope_name, scope_version",
+		exportCols:   "timestamp, service_name, severity, body, trace_id, span_id, attributes, observed_timestamp, severity_number, event_name, scope_name, scope_version, log_id, log_sequence",
 		defaultLimit: 200,
 	},
 }
@@ -288,6 +301,23 @@ func signalFilterClauses(signal ingest.Signal, spec signalSpec, params QueryPara
 		if params.TraceID != "" {
 			conds = append(conds, "trace_id = ?")
 			args = append(args, params.TraceID)
+		}
+		if params.SpanID != "" {
+			conds = append(conds, "span_id = ?")
+			args = append(args, params.SpanID)
+		}
+		if params.BodySearch != "" {
+			conds = append(conds, "strpos(lower(body), lower(?)) > 0")
+			args = append(args, params.BodySearch)
+		}
+		if params.EventName != "" {
+			conds = append(conds, "event_name = ?")
+			args = append(args, params.EventName)
+		}
+		if params.AttributeKey != "" {
+			pathBytes, _ := json.Marshal(params.AttributeKey)
+			conds = append(conds, "json_extract_string(attributes, ?) = ?")
+			args = append(args, "$."+string(pathBytes), params.AttributeValue)
 		}
 	}
 	return conds, args
@@ -444,5 +474,88 @@ func decodeTraceCursor(raw string) (traceCursor, error) {
 		return traceCursor{}, ErrInvalidTraceCursor
 	}
 	cursor.StartTime = cursor.StartTime.UTC()
+	return cursor, nil
+}
+
+var ErrInvalidLogCursor = errors.New("invalid log cursor")
+
+type logCursor struct {
+	Timestamp        time.Time `json:"timestamp"`
+	Sequence         uint64    `json:"sequence"`
+	ID               string    `json:"id"`
+	SnapshotSequence uint64    `json:"snapshot_sequence"`
+	SearchHash       string    `json:"search_hash"`
+}
+
+type logSearchFingerprint struct {
+	Service        string
+	TaggedServices []string
+	Start          string
+	End            string
+	TraceID        string
+	SpanID         string
+	Severity       string
+	BodySearch     string
+	EventName      string
+	AttributeKey   string
+	AttributeValue string
+}
+
+func hashLogSearch(params QueryParams) string {
+	tags := slices.Clone(params.TaggedServices)
+	if tags != nil {
+		slices.Sort(tags)
+	}
+	fingerprint := logSearchFingerprint{
+		Service:        params.Service,
+		TaggedServices: tags,
+		TraceID:        params.TraceID,
+		SpanID:         params.SpanID,
+		Severity:       params.Severity,
+		BodySearch:     params.BodySearch,
+		EventName:      params.EventName,
+		AttributeKey:   params.AttributeKey,
+		AttributeValue: params.AttributeValue,
+	}
+	if !params.Start.IsZero() {
+		fingerprint.Start = params.Start.UTC().Format(time.RFC3339Nano)
+	}
+	if !params.End.IsZero() {
+		fingerprint.End = params.End.UTC().Format(time.RFC3339Nano)
+	}
+	payload, _ := json.Marshal(fingerprint)
+	return fmt.Sprintf("%x", sha256.Sum256(payload))
+}
+
+func encodeLogCursor(log ingest.LogRecord, snapshot uint64, params QueryParams) string {
+	payload, err := json.Marshal(logCursor{
+		Timestamp:        log.Timestamp.UTC(),
+		Sequence:         log.Sequence,
+		ID:               log.ID,
+		SnapshotSequence: snapshot,
+		SearchHash:       hashLogSearch(params),
+	})
+	if err != nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(payload)
+}
+
+func decodeLogCursor(raw string, params QueryParams) (logCursor, error) {
+	if strings.TrimSpace(raw) == "" {
+		return logCursor{}, nil
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return logCursor{}, ErrInvalidLogCursor
+	}
+	var cursor logCursor
+	if err := json.Unmarshal(payload, &cursor); err != nil ||
+		cursor.Timestamp.IsZero() ||
+		cursor.ID == "" ||
+		cursor.SearchHash != hashLogSearch(params) {
+		return logCursor{}, ErrInvalidLogCursor
+	}
+	cursor.Timestamp = cursor.Timestamp.UTC()
 	return cursor, nil
 }

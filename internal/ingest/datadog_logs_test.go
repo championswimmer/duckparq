@@ -11,6 +11,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 )
 
 func compressGzipBytes(t *testing.T, raw []byte) []byte {
@@ -260,5 +264,67 @@ func TestDatadogLogsErrorsAndBackpressure(t *testing.T) {
 	var emptyResp map[string]any
 	if err := json.Unmarshal(okRec.Body.Bytes(), &emptyResp); err != nil {
 		t.Fatalf("unmarshal response: %v", err)
+	}
+}
+
+func TestDatadogLogsPreserveStructuredBodyAndCanonicalIDs(t *testing.T) {
+	records, err := parseDatadogJSONLogs([]byte(`[
+		{"message":{"error":{"message":"boom","large":90071992547409931234},"frames":[1,"two"]},"dd.trace_id":"00000000000000000000000000abcdef","dd.span_id":"00000000000000ab"},
+		{"msg":["fatal",{"code":90071992547409931235}],"event_name":"checkout.failed","dd.trace_id":"malformed","dd.span_id":"also-bad"},
+		{"log":{"ok":true},"dd.trace_id":"00000000000000000000000000000000","dd.span_id":"0000000000000000"}
+	]`), ddLogDefaults{service: "api"}, time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := records[0].Body; got != `{"error":{"large":90071992547409931234,"message":"boom"},"frames":[1,"two"]}` {
+		t.Fatalf("structured body = %s", got)
+	}
+	if records[0].TraceID != "00000000000000000000000000abcdef" || records[0].SpanID != "00000000000000ab" {
+		t.Fatalf("canonical IDs = %q / %q", records[0].TraceID, records[0].SpanID)
+	}
+	if got := records[1].Body; got != `["fatal",{"code":90071992547409931235}]` {
+		t.Fatalf("array body = %s", got)
+	}
+	if records[1].TraceID != "" || records[1].SpanID != "" || records[2].TraceID != "" || records[2].SpanID != "" {
+		t.Fatalf("malformed IDs were retained: %+v", records)
+	}
+	if records[1].EventName != "checkout.failed" {
+		t.Fatalf("Datadog event name = %q", records[1].EventName)
+	}
+}
+
+func TestOTLPLogIDsRejectInvalidLengthsAndZeroes(t *testing.T) {
+	records := convertLogs(&collogspb.ExportLogsServiceRequest{
+		ResourceLogs: []*logspb.ResourceLogs{{
+			ScopeLogs: []*logspb.ScopeLogs{{
+				LogRecords: []*logspb.LogRecord{
+					{TraceId: bytes.Repeat([]byte{1}, 15), SpanId: bytes.Repeat([]byte{1}, 8)},
+					{TraceId: make([]byte, 16), SpanId: make([]byte, 8)},
+					{TraceId: bytes.Repeat([]byte{1}, 16), SpanId: bytes.Repeat([]byte{2}, 8)},
+					{
+						TraceId: append(make([]byte, 8), bytes.Repeat([]byte{3}, 8)...),
+						SpanId:  bytes.Repeat([]byte{4}, 8),
+						Attributes: []*commonpb.KeyValue{{
+							Key: "_dd.p.tid",
+							Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{
+								StringValue: "65423412",
+							}},
+						}},
+					},
+				},
+			}},
+		}},
+	})
+	if records[0].TraceID != "" || records[0].SpanID != "0101010101010101" {
+		t.Fatalf("invalid trace length = %+v", records[0])
+	}
+	if records[1].TraceID != "" || records[1].SpanID != "" {
+		t.Fatalf("zero IDs = %+v", records[1])
+	}
+	if records[2].TraceID != "01010101010101010101010101010101" || records[2].SpanID != "0202020202020202" {
+		t.Fatalf("valid IDs = %+v", records[2])
+	}
+	if records[3].TraceID != "00000000654234120303030303030303" || records[3].SpanID != "0404040404040404" {
+		t.Fatalf("Datadog upper trace ID = %+v", records[3])
 	}
 }

@@ -158,7 +158,8 @@ func handleOTLP[Req proto.Message, Resp proto.Message](
 	case contentTypeProtobuf:
 		err = proto.Unmarshal(body, req)
 	case contentTypeJSON:
-		if _, ok := any(req).(*coltracepb.ExportTraceServiceRequest); ok {
+		switch any(req).(type) {
+		case *coltracepb.ExportTraceServiceRequest, *collogspb.ExportLogsServiceRequest:
 			body, err = normalizeOTLPTraceJSON(body)
 		}
 		if err == nil {
@@ -258,6 +259,30 @@ func normalizeOTLPTraceJSON(body []byte) ([]byte, error) {
 					}
 					return nil
 				})
+			})
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = walkJSONObjects(root, "resourceLogs", "resource_logs", func(resourceLogs map[string]any) error {
+		return walkJSONObjects(resourceLogs, "scopeLogs", "scope_logs", func(scopeLogs map[string]any) error {
+			return walkJSONObjects(scopeLogs, "logRecords", "log_records", func(log map[string]any) error {
+				for _, field := range []struct {
+					jsonName  string
+					protoName string
+					size      int
+				}{
+					{jsonName: "traceId", protoName: "trace_id", size: 16},
+					{jsonName: "spanId", protoName: "span_id", size: 8},
+				} {
+					didChange, err := normalizeOTLPJSONIDField(log, field.jsonName, field.protoName, field.size, false)
+					changed = changed || didChange
+					if err != nil {
+						return err
+					}
+				}
+				return nil
 			})
 		})
 	})

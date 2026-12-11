@@ -88,6 +88,7 @@ func NewHandlerWithOptions(otlp *ingest.OTLPHandler, api *query.API, authHandler
 	mux.HandleFunc("GET /api/v1/traces/{trace_id}", authHandler.RequireAuth(api.HandleTraceDetail))
 	mux.HandleFunc("GET /api/v1/traces", authHandler.RequireAuth(api.HandleTraces))
 	mux.HandleFunc("GET /api/v1/metrics", authHandler.RequireAuth(api.HandleMetrics))
+	mux.HandleFunc("GET /api/v1/logs/search", authHandler.RequireAuth(api.HandleLogSearch))
 	mux.HandleFunc("GET /api/v1/logs", authHandler.RequireAuth(api.HandleLogs))
 
 	// Static SPA or fallback status page

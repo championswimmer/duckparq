@@ -1,5 +1,5 @@
 export type TraceRootCondition = "single" | "missing" | "multiple";
-export type TraceRange = "15m" | "1h" | "6h" | "24h" | "7d";
+export type TraceRange = "15m" | "1h" | "6h" | "24h" | "7d" | "30d";
 export type TraceErrorFilter = "" | "true" | "false";
 
 export interface TraceSummary {
@@ -71,6 +71,7 @@ export interface TraceLocation {
   maxElapsedMs: string;
   cursor: string;
   traceID: string;
+  spanID: string;
 }
 
 export const DEFAULT_TRACE_LOCATION: TraceLocation = {
@@ -82,6 +83,7 @@ export const DEFAULT_TRACE_LOCATION: TraceLocation = {
   maxElapsedMs: "",
   cursor: "",
   traceID: "",
+  spanID: "",
 };
 
 const RANGE_MS: Record<TraceRange, number> = {
@@ -90,6 +92,7 @@ const RANGE_MS: Record<TraceRange, number> = {
   "6h": 6 * 60 * 60_000,
   "24h": 24 * 60 * 60_000,
   "7d": 7 * 24 * 60 * 60_000,
+  "30d": 30 * 24 * 60 * 60_000,
 };
 
 export const TRACE_URL_KEYS = [
@@ -101,6 +104,7 @@ export const TRACE_URL_KEYS = [
   "max_elapsed_ms",
   "cursor",
   "trace_id",
+  "span_id",
 ] as const;
 
 export function readTraceLocation(search: string = window.location.search): TraceLocation {
@@ -116,6 +120,7 @@ export function readTraceLocation(search: string = window.location.search): Trac
     maxElapsedMs: params.get("max_elapsed_ms") ?? "",
     cursor: params.get("cursor") ?? "",
     traceID: params.get("trace_id")?.trim().toLowerCase() ?? "",
+    spanID: params.get("span_id")?.trim().toLowerCase() ?? "",
   };
 }
 
@@ -129,6 +134,7 @@ export function writeTraceLocation(params: URLSearchParams, location: TraceLocat
   if (location.maxElapsedMs.trim()) params.set("max_elapsed_ms", location.maxElapsedMs.trim());
   if (location.cursor) params.set("cursor", location.cursor);
   if (location.traceID) params.set("trace_id", location.traceID);
+  if (location.spanID) params.set("span_id", location.spanID);
   return params;
 }
 

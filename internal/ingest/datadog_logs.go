@@ -266,14 +266,14 @@ func normalizeDatadogTextLine(line string, defaults ddLogDefaults, now time.Time
 		attrs = nil
 	}
 	return LogRecord{
-		Timestamp:   now,
-		ServiceName: service,
-		Severity:    "INFO",
+		Timestamp:      now,
+		ServiceName:    service,
+		Severity:       "INFO",
 		SeverityNumber: 9,
-		Body:        line,
-		TraceID:     normalizeDDTraceID(attrs["dd.trace_id"]),
-		SpanID:      normalizeDDSpanID(attrs["dd.span_id"]),
-		Attributes:  attrs,
+		Body:           line,
+		TraceID:        normalizeDDTraceID(attrs["dd.trace_id"]),
+		SpanID:         normalizeDDSpanID(attrs["dd.span_id"]),
+		Attributes:     attrs,
 	}
 }
 
@@ -336,9 +336,9 @@ func normalizeDatadogLogMap(item map[string]any, defaults ddLogDefaults, now tim
 	}
 
 	body := firstNonEmpty(
-		stringifyScalar(item["message"]),
-		stringifyScalar(item["msg"]),
-		stringifyScalar(item["log"]),
+		stringifyLogBody(item["message"]),
+		stringifyLogBody(item["msg"]),
+		stringifyLogBody(item["log"]),
 	)
 
 	for k, v := range item {
@@ -370,6 +370,7 @@ func normalizeDatadogLogMap(item map[string]any, defaults ddLogDefaults, now tim
 		Body:           body,
 		TraceID:        normalizeDDTraceID(rawTraceID),
 		SpanID:         normalizeDDSpanID(rawSpanID),
+		EventName:      firstNonEmpty(stringifyScalar(item["event_name"]), stringifyScalar(item["event.name"])),
 		Attributes:     attrs,
 	}
 }
@@ -509,10 +510,10 @@ func normalizeDDTraceID(raw string) string {
 		return ""
 	}
 	if len(s) == 32 && isHex(s) {
-		return strings.ToLower(s)
+		return canonicalTraceIDBytes(s)
 	}
 	if len(s) == 16 && (strings.HasPrefix(s, "0") || hasHexLetters(s)) && isHex(s) {
-		return "0000000000000000" + strings.ToLower(s)
+		return canonicalTraceIDBytes("0000000000000000" + s)
 	}
 	if id, err := strconv.ParseUint(s, 10, 64); err == nil {
 		if id == 0 {
@@ -520,10 +521,10 @@ func normalizeDDTraceID(raw string) string {
 		}
 		return fmt.Sprintf("%032x", id)
 	}
-	if isHex(s) && len(s) < 32 {
-		return strings.Repeat("0", 32-len(s)) + strings.ToLower(s)
+	if hasHexLetters(s) && isHex(s) && len(s) < 32 {
+		return canonicalTraceIDBytes(strings.Repeat("0", 32-len(s)) + s)
 	}
-	return s
+	return ""
 }
 
 func normalizeDDSpanID(raw string) string {
@@ -532,7 +533,7 @@ func normalizeDDSpanID(raw string) string {
 		return ""
 	}
 	if len(s) == 16 && (strings.HasPrefix(s, "0") || hasHexLetters(s)) && isHex(s) {
-		return strings.ToLower(s)
+		return canonicalSpanIDHex(s)
 	}
 	if id, err := strconv.ParseUint(s, 10, 64); err == nil {
 		if id == 0 {
@@ -540,10 +541,10 @@ func normalizeDDSpanID(raw string) string {
 		}
 		return fmt.Sprintf("%016x", id)
 	}
-	if isHex(s) && len(s) < 16 {
-		return strings.Repeat("0", 16-len(s)) + strings.ToLower(s)
+	if hasHexLetters(s) && isHex(s) && len(s) < 16 {
+		return canonicalSpanIDHex(strings.Repeat("0", 16-len(s)) + s)
 	}
-	return s
+	return ""
 }
 
 func isHex(s string) bool {
@@ -590,6 +591,45 @@ func stringifyScalar(v any) string {
 	default:
 		return fmt.Sprintf("%v", val)
 	}
+}
+
+func stringifyLogBody(v any) string {
+	switch v.(type) {
+	case map[string]any, []any:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return ""
+		}
+		return string(b)
+	default:
+		return stringifyScalar(v)
+	}
+}
+
+func canonicalTraceIDBytes(raw string) string {
+	decoded, err := hex.DecodeString(raw)
+	if err != nil || len(decoded) != 16 {
+		return ""
+	}
+	for _, b := range decoded {
+		if b != 0 {
+			return hex.EncodeToString(decoded)
+		}
+	}
+	return ""
+}
+
+func canonicalSpanIDHex(raw string) string {
+	decoded, err := hex.DecodeString(raw)
+	if err != nil || len(decoded) != 8 {
+		return ""
+	}
+	for _, b := range decoded {
+		if b != 0 {
+			return hex.EncodeToString(decoded)
+		}
+	}
+	return ""
 }
 
 func firstNonEmpty(vals ...string) string {
