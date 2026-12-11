@@ -22,7 +22,7 @@ An *agent key* is a revocable, read-only credential (`dpqa_...`). It is separate
 | Ingest key (`dpq_...`) | Send telemetry (OTLP, Datadog) | Read anything (**401** on query routes and `/mcp`) |
 | Admin session (browser) | Everything | |
 
-Create one in the web UI (**Connect → AI agent access (MCP)**), or with the API using an admin session:
+Create one in the web UI (**Config → Connect → MCP**), or with the API using an admin session:
 
 ```bash
 curl -s -c jar -H 'Content-Type: application/json' $URL/api/v1/auth/login -d '{"password":"<admin password>"}'

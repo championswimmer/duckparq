@@ -74,7 +74,7 @@ make test:e2e
 
 ### Verify a hosted trace end to end
 
-The Connect page's **Quick Verification (curl)** card exports a failed child and
+The **Config → Connect → Ingestion** page's **Quick Verification (curl)** card exports a failed child and
 its root separately. The expected trace ID is
 `0102030405060708090a0b0c0d0e0f10`; open **Traces**, filter by service
 `curl-smoke-child`, and select that ID. The first query can appear after the
@@ -112,7 +112,7 @@ For headless or automated deployments, you can optionally pre-configure the init
 
 ## AI Agent Access (MCP)
 
-`duckparq` exposes a **read-only MCP server** so Claude Code, Codex, agy or any MCP client can query your own instance (services, metrics, logs, traces) from a local agent. Create a revocable read-only *agent key* on the **Connect** page, then:
+`duckparq` exposes a **read-only MCP server** so Claude Code, Codex, agy or any MCP client can query your own instance (services, metrics, logs, traces) from a local agent. Create a revocable read-only *agent key* under **Config → Connect → MCP**, then:
 
 ```bash
 claude mcp add --transport http duckparq https://your-duckparq.example.com/mcp \
