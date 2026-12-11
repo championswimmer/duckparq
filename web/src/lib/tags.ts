@@ -52,7 +52,14 @@ export function useTagQuery() {
     window.history.pushState(null, "", url);
     setQuery(readTagQuery());
   }
-  return { query, select };
+  function clear(replace = false) {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("tag");
+    if (replace) window.history.replaceState(null, "", url);
+    else window.history.pushState(null, "", url);
+    setQuery("");
+  }
+  return { query, select, clear };
 }
 
 export function useTagAxes(active: boolean, revision: number) {
