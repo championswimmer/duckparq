@@ -267,14 +267,24 @@ func convertDatadogTraceChunks(chunks [][]ddSpan) []Span {
 
 	out := make([]Span, 0, total)
 	for _, chunk := range chunks {
+		traceUpper := make(map[uint64]string)
 		for _, s := range chunk {
-			out = append(out, convertDatadogSpan(s))
+			if upper, ok := normalizeDatadogTraceUpper(s.Meta["_dd.p.tid"]); ok {
+				traceUpper[uint64(s.TraceID)] = upper
+			}
+		}
+		for _, s := range chunk {
+			upper := s.Meta["_dd.p.tid"]
+			if _, ok := normalizeDatadogTraceUpper(upper); !ok {
+				upper = traceUpper[uint64(s.TraceID)]
+			}
+			out = append(out, convertDatadogSpan(s, upper))
 		}
 	}
 	return out
 }
 
-func convertDatadogSpan(s ddSpan) Span {
+func convertDatadogSpan(s ddSpan, traceUpper string) Span {
 	attrs := maps.Clone(s.Meta)
 	if attrs == nil && (len(s.Metrics) > 0 || s.Resource != "" || s.Type != "") {
 		attrs = make(map[string]string, len(s.Metrics)+2)
@@ -319,7 +329,7 @@ func convertDatadogSpan(s ddSpan) Span {
 	}
 
 	return Span{
-		TraceID:       formatDatadogTraceID(uint64(s.TraceID), s.Meta["_dd.p.tid"]),
+		TraceID:       formatDatadogTraceID(uint64(s.TraceID), traceUpper),
 		SpanID:        fmt.Sprintf("%016x", uint64(s.SpanID)),
 		ParentSpanID:  parentID,
 		ServiceName:   firstNonEmpty(s.Service, "unknown"),
@@ -335,14 +345,18 @@ func convertDatadogSpan(s ddSpan) Span {
 }
 
 func formatDatadogTraceID(low uint64, upperHex string) string {
-	upper := strings.ToLower(strings.TrimSpace(upperHex))
-	if upper != "" && isHex(upper) && len(upper) <= 16 {
-		if len(upper) < 16 {
-			upper = strings.Repeat("0", 16-len(upper)) + upper
-		}
+	if upper, ok := normalizeDatadogTraceUpper(upperHex); ok {
 		return fmt.Sprintf("%s%016x", upper, low)
 	}
 	return fmt.Sprintf("%032x", low)
+}
+
+func normalizeDatadogTraceUpper(value string) (string, bool) {
+	upper := strings.ToLower(strings.TrimSpace(value))
+	if upper == "" || len(upper) > 16 || !isHex(upper) {
+		return "", false
+	}
+	return strings.Repeat("0", 16-len(upper)) + upper, true
 }
 
 func mapDatadogSpanKind(spanKindMeta, spanType string) string {

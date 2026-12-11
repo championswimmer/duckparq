@@ -72,7 +72,7 @@ func TestDatadogTracesMsgPackAndJSON(t *testing.T) {
 				},
 			},
 			{
-				"trace_id":  uint64(42),
+				"trace_id":  uint64(0x1234567890abcdef),
 				"span_id":   uint64(0x2222),
 				"parent_id": uint64(0x1111),
 				"name":      "pg.query",
@@ -89,6 +89,30 @@ func TestDatadogTracesMsgPackAndJSON(t *testing.T) {
 				"metrics": map[string]float64{
 					"db.rows": 0,
 				},
+			},
+		},
+		{
+			{
+				"trace_id":  uint64(42),
+				"span_id":   uint64(0x3333),
+				"parent_id": uint64(0),
+				"name":      "http.request",
+				"resource":  "GET /health",
+				"service":   "health-api",
+				"type":      "web",
+				"start":     int64(1700000001_000_000_000),
+				"duration":  int64(2_000_000),
+			},
+			{
+				"trace_id":  uint64(42),
+				"span_id":   uint64(0x4444),
+				"parent_id": uint64(0x3333),
+				"name":      "cache.get",
+				"resource":  "health:status",
+				"service":   "health-cache",
+				"type":      "cache",
+				"start":     int64(1700000001_001_000_000),
+				"duration":  int64(500_000),
 			},
 		},
 	}
@@ -144,8 +168,8 @@ func TestDatadogTracesMsgPackAndJSON(t *testing.T) {
 			if err := buf.Flush(t.Context()); err != nil {
 				t.Fatalf("buf.Flush: %v", err)
 			}
-			if len(flusher.spans) != 2 {
-				t.Fatalf("got %d spans, want 2", len(flusher.spans))
+			if len(flusher.spans) != 4 {
+				t.Fatalf("got %d spans, want 4", len(flusher.spans))
 			}
 
 			s0 := flusher.spans[0]
@@ -166,14 +190,23 @@ func TestDatadogTracesMsgPackAndJSON(t *testing.T) {
 			}
 
 			s1 := flusher.spans[1]
-			if s1.TraceID != "0000000000000000000000000000002a" {
-				t.Fatalf("s1.TraceID = %q, want zero-padded 32-char hex", s1.TraceID)
+			if s1.TraceID != "65423412000000001234567890abcdef" {
+				t.Fatalf("s1.TraceID = %q, want chunk 128-bit trace ID", s1.TraceID)
 			}
 			if s1.SpanID != "0000000000002222" || s1.ParentSpanID != "0000000000001111" {
 				t.Fatalf("s1 span/parent = %q / %q", s1.SpanID, s1.ParentSpanID)
 			}
 			if s1.Kind != "CLIENT" || s1.StatusCode != "ERROR" || s1.StatusMessage != "connection reset" {
 				t.Fatalf("unexpected s1: %+v", s1)
+			}
+
+			s2, s3 := flusher.spans[2], flusher.spans[3]
+			if s2.TraceID != "0000000000000000000000000000002a" ||
+				s3.TraceID != "0000000000000000000000000000002a" {
+				t.Fatalf("unexpected 64-bit trace IDs: %q / %q", s2.TraceID, s3.TraceID)
+			}
+			if s2.ParentSpanID != "" || s3.ParentSpanID != "0000000000003333" {
+				t.Fatalf("unexpected 64-bit parentage: %q / %q", s2.ParentSpanID, s3.ParentSpanID)
 			}
 		})
 	}

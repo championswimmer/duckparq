@@ -6,7 +6,9 @@ import (
 	"compress/gzip"
 	"compress/zlib"
 	"context"
+	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -292,6 +294,180 @@ func TestHandleTraces(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHandleTracesJSONStandardHexIDsPreserveTrace(t *testing.T) {
+	h, buf, flusher := newTestHandlerAndFlusher()
+	const (
+		traceID       = "0102030405060708090a0b0c0d0e0f10"
+		rootSpanID    = "1112131415161718"
+		childSpanID   = "2122232425262728"
+		linkedTraceID = "a1a2a3a4a5a6a7a8b1b2b3b4b5b6b7b8"
+		linkedSpanID  = "3132333435363738"
+	)
+	exports := []string{
+		fmt.Sprintf(`{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"worker"}}]},"scopeSpans":[{"scope":{"name":"http-client","version":"1.2.3","attributes":[{"key":"scope.attr","value":{"stringValue":"yes"}}]},"spans":[{"traceId":%q,"spanId":%q,"parentSpanId":%q,"traceState":"vendor=value","name":"db.query","kind":3,"startTimeUnixNano":"1700000000010000000","endTimeUnixNano":"1700000000030000000","status":{"code":2,"message":"query failed"},"attributes":[{"key":"db.system","value":{"stringValue":"postgres"}}],"events":[{"timeUnixNano":"1700000000020000000","name":"retry","attributes":[{"key":"attempt","value":{"intValue":"1"}}]}],"links":[{"traceId":%q,"spanId":%q,"traceState":"link=value","attributes":[{"key":"link.kind","value":{"stringValue":"follows_from"}}]}]}]}]}]}`,
+			traceID, childSpanID, rootSpanID, linkedTraceID, linkedSpanID),
+		fmt.Sprintf(`{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"frontend"}}]},"scopeSpans":[{"spans":[{"traceId":%q,"spanId":%q,"name":"GET /orders","kind":2,"startTimeUnixNano":"1700000000000000000","endTimeUnixNano":"1700000000040000000","status":{"code":1}}]}]}]}`,
+			traceID, rootSpanID),
+	}
+
+	for i, payload := range exports {
+		body := []byte(payload)
+		if i == 0 {
+			body = gzipCompress(t, body)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/v1/traces", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if i == 0 {
+			req.Header.Set("Content-Encoding", "gzip")
+		}
+		rec := httptest.NewRecorder()
+		h.HandleTraces(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("export %d status = %d, want 200 (%s)", i, rec.Code, rec.Body.String())
+		}
+	}
+	if err := buf.Flush(t.Context()); err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+	if len(flusher.spans) != 2 {
+		t.Fatalf("got %d spans, want 2", len(flusher.spans))
+	}
+
+	child := flusher.spans[0]
+	if child.TraceID != traceID || child.SpanID != childSpanID || child.ParentSpanID != rootSpanID {
+		t.Fatalf("unexpected child identity: %+v", child)
+	}
+	if child.ServiceName != "worker" || child.Name != "db.query" || child.Kind != "CLIENT" ||
+		child.StatusCode != "ERROR" || child.StatusMessage != "query failed" ||
+		child.TraceState != "vendor=value" {
+		t.Fatalf("unexpected child fields: %+v", child)
+	}
+	if child.ScopeName != "http-client" || child.ScopeVersion != "1.2.3" ||
+		child.Attributes["scope.attr"] != "yes" || child.Attributes["db.system"] != "postgres" {
+		t.Fatalf("unexpected child scope/attributes: %+v", child)
+	}
+	if child.DurationMs != 20 || !child.StartTime.Equal(time.Unix(0, 1700000000010000000).UTC()) {
+		t.Fatalf("unexpected child timing: %+v", child)
+	}
+	if len(child.Events) != 1 || child.Events[0].Name != "retry" || child.Events[0].Attributes["attempt"] != "1" {
+		t.Fatalf("unexpected child events: %+v", child.Events)
+	}
+	if len(child.Links) != 1 || child.Links[0].TraceID != linkedTraceID ||
+		child.Links[0].SpanID != linkedSpanID || child.Links[0].TraceState != "link=value" ||
+		child.Links[0].Attributes["link.kind"] != "follows_from" {
+		t.Fatalf("unexpected child links: %+v", child.Links)
+	}
+
+	root := flusher.spans[1]
+	if root.TraceID != traceID || root.SpanID != rootSpanID || root.ParentSpanID != "" ||
+		root.ServiceName != "frontend" || root.StatusCode != "OK" {
+		t.Fatalf("unexpected root span: %+v", root)
+	}
+}
+
+func TestConvertTracesPreservesCollectorDatadogTraceMetadata(t *testing.T) {
+	traceID := append(make([]byte, 8), []byte{0x12, 0x34, 0x56, 0x78, 0x90, 0xab, 0xcd, 0xef}...)
+	spans := convertTraces(&coltracepb.ExportTraceServiceRequest{
+		ResourceSpans: []*tracepb.ResourceSpans{{
+			ScopeSpans: []*tracepb.ScopeSpans{{
+				Spans: []*tracepb.Span{{
+					TraceId: traceID,
+					SpanId:  []byte{1, 2, 3, 4, 5, 6, 7, 8},
+					Name:    "dd.operation",
+					Status:  &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR},
+					Attributes: []*commonpb.KeyValue{
+						strAttr("_dd.p.tid", "6542341200000000"),
+						strAttr("error.message", "collector child failed"),
+					},
+				}},
+			}},
+		}},
+	})
+	if len(spans) != 1 {
+		t.Fatalf("got %d spans, want 1", len(spans))
+	}
+	if spans[0].TraceID != "65423412000000001234567890abcdef" {
+		t.Fatalf("TraceID = %q, want Datadog 128-bit trace ID", spans[0].TraceID)
+	}
+	if spans[0].StatusMessage != "collector child failed" {
+		t.Fatalf("StatusMessage = %q, want preserved error.message", spans[0].StatusMessage)
+	}
+}
+
+func TestHandleTracesRejectsMalformedIdentityEncodings(t *testing.T) {
+	const (
+		validTrace = "0102030405060708090a0b0c0d0e0f10"
+		validSpan  = "1112131415161718"
+	)
+	badTrace := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 15))
+	badSpan := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 7))
+	cases := []struct {
+		name     string
+		traceID  string
+		spanID   string
+		parentID string
+		links    string
+	}{
+		{name: "base64 trace wrong length", traceID: badTrace, spanID: validSpan},
+		{name: "base64 span wrong length", traceID: validTrace, spanID: badSpan},
+		{name: "base64 parent wrong length", traceID: validTrace, spanID: validSpan, parentID: badSpan},
+		{name: "malformed hex characters", traceID: "g102030405060708090a0b0c0d0e0f10", spanID: validSpan},
+		{name: "link trace wrong length", traceID: validTrace, spanID: validSpan, links: fmt.Sprintf(`"links":[{"traceId":%q,"spanId":%q}],`, badTrace, validSpan)},
+		{name: "link span wrong length", traceID: validTrace, spanID: validSpan, links: fmt.Sprintf(`"links":[{"traceId":%q,"spanId":%q}],`, validTrace, badSpan)},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, buf, _ := newTestHandlerAndFlusher()
+			parent := ""
+			if tc.parentID != "" {
+				parent = fmt.Sprintf(`,"parentSpanId":%q`, tc.parentID)
+			}
+			payload := fmt.Sprintf(
+				`{"resourceSpans":[{"scopeSpans":[{"spans":[{%s"traceId":%q,"spanId":%q%s,"name":"bad"}]}]}]}`,
+				tc.links, tc.traceID, tc.spanID, parent,
+			)
+			req := httptest.NewRequest(http.MethodPost, "/v1/traces", strings.NewReader(payload))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.HandleTraces(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body = %s", rec.Code, rec.Body.String())
+			}
+			if buf.Len() != 0 {
+				t.Fatalf("malformed identity buffered %d records", buf.Len())
+			}
+		})
+	}
+
+	t.Run("protobuf decoded lengths", func(t *testing.T) {
+		h, buf, _ := newTestHandlerAndFlusher()
+		payload, err := proto.Marshal(&coltracepb.ExportTraceServiceRequest{
+			ResourceSpans: []*tracepb.ResourceSpans{{
+				ScopeSpans: []*tracepb.ScopeSpans{{
+					Spans: []*tracepb.Span{{
+						TraceId: bytes.Repeat([]byte{1}, 15),
+						SpanId:  bytes.Repeat([]byte{2}, 8),
+					}},
+				}},
+			}},
+		})
+		if err != nil {
+			t.Fatalf("marshal protobuf: %v", err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/v1/traces", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/x-protobuf")
+		rec := httptest.NewRecorder()
+		h.HandleTraces(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400; body = %s", rec.Code, rec.Body.String())
+		}
+		if buf.Len() != 0 {
+			t.Fatalf("malformed protobuf identity buffered %d records", buf.Len())
+		}
+	})
 }
 
 func TestHandleMetrics(t *testing.T) {
@@ -747,7 +923,13 @@ func TestHandleOTLPConcurrent(t *testing.T) {
 			{
 				Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{strAttr("service.name", "conc-svc")}},
 				ScopeSpans: []*tracepb.ScopeSpans{
-					{Spans: []*tracepb.Span{{TraceId: []byte{1, 2, 3, 4}, SpanId: []byte{5, 6}, Name: "op"}}},
+					{Spans: []*tracepb.Span{
+						{
+							TraceId: []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+							SpanId:  []byte{1, 2, 3, 4, 5, 6, 7, 8},
+							Name:    "op",
+						},
+					}},
 				},
 			},
 		},
@@ -1162,7 +1344,11 @@ func TestHandleOTLPDeflateZstdAndBackpressure(t *testing.T) {
 		oneTrace := encodeOTLPRequest(t, &coltracepb.ExportTraceServiceRequest{
 			ResourceSpans: []*tracepb.ResourceSpans{{
 				ScopeSpans: []*tracepb.ScopeSpans{{
-					Spans: []*tracepb.Span{{TraceId: []byte{1}, SpanId: []byte{2}, Name: "s1"}},
+					Spans: []*tracepb.Span{{
+						TraceId: []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+						SpanId:  []byte{1, 2, 3, 4, 5, 6, 7, 8},
+						Name:    "s1",
+					}},
 				}},
 			}},
 		}, wireCases[0])

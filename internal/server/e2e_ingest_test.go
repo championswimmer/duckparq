@@ -632,7 +632,7 @@ func TestE2ECollectionParityIngestAuthCORSAndParquetReadBack(t *testing.T) {
 	// 8. Also ingest recent signals (within Retention=1h) alongside older ones to test time-window filtering and maintenance retention.
 	hotTraceJSON := fmt.Sprintf(`{
 		"resourceSpans": [{"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "hot-live-svc"}}]},
-		"scopeSpans": [{"spans": [{"traceId": "MDAwMDAwMDAwMDAwMDAwMQ==", "spanId": "MDAwMDAwMDAwMQ==", "name": "hot-op", "startTimeUnixNano": "%d", "endTimeUnixNano": "%d"}]}]}]
+		"scopeSpans": [{"spans": [{"traceId": "MDAwMDAwMDAwMDAwMDAwMQ==", "spanId": "MDAwMDAwMDE=", "name": "hot-op", "startTimeUnixNano": "%d", "endTimeUnixNano": "%d"}]}]}]
 	}`, tsHot.UnixNano(), tsHot.Add(time.Millisecond).UnixNano())
 	if c, _, b = h.doReq(t, http.MethodPost, "/v1/traces", []byte(hotTraceJSON), map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + envKey}); c != http.StatusOK {
 		t.Fatalf("POST hot /v1/traces = %d: %s", c, string(b))
