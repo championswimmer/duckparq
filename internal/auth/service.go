@@ -29,6 +29,8 @@ const (
 	agentKeyTokenPrefix      = "dpqa_"
 	agentKeyDisplayPrefixLen = 12
 	maxAgentKeyNameLen       = 128
+
+	envKeyFingerprintLen = 8
 )
 
 // Service coordinates single-admin onboarding, env-var bootstrapping, login, sessions,
@@ -264,6 +266,35 @@ func matchesEnvDigest(sum [sha256.Size]byte, digests [][]byte) bool {
 		matched |= subtle.ConstantTimeCompare(sum[:], d)
 	}
 	return matched == 1
+}
+
+// EnvKey describes a static environment-configured API key without exposing it.
+// Fingerprint is the first 8 hex chars of the token's SHA-256 digest, which the
+// operator can reproduce with `printf %s "$TOKEN" | sha256sum | cut -c1-8`.
+type EnvKey struct {
+	Fingerprint string `json:"fingerprint"`
+}
+
+func envKeyInfos(digests [][]byte) []EnvKey {
+	out := make([]EnvKey, 0, len(digests))
+	for _, d := range digests {
+		out = append(out, EnvKey{Fingerprint: hex.EncodeToString(d)[:envKeyFingerprintLen]})
+	}
+	return out
+}
+
+// EnvIngestKeys lists the environment-configured ingest keys by fingerprint only.
+func (s *Service) EnvIngestKeys() []EnvKey {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return envKeyInfos(s.envIngestKeyDigests)
+}
+
+// EnvAgentKeys lists the environment-configured agent keys by fingerprint only.
+func (s *Service) EnvAgentKeys() []EnvKey {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return envKeyInfos(s.envAgentKeyDigests)
 }
 
 // EnvIngestKeyCount returns the number of unique environment-configured ingest keys.

@@ -347,6 +347,7 @@ func (h *Handler) HandleListIngestKeys(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"keys":        keys,
 		"envKeyCount": h.service.EnvIngestKeyCount(),
+		"envKeys":     h.service.EnvIngestKeys(),
 	})
 }
 
@@ -414,6 +415,7 @@ func (h *Handler) HandleListAgentKeys(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"keys":        keys,
 		"envKeyCount": h.service.EnvAgentKeyCount(),
+		"envKeys":     h.service.EnvAgentKeys(),
 	})
 }
 
