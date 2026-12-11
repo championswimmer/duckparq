@@ -27,6 +27,12 @@ import { Login } from "./pages/Login";
 import { type AuthStatus, fetchAuthStatus, logoutAdmin } from "./lib/auth";
 import { BrandMark } from "./components/BrandMark";
 import { ThemeToggle } from "./components/ThemeToggle";
+import {
+  DEFAULT_TRACE_LOCATION,
+  readTraceLocation,
+  writeTraceLocation,
+  type TraceLocation,
+} from "./lib/traces";
 
 type Tab = "dashboards" | "traces" | "metrics" | "logs" | "services" | "connect";
 
@@ -54,8 +60,9 @@ export function App() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [envWarningDismissed, setEnvWarningDismissed] = useState(false);
   const [tagRevision, setTagRevision] = useState(0);
+  const [traceLocation, setTraceLocation] = useState<TraceLocation>(readTraceLocation);
   const refreshTags = () => setTagRevision((revision) => revision + 1);
-  const { query, select } = useTagQuery();
+  const { query, select, clear: clearTagQuery } = useTagQuery();
   const tagAxes = useTagAxes(Boolean(auth?.authenticated), tagRevision);
   const requestSeqRef = useRef(0);
 
@@ -63,6 +70,7 @@ export function App() {
     const onPopState = () => {
       setTab(readTab());
       setDashboardID(readDashboardID());
+      setTraceLocation(readTraceLocation());
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -76,6 +84,33 @@ export function App() {
     window.history.pushState(null, "", url);
     setTab(nextTab);
     setDashboardID(nextDashboardID);
+  }
+
+  function navigateTrace(nextLocation: TraceLocation) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", "traces");
+    url.searchParams.delete("dashboard");
+    writeTraceLocation(url.searchParams, nextLocation);
+    window.history.pushState(null, "", url);
+    setTab("traces");
+    setDashboardID(null);
+    setTraceLocation(nextLocation);
+  }
+
+  function selectServiceTag(axis: string, value: string) {
+    if (traceLocation.cursor) {
+      const url = new URL(window.location.href);
+      const location = { ...traceLocation, cursor: "" };
+      writeTraceLocation(url.searchParams, location);
+      window.history.replaceState(null, "", url);
+      setTraceLocation(location);
+    }
+    select(axis, value);
+  }
+
+  function clearTraceFilters() {
+    navigateTrace({ ...DEFAULT_TRACE_LOCATION });
+    clearTagQuery(true);
   }
 
   const refreshHealth = useCallback(async (seq: number) => {
@@ -268,7 +303,7 @@ export function App() {
             </button>
           </div>
         </div>
-        <TagFilters axes={tagAxes.axes} query={query} select={select} />
+        <TagFilters axes={tagAxes.axes} query={query} select={selectServiceTag} />
         {tagAxes.error && <p role="alert" className="mx-auto max-w-7xl px-4 pb-2 text-xs text-dp-err-ink">
           Unable to load tag filters. <button className="underline" onClick={refreshTags}>Retry</button>
         </p>}
@@ -318,7 +353,15 @@ export function App() {
             />
           )
         )}
-        {tab === "traces" && <Traces />}
+        {tab === "traces" && (
+          <Traces
+            location={traceLocation}
+            tagQuery={query}
+            onLocationChange={navigateTrace}
+            onClearFilters={clearTraceFilters}
+            onConnect={() => navigate("connect")}
+          />
+        )}
         {tab === "metrics" && <Metrics />}
         {tab === "logs" && <Logs />}
         {tab === "services" && <Services key={query} axes={tagAxes.axes} query={query} revision={tagRevision} refresh={refreshTags} />}
