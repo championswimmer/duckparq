@@ -133,7 +133,7 @@ Status tones provide clear operational signal contrast while remaining cohesive 
 | Token Group | Dark Mode | Light Mode | Usage |
 | :--- | :--- | :--- | :--- |
 | `--dp-shadow-card` / `--dp-shadow-modal` | `none` / `none` | `0 1px 2px rgba(17, 24, 36, 0.06)` / `0 1px 3px rgba(17, 24, 36, 0.08)` | Hairline light-mode card & modal elevation (`shadow-dp-card` / `shadow-dp-modal`) |
-| `--dp-radius-{sm,md,lg,xl,pill}` | `6px`, `8px`, `12px`, `16px`, `999px` | `6px`, `8px`, `12px`, `16px`, `999px` | Shared corner radii across `site/` and `web/` |
+| `--dp-radius-{xs,sm,md,lg,xl,pill}` | `2px`, `4px`, `6px`, `8px`, `8px`, `999px` | `2px`, `4px`, `6px`, `8px`, `8px`, `999px` | Shared corner radii across `site/` and `web/` |
 | `--dp-transition-fast` | `140ms ease` | `140ms ease` | Hover & border transitions |
 
 ---
@@ -193,6 +193,6 @@ In `web/src/index.css` (Tailwind v4 with `@tailwindcss/vite`), import `./tokens.
 }
 ```
 
-Shared `@layer components` primitives in `web/src/index.css` (`.dp-card`, `.dp-modal-card`, `.dp-input`, `.dp-btn-primary`, `.dp-btn-secondary`, `.dp-eyebrow`, `.dp-label`, `.dp-code-chip`, `.dp-alert-err`, `.dp-alert-warn`) build on these tokens so pages do not duplicate class strings or raw shadow values.
+Shared `@layer components` primitives in `web/src/index.css` (`.dp-toolbar`, `.dp-stat-strip`, `.dp-section-head`, `.dp-empty`, `.dp-card`, `.dp-inspector`, `.dp-modal-card`, `.dp-input`, `.dp-btn-primary`, `.dp-btn-secondary`, `.dp-eyebrow`, `.dp-label`, `.dp-code-chip`, `.dp-alert-err`, `.dp-alert-warn`) build on these tokens so pages do not duplicate class strings or raw shadow values.
 
 > **Why `@theme inline`?** Standard `@theme` emits static variable copies at `:root`, which breaks runtime overrides when `[data-theme="light"]` changes the underlying `--dp-*` variables. `@theme inline` inlines `var(--dp-*)` directly into utility classes so theme toggles take effect instantaneously.

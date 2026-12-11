@@ -109,14 +109,14 @@ export function TimeSeriesChart({
   }, [data, series, height, unit, theme]);
 
   return (
-    <div className={framed ? "dp-card p-5" : undefined}>
+    <div className={framed ? "dp-card p-4" : undefined}>
       {framed && (
-        <div className="mb-3 flex items-baseline justify-between gap-3">
+        <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-dp-subtle pb-2.5">
           <div>
             <h3 className="text-sm font-semibold tracking-tight text-dp-heading">{title}</h3>
             {subtitle && <p className="mt-0.5 text-xs text-dp-muted">{subtitle}</p>}
           </div>
-          <span className="shrink-0 rounded-md border border-dp-subtle bg-dp-inset px-2 py-0.5 font-mono text-[11px] text-dp-mist-ink">
+          <span className="shrink-0 font-mono text-[11px] text-dp-muted">
             uPlot · {unit || "series"}
           </span>
         </div>

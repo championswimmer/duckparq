@@ -62,7 +62,7 @@ export function Login({ onAuthenticated }: LoginProps) {
         {error && (
           <div
             role="alert"
-            className="dp-alert-err mt-4 flex items-start gap-2 rounded-lg px-3 py-2.5"
+            className="dp-alert-err mt-4 flex items-start gap-2 px-3 py-2.5"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-dp-err" />
             <span>{error}</span>

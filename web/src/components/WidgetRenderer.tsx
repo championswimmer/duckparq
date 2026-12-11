@@ -61,7 +61,7 @@ export function WidgetRenderer({ input, range, tags, revision = 0, actions, onSe
 
   return (
     <div className="dp-card flex h-full min-h-64 flex-col p-4">
-      <div className="mb-3 flex items-start justify-between gap-3">
+      <div className="mb-3 flex items-start justify-between gap-3 border-b border-dp-subtle pb-2.5">
         <div className="min-w-0">
           <h2 className="truncate text-sm font-semibold text-dp-heading">{input.title}</h2>
           <p className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-dp-muted">
@@ -153,7 +153,7 @@ function TableWidget({ result }: { result: TopResult }) {
               </span>
               <span className="font-mono tabular-nums text-dp-secondary">{formatNumber(row.value)}</span>
             </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-dp-inset">
+            <div className="h-1.5 overflow-hidden rounded-[2px] bg-dp-inset">
               <div
                 className={row.name === "(untagged)" ? "h-full bg-dp-muted" : "h-full bg-dp-mist-ink"}
                 style={{ width: `${Math.max(2, (Math.abs(row.value) / max) * 100)}%` }}
@@ -195,7 +195,7 @@ function ErrorState({ message, retry }: { message: string; retry: () => void }) 
       <button
         type="button"
         onClick={retry}
-        className="mt-3 rounded-md border border-dp-default px-3 py-1.5 text-xs hover:bg-dp-elevated"
+        className="dp-btn-secondary mt-3"
       >
         Retry
       </button>

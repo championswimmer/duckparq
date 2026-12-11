@@ -24,8 +24,8 @@ import {
 import { setAppRoute } from "../lib/navigation";
 import type { TraceRange } from "../lib/traces";
 
-const fieldClass = "dp-input rounded-md";
-const secondaryButton = "dp-btn-secondary rounded-md";
+const fieldClass = "dp-input";
+const secondaryButton = "dp-btn-secondary";
 
 interface Props {
   location: LogLocation;
@@ -155,7 +155,7 @@ export function Logs({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="dp-eyebrow">
-            04 // Structured Logs
+            Investigate · Logs
           </p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-dp-heading">Logs Explorer</h1>
           <p className="mt-1 flex items-center gap-1.5 font-mono text-[10px] tabular-nums text-dp-muted">
@@ -190,7 +190,7 @@ export function Logs({
         </div>
       </div>
 
-      <form onSubmit={submit} aria-label="Log filters" className="dp-card p-3">
+      <form onSubmit={submit} aria-label="Log filters" className="dp-toolbar">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
           <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-2">
             Time range
@@ -231,7 +231,7 @@ export function Logs({
             Event name
             <input className={fieldClass} value={draft.eventName} onChange={(event) => setDraft((current) => ({ ...current, eventName: event.target.value }))} placeholder="exception" />
           </label>
-          <button type="submit" className="inline-flex items-center justify-center gap-2 self-end rounded-md bg-dp-cta px-3 py-2.5 text-sm font-semibold text-dp-cta-ink hover:bg-dp-cta-hover lg:col-span-1">
+          <button type="submit" className="dp-btn-primary self-end py-2 lg:col-span-1">
             <Search className="h-4 w-4" />
             <span className="sr-only">Apply filters</span>
           </button>
@@ -262,8 +262,8 @@ export function Logs({
         />
       )}
 
-      <div className="dp-card overflow-hidden">
-        <div className="flex items-center justify-between border-b border-dp-subtle px-4 py-3">
+      <div className="min-w-0">
+        <div className="dp-section-head">
           <div>
             <h2 className="text-sm font-semibold text-dp-heading">Log results</h2>
             <p className="font-mono text-[10px] text-dp-muted">
@@ -283,7 +283,7 @@ export function Logs({
         {error ? (
           <StatePanel title="Logs could not be loaded" description={error} tone="error" action="Retry" onAction={() => setRevision((value) => value + 1)} />
         ) : !result ? (
-          <div role="status" className="flex items-center justify-center gap-2 px-6 py-16 text-sm text-dp-secondary">
+          <div role="status" className="flex items-center justify-center gap-2 border-b border-dp-subtle px-6 py-16 text-sm text-dp-secondary">
             <RefreshCw className="h-4 w-4 animate-spin" />
             Loading logs…
           </div>
@@ -301,7 +301,7 @@ export function Logs({
           />
         )}
         {result?.next_cursor && (
-          <div className="flex justify-end border-t border-dp-subtle px-4 py-3">
+          <div className="flex justify-end border-b border-dp-subtle py-3">
             <button
               type="button"
               className={secondaryButton}
@@ -347,9 +347,9 @@ function LogTable({ logs, selectedID, onOpen }: { logs: LogRecord[]; selectedID:
     }
   }
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto border-b border-dp-subtle">
       <table className="w-full min-w-[820px] text-left text-sm">
-        <thead className="border-b border-dp-subtle bg-dp-inset/50 font-mono text-[10px] uppercase tracking-wide text-dp-muted">
+        <thead className="border-b border-dp-subtle bg-dp-inset/40 font-mono text-[10px] uppercase tracking-wide text-dp-muted">
           <tr>
             <th className="px-4 py-2.5 font-medium">Time UTC</th>
             <th className="px-4 py-2.5 font-medium">Severity</th>
@@ -388,8 +388,8 @@ function LogTable({ logs, selectedID, onOpen }: { logs: LogRecord[]; selectedID:
 
 function LogInspector({ log, onClose, onOpenTrace }: { log: LogRecord; onClose: () => void; onOpenTrace: () => void }) {
   return (
-    <section aria-label="Log inspector" className="overflow-hidden rounded-xl border border-dp-strong bg-dp-surface">
-      <div className="flex items-start justify-between gap-3 border-b border-dp-subtle px-4 py-3">
+    <section aria-label="Log inspector" className="dp-inspector">
+      <div className="flex items-start justify-between gap-3 border-b border-dp-subtle bg-dp-inset/50 px-4 py-3">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-wide text-dp-mist-ink">Selected log</p>
           <h2 className="mt-1 text-sm font-semibold text-dp-heading">{log.service_name} · {log.event_name || "log event"}</h2>
@@ -399,9 +399,9 @@ function LogInspector({ log, onClose, onOpenTrace }: { log: LogRecord; onClose: 
       <div className="grid gap-5 p-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div>
           <h3 className="font-mono text-[10px] uppercase tracking-wide text-dp-muted">Full body</h3>
-          <pre className="mt-2 max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded-md border border-dp-subtle bg-dp-inset p-3 font-mono text-xs leading-relaxed text-dp-primary">{prettyBody(log.body)}</pre>
+          <pre className="mt-2 max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded border border-dp-subtle bg-dp-inset p-3 font-mono text-xs leading-relaxed text-dp-primary">{prettyBody(log.body)}</pre>
         </div>
-        <dl className="space-y-3 text-xs">
+        <dl className="space-y-2.5 text-xs">
           <Detail label="Event time" value={`${log.timestamp} UTC`} />
           <Detail label="Observed time" value={log.observed_timestamp ? `${log.observed_timestamp} UTC` : "not recorded"} />
           <Detail label="Severity" value={`${log.severity}${log.severity_number ? ` (${log.severity_number})` : ""}`} />
@@ -418,7 +418,7 @@ function LogInspector({ log, onClose, onOpenTrace }: { log: LogRecord; onClose: 
       <div className="border-t border-dp-subtle px-4 py-3">
         <h3 className="font-mono text-[10px] uppercase tracking-wide text-dp-muted">Attributes</h3>
         {log.attributes && Object.keys(log.attributes).length > 0 ? (
-          <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+          <dl className="mt-2 grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
             {Object.entries(log.attributes).map(([key, value]) => <Detail key={key} label={key} value={value} />)}
           </dl>
         ) : <p className="mt-2 text-xs text-dp-muted">No attributes collected.</p>}
@@ -429,7 +429,7 @@ function LogInspector({ log, onClose, onOpenTrace }: { log: LogRecord; onClose: 
 
 function Detail({ label, value, copy = false }: { label: string; value: string; copy?: boolean }) {
   return (
-    <div className="min-w-0 rounded border border-dp-subtle bg-dp-inset/40 px-2.5 py-2">
+    <div className="min-w-0 border-b border-dp-subtle pb-2">
       <dt className="font-mono text-[9px] uppercase tracking-wide text-dp-muted">{label}</dt>
       <dd className="mt-1 flex items-start gap-1.5 break-all font-mono text-[11px] text-dp-secondary">
         <span className="min-w-0">{value || "not recorded"}</span>
@@ -447,7 +447,7 @@ function Severity({ value }: { value: string }) {
 
 function StatePanel({ title, description, action, onAction, tone = "default" }: { title: string; description: string; action: string; onAction: () => void; tone?: "default" | "error" }) {
   return (
-    <div role={tone === "error" ? "alert" : "status"} className="px-6 py-14 text-center">
+    <div role={tone === "error" ? "alert" : "status"} className="border-b border-dp-subtle px-6 py-14 text-center">
       <Search className={`mx-auto h-7 w-7 ${tone === "error" ? "text-dp-err-ink" : "text-dp-muted"}`} />
       <h3 className="mt-3 text-sm font-semibold text-dp-heading">{title}</h3>
       <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-dp-secondary">{description}</p>

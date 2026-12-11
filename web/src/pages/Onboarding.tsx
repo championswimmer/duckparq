@@ -59,13 +59,13 @@ export function Onboarding({ onAuthenticated, onAlreadyInitialized }: Onboarding
               <p className="text-xs text-dp-secondary">Single-admin observability workspace</p>
             </div>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-dp-warn-border bg-dp-butter-soft px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-dp-warn-ink">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded border border-dp-warn-border bg-dp-butter-soft px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-dp-warn-ink">
             <ShieldCheck className="h-3 w-3" />
             Setup
           </span>
         </div>
 
-        <p className="mt-4 rounded-xl border border-dp-subtle bg-dp-inset px-3.5 py-2.5 text-xs leading-relaxed text-dp-secondary">
+        <p className="mt-4 border-y border-dp-subtle py-3 text-xs leading-relaxed text-dp-secondary">
           Trust-on-First-Use: set your admin password once to claim this instance. Your password is
           salted and hashed with Argon2id in the local database and is never stored in plaintext.
         </p>
@@ -73,7 +73,7 @@ export function Onboarding({ onAuthenticated, onAlreadyInitialized }: Onboarding
         {error && (
           <div
             role="alert"
-            className="dp-alert-err mt-4 flex items-start gap-2 rounded-lg px-3 py-2.5"
+            className="dp-alert-err mt-4 flex items-start gap-2 px-3 py-2.5"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-dp-err" />
             <span>{error}</span>

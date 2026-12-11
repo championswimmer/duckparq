@@ -22,8 +22,8 @@ import {
 } from "../lib/traces";
 import { TraceWaterfall } from "../components/TraceWaterfall";
 
-const fieldClass = "dp-input rounded-md";
-const secondaryButton = "dp-btn-secondary rounded-md";
+const fieldClass = "dp-input";
+const secondaryButton = "dp-btn-secondary";
 
 interface Props {
   location: TraceLocation;
@@ -170,7 +170,7 @@ export function Traces({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="dp-eyebrow">
-            02 // Distributed Traces
+            Investigate · Traces
           </p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-dp-heading">
             Traces Explorer
@@ -196,7 +196,7 @@ export function Traces({
         </div>
       </div>
 
-      <div className="dp-card p-3">
+      <div className="dp-toolbar">
         <form onSubmit={submitFilters} aria-label="Trace filters">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
             <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-2">
@@ -284,7 +284,7 @@ export function Traces({
             </label>
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-2 self-end rounded-md bg-dp-cta px-3 py-2.5 text-sm font-semibold text-dp-cta-ink hover:bg-dp-cta-hover lg:col-span-1"
+              className="dp-btn-primary self-end py-2 lg:col-span-1"
             >
               <Search className="h-4 w-4" />
               <span className="sr-only">Apply filters</span>
@@ -331,8 +331,8 @@ export function Traces({
         />
       )}
 
-      <div className="dp-card overflow-hidden">
-        <div className="flex items-center justify-between border-b border-dp-subtle px-4 py-3">
+      <div className="min-w-0">
+        <div className="dp-section-head">
           <div>
             <h2 className="text-sm font-semibold text-dp-heading">Trace results</h2>
             <p className="font-mono text-[10px] text-dp-muted">
@@ -361,7 +361,7 @@ export function Traces({
             onAction={() => setRevision((value) => value + 1)}
           />
         ) : !result ? (
-          <div role="status" className="flex items-center justify-center gap-2 px-6 py-16 text-sm text-dp-secondary">
+          <div role="status" className="flex items-center justify-center gap-2 border-b border-dp-subtle px-6 py-16 text-sm text-dp-secondary">
             <RefreshCw className="h-4 w-4 animate-spin" />
             Loading traces…
           </div>
@@ -387,7 +387,7 @@ export function Traces({
         )}
 
         {result?.next_cursor && (
-          <div className="flex justify-end border-t border-dp-subtle px-4 py-3">
+          <div className="flex justify-end border-b border-dp-subtle py-3">
             <button
               type="button"
               className={secondaryButton}
@@ -418,9 +418,9 @@ function TraceTable({
   onCopy: (value: string, key: string) => void;
 }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto border-b border-dp-subtle">
       <table className="w-full min-w-[980px] text-left text-sm">
-        <thead className="border-b border-dp-subtle bg-dp-inset/50 font-mono text-[10px] uppercase tracking-wide text-dp-muted">
+        <thead className="border-b border-dp-subtle bg-dp-inset/40 font-mono text-[10px] uppercase tracking-wide text-dp-muted">
           <tr>
             <th className="px-4 py-2.5 font-medium">Trace</th>
             <th className="px-4 py-2.5 font-medium">Root / representative</th>
@@ -486,7 +486,7 @@ function TraceTable({
                 </td>
                 <td className="px-4 py-3 text-right">
                   <span
-                    className={`inline-flex min-w-7 justify-center rounded-full px-2 py-0.5 font-mono text-[10px] tabular-nums ${
+                    className={`inline-flex min-w-7 justify-center rounded px-2 py-0.5 font-mono text-[10px] tabular-nums ${
                       trace.error_count
                         ? "border border-dp-err-border bg-dp-err-bg text-dp-err-ink"
                         : "border border-dp-subtle bg-dp-inset text-dp-muted"
@@ -518,11 +518,11 @@ function StatePanel({
   tone?: "default" | "error";
 }) {
   return (
-    <div role={tone === "error" ? "alert" : "status"} className="px-6 py-14 text-center">
+    <div role={tone === "error" ? "alert" : "status"} className="border-b border-dp-subtle px-6 py-14 text-center">
       <Search className={`mx-auto h-7 w-7 ${tone === "error" ? "text-dp-err-ink" : "text-dp-muted"}`} />
       <h3 className="mt-3 text-sm font-semibold text-dp-heading">{title}</h3>
       <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-dp-secondary">{description}</p>
-      <button type="button" className="mt-4 rounded-md bg-dp-cta px-3 py-2 text-xs font-semibold text-dp-cta-ink hover:bg-dp-cta-hover" onClick={onAction}>
+      <button type="button" className="dp-btn-primary mt-4 px-3 py-1.5 text-xs" onClick={onAction}>
         {action}
       </button>
     </div>

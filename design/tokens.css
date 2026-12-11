@@ -18,10 +18,11 @@
   --dp-brand-mist: #7697B2;
 
   /* Shared radii & motion */
-  --dp-radius-sm: 6px;
-  --dp-radius-md: 8px;
-  --dp-radius-lg: 12px;
-  --dp-radius-xl: 16px;
+  --dp-radius-xs: 2px;
+  --dp-radius-sm: 4px;
+  --dp-radius-md: 6px;
+  --dp-radius-lg: 8px;
+  --dp-radius-xl: 8px;
   --dp-radius-pill: 999px;
   --dp-transition-fast: 140ms ease;
 }

@@ -232,7 +232,7 @@ DUCKPARQ_AGENT_KEY=${token}`;
   return (
     <section className="space-y-4" aria-labelledby="agent-access-heading">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <Bot className="h-4 w-4 text-dp-accent-ink" aria-hidden="true" />
             <h2
@@ -242,7 +242,7 @@ DUCKPARQ_AGENT_KEY=${token}`;
               AI agent access (MCP)
             </h2>
           </div>
-          <p className="mt-1 text-xs text-dp-secondary">
+          <p className="mt-1 max-w-3xl text-xs text-dp-secondary">
             Agent keys (<code className="font-mono text-dp-accent-ink">dpqa_...</code>) give coding
             agents and other MCP clients read-only access to services, metrics, logs, and traces at{" "}
             <code className="font-mono text-dp-accent-ink">{origin}/mcp</code>. They cannot ingest
@@ -253,7 +253,7 @@ DUCKPARQ_AGENT_KEY=${token}`;
           type="button"
           onClick={() => void load()}
           disabled={loading}
-          className="dp-btn-secondary px-3 py-1.5"
+          className="dp-btn-secondary shrink-0 px-3 py-1.5"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           <span>Refresh agent keys</span>
@@ -267,22 +267,22 @@ DUCKPARQ_AGENT_KEY=${token}`;
         </div>
       )}
 
-      <div className="dp-card p-5">
-        <div className="grid grid-cols-1 gap-4">
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-3 border-y border-dp-subtle py-3.5">
           <div>
             <p className="dp-label">Active Agent Keys</p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-dp-heading">
-              {status ? activeKeyCount : "—"}
-            </p>
-            <p className="mt-1.5 font-mono text-xs text-dp-secondary">
+            <p className="mt-1 font-mono text-xs text-dp-secondary">
               {status
                 ? `${keys.length} total key${keys.length === 1 ? "" : "s"} managed in SQLite`
                 : "Loading key store..."}
             </p>
           </div>
+          <p className="text-2xl font-semibold tracking-tight tabular-nums text-dp-heading">
+            {status ? activeKeyCount : "—"}
+          </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3 sm:flex-row">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:flex-row">
           <label htmlFor="agent-key-name" className="sr-only">
             Agent key name
           </label>
@@ -310,14 +310,14 @@ DUCKPARQ_AGENT_KEY=${token}`;
         </form>
 
         {createError && (
-          <div role="alert" className="dp-alert-err mt-3 flex items-start gap-2 rounded-lg px-3 py-2">
+          <div role="alert" className="dp-alert-err flex items-start gap-2 px-3 py-2">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-dp-err" />
             <span>{createError}</span>
           </div>
         )}
 
         {revealed && (
-          <div role="status" className="dp-alert-warn mt-4 p-4">
+          <div role="status" className="dp-alert-warn p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex items-start gap-2.5">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-dp-warn-ink" />
@@ -342,7 +342,7 @@ DUCKPARQ_AGENT_KEY=${token}`;
               </button>
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dp-warn-border bg-dp-inset px-3.5 py-2.5">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded border border-dp-warn-border bg-dp-inset px-3.5 py-2.5">
               <code
                 className="break-all font-mono text-xs text-dp-primary"
                 data-testid="agent-token"
@@ -355,32 +355,32 @@ DUCKPARQ_AGENT_KEY=${token}`;
         )}
 
         {revokeError && (
-          <div role="alert" className="dp-alert-err mt-4 flex items-start gap-2 rounded-lg px-3 py-2">
+          <div role="alert" className="dp-alert-err flex items-start gap-2 px-3 py-2">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-dp-err" />
             <span>{revokeError}</span>
           </div>
         )}
 
-        <div className="mt-5 overflow-x-auto">
+        <div className="overflow-x-auto border-y border-dp-subtle">
           {loading && !status ? (
             <div className="flex items-center gap-2 py-6 font-mono text-xs text-dp-secondary">
               <Loader2 className="h-4 w-4 animate-spin text-dp-accent" />
               <span>Loading agent keys...</span>
             </div>
           ) : keys.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-dp-default bg-dp-inset px-4 py-6 text-center text-xs text-dp-secondary">
+            <div className="px-4 py-8 text-center text-xs text-dp-secondary">
               No agent keys created yet. Create one above to let an AI agent query this instance.
             </div>
           ) : (
             <table aria-label="Agent keys" className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-dp-subtle font-mono text-[11px] uppercase tracking-[0.06em] text-dp-muted">
-                  <th className="py-2.5 pr-4 font-medium">Name</th>
-                  <th className="py-2.5 pr-4 font-medium">Key Prefix</th>
-                  <th className="py-2.5 pr-4 font-medium">Status</th>
-                  <th className="py-2.5 pr-4 font-medium">Created</th>
-                  <th className="py-2.5 pr-4 font-medium">Revoked</th>
-                  <th className="py-2.5 text-right font-medium">Actions</th>
+                <tr className="border-b border-dp-subtle bg-dp-inset/40 font-mono text-[10px] uppercase tracking-[0.06em] text-dp-muted">
+                  <th className="px-3 py-2.5 font-medium">Name</th>
+                  <th className="px-3 py-2.5 font-medium">Key Prefix</th>
+                  <th className="px-3 py-2.5 font-medium">Status</th>
+                  <th className="px-3 py-2.5 font-medium">Created</th>
+                  <th className="px-3 py-2.5 font-medium">Revoked</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-dp-subtle">
@@ -391,28 +391,28 @@ DUCKPARQ_AGENT_KEY=${token}`;
 
                   return (
                     <tr key={item.id} className="text-dp-primary transition-colors hover:bg-dp-elevated/40">
-                      <td className="py-3 pr-4 font-medium text-dp-primary">{item.name}</td>
-                      <td className="py-3 pr-4 font-mono tabular-nums text-dp-accent-ink">
+                      <td className="px-3 py-3 font-medium text-dp-primary">{item.name}</td>
+                      <td className="px-3 py-3 font-mono tabular-nums text-dp-accent-ink">
                         {item.keyPrefix}...
                       </td>
-                      <td className="py-3 pr-4">
+                      <td className="px-3 py-3">
                         {isRevoked ? (
-                          <span className="inline-flex items-center rounded-full border border-dp-default bg-dp-elevated px-2 py-0.5 font-mono text-[11px] font-medium text-dp-muted">
+                          <span className="inline-flex items-center rounded border border-dp-default bg-dp-elevated px-2 py-0.5 font-mono text-[11px] font-medium text-dp-muted">
                             Revoked
                           </span>
                         ) : (
-                          <span className="inline-flex items-center rounded-full border border-dp-ok-border bg-dp-ok-bg px-2 py-0.5 font-mono text-[11px] font-medium text-dp-ok-ink">
+                          <span className="inline-flex items-center rounded border border-dp-ok-border bg-dp-ok-bg px-2 py-0.5 font-mono text-[11px] font-medium text-dp-ok-ink">
                             Active
                           </span>
                         )}
                       </td>
-                      <td className="py-3 pr-4 font-mono tabular-nums text-dp-secondary">
+                      <td className="px-3 py-3 font-mono tabular-nums text-dp-secondary">
                         {formatTimestamp(item.createdAt)}
                       </td>
-                      <td className="py-3 pr-4 font-mono tabular-nums text-dp-secondary">
+                      <td className="px-3 py-3 font-mono tabular-nums text-dp-secondary">
                         {formatTimestamp(item.revokedAt)}
                       </td>
-                      <td className="py-3 text-right">
+                      <td className="px-3 py-3 text-right">
                         {isRevoked ? (
                           <span className="text-dp-muted">—</span>
                         ) : isConfirming ? (
@@ -421,7 +421,7 @@ DUCKPARQ_AGENT_KEY=${token}`;
                               type="button"
                               onClick={() => void handleConfirmRevoke(item.id)}
                               disabled={isRevoking}
-                              className="rounded-md bg-dp-err px-2.5 py-1 text-[11px] font-semibold text-dp-surface transition duration-150 hover:opacity-90 disabled:opacity-50"
+                              className="rounded bg-dp-err px-2.5 py-1 text-[11px] font-semibold text-dp-surface transition duration-150 hover:opacity-90 disabled:opacity-50"
                             >
                               {isRevoking ? "Revoking..." : "Confirm"}
                             </button>
@@ -429,7 +429,7 @@ DUCKPARQ_AGENT_KEY=${token}`;
                               type="button"
                               onClick={() => setConfirmRevokeId(null)}
                               disabled={isRevoking}
-                              className="rounded-md border border-dp-default bg-dp-surface px-2 py-1 text-[11px] font-medium text-dp-secondary transition duration-150 hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary"
+                              className="rounded border border-dp-default bg-dp-surface px-2 py-1 text-[11px] font-medium text-dp-secondary transition duration-150 hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary"
                             >
                               Cancel
                             </button>
@@ -442,7 +442,7 @@ DUCKPARQ_AGENT_KEY=${token}`;
                               clearRevokeError();
                               setConfirmRevokeId(item.id);
                             }}
-                            className="inline-flex items-center gap-1 rounded-md border border-dp-default bg-dp-surface px-2.5 py-1 text-[11px] font-medium text-dp-secondary transition duration-150 hover:border-dp-err-border hover:bg-dp-err-bg hover:text-dp-err-ink"
+                            className="inline-flex items-center gap-1 rounded border border-dp-default bg-dp-surface px-2.5 py-1 text-[11px] font-medium text-dp-secondary transition duration-150 hover:border-dp-err-border hover:bg-dp-err-bg hover:text-dp-err-ink"
                           >
                             <Trash2 className="h-3 w-3" />
                             <span>Revoke</span>

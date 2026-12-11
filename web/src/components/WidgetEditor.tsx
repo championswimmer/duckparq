@@ -28,7 +28,7 @@ interface Props {
   onServices: () => void;
 }
 
-const control = "dp-input rounded-md";
+const control = "dp-input";
 const aggregations: Aggregation[] = [
   "count",
   "sum",
@@ -141,9 +141,9 @@ export function WidgetEditor({
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-dp-canvas/95 p-3 sm:p-6">
-      <form onSubmit={submit} className="mx-auto grid max-w-6xl gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(340px,0.8fr)]">
-        <section className="dp-card p-4 sm:p-5">
-          <div className="flex items-start justify-between gap-4">
+      <form onSubmit={submit} className="dp-modal-card mx-auto grid max-w-6xl overflow-hidden lg:grid-cols-[minmax(0,1fr)_minmax(340px,0.85fr)]">
+        <section className="min-w-0 p-4 sm:p-6">
+          <div className="flex items-start justify-between gap-4 border-b border-dp-subtle pb-4">
             <div>
               <p className="dp-eyebrow">
                 Widget editor
@@ -152,7 +152,7 @@ export function WidgetEditor({
                 {widget ? "Edit widget" : "Add widget"}
               </h1>
             </div>
-            <button type="button" onClick={onCancel} aria-label="Close widget editor" className="rounded-md p-1.5 text-dp-secondary hover:bg-dp-elevated">
+            <button type="button" onClick={onCancel} aria-label="Close widget editor" className="rounded p-1.5 text-dp-secondary hover:bg-dp-elevated">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -188,7 +188,7 @@ export function WidgetEditor({
               </select>
             </label>
 
-            <div className="sm:col-span-2">
+            <div className="border-t border-dp-subtle pt-4 sm:col-span-2">
               <p className="mb-2 text-xs font-medium text-dp-secondary">Tag filters</p>
               <div className="grid gap-2 sm:grid-cols-2">
                 {axesWithSaved.map((axis) => (
@@ -250,7 +250,7 @@ export function WidgetEditor({
               </select>
             </label>
 
-            <div className="sm:col-span-2">
+            <div className="border-t border-dp-subtle pt-4 sm:col-span-2">
               <div className="mb-2 flex items-center justify-between">
                 <p className="text-xs font-medium text-dp-secondary">Attribute filters</p>
                 {form.filters.length < 3 && (
@@ -285,26 +285,26 @@ export function WidgetEditor({
           </fieldset>
 
           {errors.length > 0 && (
-            <div role="alert" className="dp-alert-err mt-4 rounded-lg px-3 py-2.5">
+            <div role="alert" className="dp-alert-err mt-4">
               {errors.map((error) => <p key={error}>{error}</p>)}
             </div>
           )}
           {saveError && <p role="alert" className="mt-4 text-sm text-dp-err-ink">{saveError}</p>}
 
           <div className="mt-5 flex justify-end gap-2 border-t border-dp-subtle pt-4">
-            <button type="button" onClick={onCancel} className="dp-btn-secondary rounded-md px-3 text-sm">Cancel</button>
-            <button disabled={busy} className="dp-btn-primary gap-2 rounded-md px-3 disabled:opacity-60">
+            <button type="button" onClick={onCancel} className="dp-btn-secondary px-3 text-sm">Cancel</button>
+            <button disabled={busy} className="dp-btn-primary gap-2 px-3 disabled:opacity-60">
               <Save className="h-4 w-4" /> {busy ? "Saving…" : "Save widget"}
             </button>
           </div>
         </section>
 
-        <aside className="min-w-0 self-start rounded-xl border border-dp-subtle bg-dp-inset p-3">
+        <aside className="min-w-0 border-t border-dp-subtle bg-dp-canvas/60 p-4 sm:p-6 lg:border-t-0 lg:border-l">
           <p className="dp-label mb-3">Live preview</p>
           {previewInput ? (
             <WidgetRenderer input={previewInput} range={range} tags={formTags} onServices={onServices} />
           ) : (
-            <div className="flex min-h-64 items-center justify-center rounded-xl border border-dashed border-dp-default px-6 text-center text-sm text-dp-secondary">
+            <div className="flex min-h-64 items-center justify-center border-y border-dp-subtle px-6 text-center text-sm text-dp-secondary">
               Complete the widget form to see a live preview.
             </div>
           )}

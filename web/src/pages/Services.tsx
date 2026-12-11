@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { fetchServices, replaceTags, type ServiceDetail, type TagAxes } from "../lib/tags";
 
-const control = "dp-input rounded-md py-1.5";
-const button = "dp-btn-secondary rounded-md py-1.5";
+const control = "dp-input py-1.5";
+const button = "dp-btn-secondary py-1.5";
 
 // Guidance only: these never reach the registry until a tag using them is saved.
 const STARTER_AXES: Record<string, string[]> = {
@@ -42,20 +42,23 @@ export function Services({ axes, query, revision, refresh }: {
 
   return (
     <section className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-dp-heading">Services</h1>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="dp-eyebrow">Config · Services</p>
+          <h1 className="mt-1 text-xl font-semibold tracking-tight text-dp-heading">Services</h1>
+        </div>
         <button className={button} onClick={() => setEditor({})}>Tag a service</button>
       </div>
       {editor && <TagEditor key={JSON.stringify([editor.service?.name, editor.axis])} editor={editor} axes={axes}
         saved={saved} cancel={() => setEditor(null)} />}
-      <div className="dp-card overflow-x-auto">
+      <div className="overflow-x-auto border-y border-dp-subtle">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-dp-subtle text-xs text-dp-secondary">
-            <tr>{["Service name", "Last seen", "Tags"].map((title) => <th className="px-4 py-3" key={title}>{title}</th>)}</tr>
+          <thead className="border-b border-dp-subtle bg-dp-inset/40 font-mono text-[10px] uppercase tracking-wide text-dp-muted">
+            <tr>{["Service name", "Last seen", "Tags"].map((title) => <th className="px-4 py-2.5 font-medium" key={title}>{title}</th>)}</tr>
           </thead>
           <tbody>
             {rows?.map((service) => (
-              <tr key={service.name} className="border-b border-dp-subtle last:border-0">
+              <tr key={service.name} className="border-b border-dp-subtle last:border-0 hover:bg-dp-elevated/40">
                 <th scope="row" className="whitespace-pre-wrap px-4 py-3 font-mono text-xs">{service.name}</th>
                 <td className="px-4 py-3 font-mono text-xs tabular-nums text-dp-secondary">
                   {service.lastSeen ? <time dateTime={service.lastSeen}>{new Date(service.lastSeen).toLocaleString()}</time> : "No data yet"}
@@ -63,7 +66,7 @@ export function Services({ axes, query, revision, refresh }: {
                 <td className="px-4 py-3"><div className="flex flex-wrap items-center gap-2">
                   {Object.entries(service.tags).map(([axis, value]) => (
                     <button key={axis} aria-label={`Edit ${axis}:${value} for ${service.name}`}
-                      className="rounded-full border border-dp-subtle bg-dp-mist-soft px-2.5 py-1 font-mono text-xs text-dp-mist-ink"
+                      className="rounded border border-dp-subtle bg-dp-mist-soft px-2.5 py-1 font-mono text-xs text-dp-mist-ink transition duration-150 hover:border-dp-default"
                       onClick={() => setEditor({ service, axis })}>{axis}:{value}</button>
                   ))}
                   <button className={button} aria-label={`Add tag to ${service.name}`} onClick={() => setEditor({ service })}>+ Tag</button>
@@ -118,7 +121,7 @@ function TagEditor({ editor, axes, saved, cancel }: {
     void save(false);
   }
   return (
-    <form onSubmit={submit} className="dp-card border-dp-default p-4">
+    <form onSubmit={submit} className="dp-inspector p-4">
       <fieldset disabled={busy} className="flex flex-wrap items-end gap-3">
         <legend className="mb-3 text-sm font-semibold">{editor.axis ? "Edit tag" : "Add tag"}</legend>
         <label className="grid gap-1 text-xs">Service name
@@ -149,7 +152,7 @@ function TagEditor({ editor, axes, saved, cancel }: {
             </p>
           </div>
         )}
-        <button className="dp-btn-primary rounded-md px-3 text-xs">Save tag</button>
+        <button className="dp-btn-primary px-3 text-xs">Save tag</button>
         {editor.axis && <button type="button" className={button} onClick={() => void save(true)}>Remove tag</button>}
         <button type="button" className={button} onClick={cancel}>Cancel</button>
       </fieldset>

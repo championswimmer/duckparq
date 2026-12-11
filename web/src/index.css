@@ -77,24 +77,48 @@
 }
 
 @layer components {
-  .dp-card {
-    @apply rounded-xl border border-dp-subtle bg-dp-surface shadow-dp-card;
+  /* Tier 1: Ruled canvas regions (toolbars, KPI strips, section headers, empty states) */
+  .dp-toolbar {
+    @apply border-y border-dp-subtle py-3.5;
   }
 
+  .dp-stat-strip {
+    @apply grid divide-y divide-dp-subtle border-y border-dp-subtle sm:divide-x sm:divide-y-0;
+  }
+
+  .dp-section-head {
+    @apply flex flex-wrap items-center justify-between gap-3 border-b border-dp-subtle pb-2.5;
+  }
+
+  .dp-empty {
+    @apply border-y border-dp-subtle px-6 py-14 text-center;
+  }
+
+  /* Tier 2: Quiet single-boundary frame (widgets, dashboard tiles, framed charts, code snippets) */
+  .dp-card {
+    @apply rounded-md border border-dp-subtle bg-dp-surface shadow-dp-card;
+  }
+
+  /* Tier 3: Active inline inspector / inline editor */
+  .dp-inspector {
+    @apply overflow-hidden rounded-md border border-dp-default bg-dp-surface shadow-dp-card;
+  }
+
+  /* Tier 4: Modal / overlay sheets */
   .dp-modal-card {
-    @apply rounded-2xl border border-dp-subtle bg-dp-surface shadow-dp-modal;
+    @apply rounded-lg border border-dp-default bg-dp-surface shadow-dp-modal;
   }
 
   .dp-input {
-    @apply w-full rounded-lg border border-dp-default bg-dp-inset px-2.5 py-2 text-sm text-dp-primary placeholder:text-dp-muted transition duration-150 focus:border-dp-focus focus:ring-2 focus:ring-dp-focus-ring focus:outline-none;
+    @apply w-full rounded border border-dp-default bg-dp-inset px-2.5 py-1.5 text-sm text-dp-primary placeholder:text-dp-muted transition duration-150 focus:border-dp-focus focus:ring-2 focus:ring-dp-focus-ring focus:outline-none;
   }
 
   .dp-btn-primary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-dp-cta px-3.5 py-2 text-sm font-semibold text-dp-cta-ink transition duration-150 hover:bg-dp-cta-hover focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-dp-elevated disabled:text-dp-muted;
+    @apply inline-flex items-center justify-center gap-1.5 rounded bg-dp-cta px-3.5 py-2 text-sm font-semibold text-dp-cta-ink transition duration-150 hover:bg-dp-cta-hover focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-dp-elevated disabled:text-dp-muted;
   }
 
   .dp-btn-secondary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-dp-default bg-dp-surface px-2.5 py-2 text-xs font-medium text-dp-secondary transition duration-150 hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary focus-visible:border-dp-focus focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-1.5 rounded border border-dp-default bg-dp-surface px-2.5 py-1.5 text-xs font-medium text-dp-secondary transition duration-150 hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary focus-visible:border-dp-focus focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .dp-eyebrow {
@@ -110,11 +134,11 @@
   }
 
   .dp-alert-err {
-    @apply rounded-xl border border-dp-err-border bg-dp-err-bg px-4 py-3 text-xs text-dp-err-ink;
+    @apply rounded-md border border-dp-err-border bg-dp-err-bg px-4 py-3 text-xs text-dp-err-ink;
   }
 
   .dp-alert-warn {
-    @apply rounded-xl border border-dp-warn-border bg-dp-warn-bg px-4 py-3 text-xs text-dp-warn-ink;
+    @apply rounded-md border border-dp-warn-border bg-dp-warn-bg px-4 py-3 text-xs text-dp-warn-ink;
   }
 }
 
