@@ -383,6 +383,9 @@ func (e *DuckLakeEngine) widgetRead(ctx context.Context, q string, args []any, s
 }
 
 func (e *DuckLakeEngine) Aggregate(ctx context.Context, p aggregate.Plan) (any, error) {
+	if isHistogramOperation(p.Operation) {
+		return e.aggregateHistograms(ctx, p)
+	}
 	q, args, err := aggregationSQL(p)
 	if err != nil {
 		return nil, err

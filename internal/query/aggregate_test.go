@@ -86,6 +86,34 @@ func TestMetricOperationValidation(t *testing.T) {
 	}
 }
 
+func TestDistributionOperationValidation(t *testing.T) {
+	api := NewAPI(nil, false, nil)
+	valid := map[string]any{
+		"signal": "metrics", "name": "latency", "operation": "histogram_p95",
+		"metric_type": "histogram", "aggregation_temporality": "DELTA",
+		"unit": "ms", "range": "1h",
+	}
+	for name, mutate := range map[string]func(map[string]any){
+		"missing name":        func(spec map[string]any) { delete(spec, "name") },
+		"missing unit":        func(spec map[string]any) { delete(spec, "unit") },
+		"missing temporality": func(spec map[string]any) { delete(spec, "aggregation_temporality") },
+		"wrong type":          func(spec map[string]any) { spec["metric_type"] = "gauge" },
+		"agg conflict":        func(spec map[string]any) { spec["agg"] = "p95" },
+		"summary temporality": func(spec map[string]any) {
+			spec["metric_type"] = "summary"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			spec := make(map[string]any, len(valid)+1)
+			for key, value := range valid {
+				spec[key] = value
+			}
+			mutate(spec)
+			postWidget(t, api, spec, 400, nil)
+		})
+	}
+}
+
 func TestWidgetQueries(t *testing.T) {
 	t.Run("disk", func(t *testing.T) { exerciseWidgets(t, config.S3Config{}) })
 	if ep := os.Getenv("DUCKPARQ_TEST_MINIO_ENDPOINT"); ep != "" {

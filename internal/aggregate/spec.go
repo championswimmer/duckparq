@@ -148,6 +148,31 @@ func (s Spec) Plan(now time.Time) (Plan, error) {
 			}
 			s.Agg = "rate"
 		}
+	case "observation_count", "weighted_mean", "histogram_p50", "histogram_p95", "histogram_p99":
+		if s.Signal != "metrics" {
+			return p, errors.New("metric operations require the metrics signal")
+		}
+		if s.Agg != "" {
+			return p, errors.New("operation and agg are mutually exclusive")
+		}
+		if s.Name == "" || metricType == "" || unit == nil {
+			return p, errors.New("metric operations require name, metric_type and unit")
+		}
+		if s.Field != "" {
+			return p, errors.New("metric operations infer their field")
+		}
+		switch metricType {
+		case "histogram", "exponential_histogram":
+			if temporality != "DELTA" && temporality != "CUMULATIVE" {
+				return p, errors.New("distribution operations require DELTA or CUMULATIVE temporality")
+			}
+		case "summary":
+			if temporality != "" {
+				return p, errors.New("summary operations do not accept temporality")
+			}
+		default:
+			return p, errors.New("distribution operation requires histogram, exponential_histogram or summary")
+		}
 	default:
 		return p, errors.New("invalid metric operation")
 	}

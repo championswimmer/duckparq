@@ -3,9 +3,10 @@ package aggregate
 import "time"
 
 type Bucket struct {
-	Name  string
-	Index int
-	Value float64
+	Name    string
+	Index   int
+	Value   float64
+	Missing bool
 }
 
 type Series struct {
@@ -22,17 +23,20 @@ type Timeseries struct {
 	Timestamps []float64 `json:"timestamps"`
 	Series     []Series  `json:"series"`
 	Truncated  bool      `json:"truncated"`
+	Notices    []string  `json:"notices,omitempty"`
 }
 
 type Top struct {
-	Rows      []Row `json:"rows"`
-	Truncated bool  `json:"truncated"`
+	Rows      []Row    `json:"rows"`
+	Truncated bool     `json:"truncated"`
+	Notices   []string `json:"notices,omitempty"`
 }
 
 type Single struct {
 	Value    *float64 `json:"value"`
 	Previous *float64 `json:"previous"`
 	Delta    *float64 `json:"delta"`
+	Notices  []string `json:"notices,omitempty"`
 }
 
 // Result aligns the sparse SQL buckets of each ranked group to one time axis.
@@ -52,6 +56,9 @@ func (p Plan) Result(buckets []Bucket, truncated bool) any {
 	case "single":
 		var r Single
 		for _, b := range buckets {
+			if b.Missing {
+				continue
+			}
 			v := value(b)
 			if b.Index == 0 {
 				r.Previous = &v
@@ -67,6 +74,9 @@ func (p Plan) Result(buckets []Bucket, truncated bool) any {
 	case "top":
 		r := Top{Rows: []Row{}, Truncated: truncated}
 		for _, b := range buckets {
+			if b.Missing {
+				continue
+			}
 			r.Rows = append(r.Rows, Row{b.Name, value(b)})
 		}
 		return r
@@ -84,9 +94,31 @@ func (p Plan) Result(buckets []Bucket, truncated bool) any {
 				r.Series = append(r.Series, Series{Name: b.Name, Values: make([]*float64, len(r.Timestamps))})
 				i++
 			}
+			if b.Missing {
+				continue
+			}
 			v := value(b)
 			r.Series[i].Values[b.Index] = &v
 		}
 		return r
+	}
+}
+
+func WithNotices(result any, notices []string) any {
+	if len(notices) == 0 {
+		return result
+	}
+	switch value := result.(type) {
+	case Timeseries:
+		value.Notices = append(value.Notices, notices...)
+		return value
+	case Top:
+		value.Notices = append(value.Notices, notices...)
+		return value
+	case Single:
+		value.Notices = append(value.Notices, notices...)
+		return value
+	default:
+		return result
 	}
 }

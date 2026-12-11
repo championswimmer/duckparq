@@ -34,6 +34,11 @@ different temporalities, from being combined.
 | `delta_total` | A monotonic `DELTA` sum (`delta_counter`) | Sum of recorded event counts in the interval. The result unit is the selected unit. |
 | `cumulative_increase` | A monotonic `CUMULATIVE` sum (`cumulative_counter`) | Sum of reset-aware per-stream increases. The result unit is the selected unit. |
 | `throughput` | A delta counter, cumulative counter, or Datadog `rate` | Counter increases or event sums divided by the actual interval width; Datadog `rate` values are already per-second. Counter results are `<unit>/second`; a Datadog rate retains its supplied per-second unit. |
+| `observation_count` | `histogram`, `exponential_histogram`, or `summary` | Number of observations represented by matching interval populations. |
+| `weighted_mean` | `histogram`, `exponential_histogram`, or `summary` | Sum of producer-reported population sums divided by the merged observation count. |
+| `histogram_p50` | A binned `histogram` or `exponential_histogram` | Estimated 50th percentile after merging weighted populations. |
+| `histogram_p95` | A binned `histogram` or `exponential_histogram` | Estimated 95th percentile after merging weighted populations. |
+| `histogram_p99` | A binned `histogram` or `exponential_histogram` | Estimated 99th percentile after merging weighted populations. |
 
 For time series, each bucket uses its actual width (the final bucket can be
 shorter). `top` and `single` use the complete current period width. Empty
@@ -71,3 +76,62 @@ The legacy `agg` values retain their saved-query contracts, including `count`,
 metric `sum` and `rate` continue their established cumulative behavior (a
 first-sample baseline and a reset clamped to zero). Use
 `cumulative_increase` or `throughput` for the reset-aware explorer semantics.
+
+## Distribution semantics
+
+Distribution operations add the exact `metric_type`, `name`, and `unit`
+selectors described above. Binned OTLP metrics must also select
+`aggregation_temporality=DELTA` or `CUMULATIVE`; Datadog distributions are
+stored as delta histograms. `summary` does not accept temporality.
+
+Delta distributions are used as interval populations. Cumulative
+distributions are deduplicated and converted to intervals independently for
+each stream before service, tag, or attribute grouping. The same predecessor
+and process-start rules as `cumulative_increase` apply: a changed `start_time`
+or decreasing cumulative count is a reset, and an initial sample without an
+observed predecessor contributes zero unless its process start is inside the
+lookback. Counts, bucket populations, and sums are differenced. Different
+explicit layouts or exponential scales are projected onto overlapping ranges,
+using the current population's layout and its `min`/`max` evidence; a layout
+change is not an error and does not combine unlike metric units. Overlap mass
+is redistributed linearly across the intersecting ranges, so a layout-change
+estimate additionally inherits the error of the old and new bucket widths.
+
+`observation_count` therefore returns a measured numeric zero for an interval
+known to contain zero observations, while an interval with no measurement is
+`null`. `weighted_mean` is unavailable when an included population did not
+report `sum`; the scalar metric `value` is never used as a substitute. It is
+weighted by observation count, not by averaging source means:
+
+```text
+weighted_mean = sum(population sum) / sum(population count)
+```
+
+Percentiles merge the retained weighted bins from all matched streams before
+estimating the requested quantile. Estimation never averages source
+percentiles:
+
+- OTLP explicit buckets use linear interpolation in the selected bucket. The
+  enclosing `min` and `max` cap first/last open-ended buckets. Without such
+  evidence, a quantile landing in an open-ended bucket is unavailable.
+- OTLP exponential, Datadog DDSketch, and Duckparq's retained raw signed-log
+  distributions use the geometric representative of the logarithmic bucket.
+  The representative's worst-case relative range error is
+  `(base - 1) / (base + 1)`. For an OTLP exponential histogram,
+  `base = 2^(2^-scale)`; the retained Datadog DDSketch mapping uses the
+  standard approximately 1% DDSketch mapping, and raw distributions use
+  `gamma = 1.02` (approximately 0.99%). Values in the zero bucket are
+  represented as zero.
+- Datadog GK-array values are representative values, not bucket widths. The
+  retained `g` weights determine the merged rank; rank uncertainty remains
+  bounded by the producer's `delta` metadata and no absolute value-width
+  guarantee can be fabricated.
+- Producer summary quantiles are source-local measurements. They are not
+  mergeable into a fleet quantile. A summary-only source, a legacy totals-only
+  row, or any positive-count population with no retained bins returns no
+  percentile.
+
+Unavailable weighted means and percentiles remain `null` and add an actionable
+top-level `notices` array to the existing `single`, `timeseries`, or `top`
+response shape. The existing 100,000 input-row bound, ten-series/row ranking,
+and approximately ten-second query timeout and cancellation behavior apply.
