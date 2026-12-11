@@ -44,24 +44,22 @@ A scientific-style HTML+SVG system architecture diagram (`1440×840` canvas, ren
 
 | Asset | Purpose |
 | :--- | :--- |
-| [`duckparq-architecture.html`](architecture/duckparq-architecture.html) | Self-contained HTML+SVG source (`?theme=light` / `?theme=dark`) |
+| [`duckparq-architecture.html`](architecture/duckparq-architecture.html) | HTML + SVG source (`?theme=light` / `?theme=dark`) |
 | [`duckparq-architecture-light.png`](architecture/duckparq-architecture-light.png) | `2880×1680` light-mode PNG embedded in `README.md` |
 | [`duckparq-architecture-dark.png`](architecture/duckparq-architecture-dark.png) | `2880×1680` dark-mode PNG embedded in `README.md` |
 
 ### Regenerating Architecture PNGs
 
-```bash
-google-chrome --headless=new --disable-gpu --no-sandbox \
-  --force-device-scale-factor=2 --window-size=1440,840 --hide-scrollbars \
-  --virtual-time-budget=3000 \
-  --screenshot=assets/architecture/duckparq-architecture-light.png \
-  "file://$PWD/assets/architecture/duckparq-architecture.html?theme=light"
+Run this loop from the repository root. The diagram reads [the shared design tokens](../design/tokens.css) and [the icon](logo/duckparq-icon.svg) from the checkout. Chrome needs access to Google Fonts for Schibsted Grotesk and Red Hat Mono.
 
-google-chrome --headless=new --disable-gpu --no-sandbox \
-  --force-device-scale-factor=2 --window-size=1440,840 --hide-scrollbars \
-  --virtual-time-budget=3000 \
-  --screenshot=assets/architecture/duckparq-architecture-dark.png \
-  "file://$PWD/assets/architecture/duckparq-architecture.html?theme=dark"
+```bash
+for theme in light dark; do
+  google-chrome --headless --password-store=basic --disable-gpu \
+    --force-device-scale-factor=2 --window-size=1440,840 --hide-scrollbars \
+    --virtual-time-budget=3000 \
+    --screenshot="assets/architecture/duckparq-architecture-$theme.png" \
+    "file://$PWD/assets/architecture/duckparq-architecture.html?theme=$theme"
+done
 ```
 
 ## Regenerating PNGs
