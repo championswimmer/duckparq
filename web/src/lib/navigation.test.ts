@@ -10,6 +10,22 @@ describe("application navigation", () => {
     });
   });
 
+  it("reads configuration routes from the config hierarchy", () => {
+    expect(readAppRoute("/config/services")).toEqual({
+      view: "services",
+      dashboardID: null,
+    });
+    expect(readAppRoute("/config/connect")).toEqual({
+      view: "connect",
+      dashboardID: null,
+    });
+  });
+
+  it("does not resolve former top-level configuration routes", () => {
+    expect(readAppRoute("/services")).toEqual({ view: "dashboards", dashboardID: null });
+    expect(readAppRoute("/connect")).toEqual({ view: "dashboards", dashboardID: null });
+  });
+
   it("defaults unknown and query-only routes to dashboards", () => {
     expect(readAppRoute("/")).toEqual({ view: "dashboards", dashboardID: null });
     expect(readAppRoute("/unknown")).toEqual({ view: "dashboards", dashboardID: null });
@@ -26,6 +42,7 @@ describe("application navigation", () => {
   it("builds direct paths for each top-level view", () => {
     expect(appRoutePath("dashboards")).toBe("/dashboards");
     expect(appRoutePath("logs")).toBe("/logs");
-    expect(appRoutePath("connect")).toBe("/connect");
+    expect(appRoutePath("services")).toBe("/config/services");
+    expect(appRoutePath("connect")).toBe("/config/connect");
   });
 });

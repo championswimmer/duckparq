@@ -60,7 +60,7 @@ interface HealthState {
 }
 
 interface NavGroup {
-  label: "Visualize" | "Investigate" | "Configure";
+  label: "Visualize" | "Investigate" | "Config";
   items: { id: Tab; label: string; icon: LucideIcon }[];
 }
 
@@ -78,7 +78,7 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: "Configure",
+    label: "Config",
     items: [
       { id: "services", label: "Services", icon: Tags },
       { id: "connect", label: "Connect", icon: KeyRound },
