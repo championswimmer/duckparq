@@ -87,6 +87,15 @@ CREATE TABLE IF NOT EXISTS ingest_keys (
   revoked_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_ingest_keys_created_at ON ingest_keys(created_at);
+CREATE TABLE IF NOT EXISTS agent_keys (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  key_prefix TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_agent_keys_created_at ON agent_keys(created_at);
 `
 	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("initialize auth schema: %w", err)
@@ -247,13 +256,58 @@ func (s *SQLiteStore) DeleteExpiredSessions(ctx context.Context, now time.Time) 
 }
 
 func (s *SQLiteStore) CreateIngestKey(ctx context.Context, key IngestKey) error {
+	return s.insertKey(ctx, "ingest_keys", key)
+}
+
+func (s *SQLiteStore) ListIngestKeys(ctx context.Context) ([]IngestKey, error) {
+	return s.listKeys(ctx, "ingest_keys")
+}
+
+func (s *SQLiteStore) GetIngestKeyByTokenHash(ctx context.Context, tokenHash string) (IngestKey, error) {
+	return s.getKeyByTokenHash(ctx, "ingest_keys", tokenHash)
+}
+
+func (s *SQLiteStore) RevokeIngestKey(ctx context.Context, id string, revokedAt time.Time) (IngestKey, error) {
+	return s.revokeKey(ctx, "ingest_keys", id, revokedAt)
+}
+
+func (s *SQLiteStore) CreateAgentKey(ctx context.Context, key AgentKey) error {
+	return s.insertKey(ctx, "agent_keys", IngestKey(key))
+}
+
+func (s *SQLiteStore) ListAgentKeys(ctx context.Context) ([]AgentKey, error) {
+	keys, err := s.listKeys(ctx, "agent_keys")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AgentKey, len(keys))
+	for i, k := range keys {
+		out[i] = AgentKey(k)
+	}
+	return out, nil
+}
+
+func (s *SQLiteStore) GetAgentKeyByTokenHash(ctx context.Context, tokenHash string) (AgentKey, error) {
+	k, err := s.getKeyByTokenHash(ctx, "agent_keys", tokenHash)
+	return AgentKey(k), err
+}
+
+func (s *SQLiteStore) RevokeAgentKey(ctx context.Context, id string, revokedAt time.Time) (AgentKey, error) {
+	k, err := s.revokeKey(ctx, "agent_keys", id, revokedAt)
+	return AgentKey(k), err
+}
+
+// The helpers below back both ingest_keys and agent_keys, which have identical
+// schemas. table is always a package-internal constant, never user input.
+
+func (s *SQLiteStore) insertKey(ctx context.Context, table string, key IngestKey) error {
 	var revokedAt sql.NullString
 	if key.RevokedAt != nil {
 		revokedAt = sql.NullString{String: formatTimestamp(*key.RevokedAt), Valid: true}
 	}
 	_, err := s.db.ExecContext(
 		ctx,
-		`INSERT INTO ingest_keys (id, name, key_prefix, token_hash, created_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO `+table+` (id, name, key_prefix, token_hash, created_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)`,
 		key.ID,
 		key.Name,
 		key.KeyPrefix,
@@ -264,11 +318,11 @@ func (s *SQLiteStore) CreateIngestKey(ctx context.Context, key IngestKey) error 
 	return err
 }
 
-func (s *SQLiteStore) ListIngestKeys(ctx context.Context) ([]IngestKey, error) {
+func (s *SQLiteStore) listKeys(ctx context.Context, table string) ([]IngestKey, error) {
 	rows, err := s.db.QueryContext(
 		ctx,
 		`SELECT id, name, key_prefix, token_hash, created_at, revoked_at
-		 FROM ingest_keys
+		 FROM `+table+`
 		 ORDER BY created_at DESC, id ASC`,
 	)
 	if err != nil {
@@ -290,11 +344,11 @@ func (s *SQLiteStore) ListIngestKeys(ctx context.Context) ([]IngestKey, error) {
 	return keys, nil
 }
 
-func (s *SQLiteStore) GetIngestKeyByTokenHash(ctx context.Context, tokenHash string) (IngestKey, error) {
+func (s *SQLiteStore) getKeyByTokenHash(ctx context.Context, table, tokenHash string) (IngestKey, error) {
 	row := s.db.QueryRowContext(
 		ctx,
 		`SELECT id, name, key_prefix, token_hash, created_at, revoked_at
-		 FROM ingest_keys
+		 FROM `+table+`
 		 WHERE token_hash = ?`,
 		tokenHash,
 	)
@@ -308,7 +362,7 @@ func (s *SQLiteStore) GetIngestKeyByTokenHash(ctx context.Context, tokenHash str
 	return k, nil
 }
 
-func (s *SQLiteStore) RevokeIngestKey(ctx context.Context, id string, revokedAt time.Time) (IngestKey, error) {
+func (s *SQLiteStore) revokeKey(ctx context.Context, table, id string, revokedAt time.Time) (IngestKey, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return IngestKey{}, err
@@ -317,7 +371,7 @@ func (s *SQLiteStore) RevokeIngestKey(ctx context.Context, id string, revokedAt 
 
 	if _, err := tx.ExecContext(
 		ctx,
-		`UPDATE ingest_keys SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`,
+		`UPDATE `+table+` SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`,
 		formatTimestamp(revokedAt),
 		id,
 	); err != nil {
@@ -327,7 +381,7 @@ func (s *SQLiteStore) RevokeIngestKey(ctx context.Context, id string, revokedAt 
 	row := tx.QueryRowContext(
 		ctx,
 		`SELECT id, name, key_prefix, token_hash, created_at, revoked_at
-		 FROM ingest_keys
+		 FROM `+table+`
 		 WHERE id = ?`,
 		id,
 	)

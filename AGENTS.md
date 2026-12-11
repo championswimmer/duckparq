@@ -13,11 +13,13 @@ Pipeline: `OTel Collector (+ DD compat) -> Go Server (In-Memory Buffer -> DuckLa
 - `internal/ingest/` — OTLP & Datadog HTTP handlers, domain models, in-memory flush buffer
 - `internal/storage/` — Storage `Engine` interface (`engine.go`), DuckLake lakehouse engine (`ducklake.go`), S3 object store (`s3.go`)
 - `internal/query/` — REST API handlers (`/api/v1/*`)
+- `internal/mcp/` — Read-only MCP server (official Go SDK): tools, result envelope, REST `Backend`s. Must not import `storage`/`query`/`ingest`/duckdb; it talks to the REST API only
+- `cmd/duckparq-mcp/` — stdio MCP proxy binary (`DUCKPARQ_URL`, `DUCKPARQ_AGENT_KEY`), CGO-free
 - `internal/server/` — HTTP mux, CORS, static SPA serving
 - `collector/` — OpenTelemetry Collector Contrib config (OTLP + Datadog + DogStatsD) & Dockerfile
 - `web/` — React + TypeScript + Vite + Tailwind CSS v4 + uPlot frontend
 - `deploy/` — Deployment configs for Docker Compose (`deploy/compose/`), Kubernetes Kustomize (`deploy/k8s/`), and Railway.com IaC (`deploy/railway/railway.ts`)
-- `docs/` — Architecture notes
+- `docs/` — Architecture notes and API/MCP docs (`mcp.md`, `metrics-api.md`, `log-api.md`, `trace-api.md`)
 - `assets/` — Brand logos (SVG + PNG) and visual identity guidelines
 - `.agents/skills/` — Task-specific agent runbooks
 
@@ -28,6 +30,8 @@ Pipeline: `OTel Collector (+ DD compat) -> Go Server (In-Memory Buffer -> DuckLa
 3. **DuckLake zero-LIST layout**: `ATTACH` with `DATA_INLINING_ROW_LIMIT 0` and `(year(ts), month(ts), day(ts))` partitioning so queries prune via local catalog metadata with zero S3 `LIST` calls.
 4. **S3 provider neutrality**: Support `DUCKPARQ_S3_*` first, falling back to `AWS_*` and Railway Bucket env vars (`ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `REGION`).
 5. **High-performance charts**: Use `uplot` for time-series charts in `web/`; pass columnar arrays (`[unixSeconds, ...values]`) and always clean up `uPlot` instances on unmount.
+
+6. **Read-only agent access**: Agent keys (`dpqa_`) authenticate only `GET` query routes and `POST /api/v1/query` (`RequireReadAuth`); ingest keys never read and agent keys never ingest. `/mcp` is bearer-only and re-enters the REST API with the caller's credential, so permissions are enforced at the API boundary.
 
 ## Common Commands
 

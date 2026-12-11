@@ -19,6 +19,9 @@ services:
       # Ingest API key authentication is always enforced; without a key every ingest request is rejected.
       DUCKPARQ_INGEST_TOKEN: "${DUCKPARQ_INGEST_TOKEN:-}"
       DUCKPARQ_INGEST_API_KEYS: "${DUCKPARQ_INGEST_API_KEYS:-}"
+      # Optional read-only agent keys for MCP / the query API (see docs/mcp.md)
+      DUCKPARQ_AGENT_TOKEN: "${DUCKPARQ_AGENT_TOKEN:-}"
+      DUCKPARQ_AGENT_API_KEYS: "${DUCKPARQ_AGENT_API_KEYS:-}"
       DUCKPARQ_FLUSH_INTERVAL: "${DUCKPARQ_FLUSH_INTERVAL:-1m}"
       DUCKPARQ_FLUSH_MAX_BATCH: "${DUCKPARQ_FLUSH_MAX_BATCH:-5000}"
       # Provider-agnostic S3-compatible storage (Tigris, R2, AWS S3, B2, MinIO)

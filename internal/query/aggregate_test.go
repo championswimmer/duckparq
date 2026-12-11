@@ -61,6 +61,35 @@ func TestInvalidWidgetRejectedBeforeStorage(t *testing.T) {
 	}
 }
 
+// The tag-resolved-to-nothing path never reaches the engine but still reports units.
+func TestUnresolvedTagResultCarriesUnit(t *testing.T) {
+	api := NewAPI(nil, false, testRegistry(t))
+	for _, tc := range []struct {
+		spec map[string]any
+		want string
+	}{
+		{map[string]any{"signal": "metrics", "name": "requests", "operation": "throughput", "metric_type": "delta_counter", "unit": "request"}, "request/second"},
+		{map[string]any{"signal": "metrics", "name": "requests", "operation": "throughput", "metric_type": "delta_counter", "unit": ""}, "per_second"},
+		{map[string]any{"signal": "metrics", "name": "latency", "operation": "observation_count", "metric_type": "histogram", "aggregation_temporality": "DELTA", "unit": "ms"}, "count"},
+		{map[string]any{"signal": "spans", "agg": "p95"}, "ms"},
+		{map[string]any{"signal": "logs", "agg": "rate"}, "count/second"},
+		{map[string]any{"signal": "metrics", "name": "requests", "agg": "sum"}, ""},
+	} {
+		for _, shape := range []string{"timeseries", "top", "single"} {
+			spec := map[string]any{"range": "1h", "shape": shape, "tags": map[string]string{"role": "nobody"}}
+			for k, v := range tc.spec {
+				spec[k] = v
+			}
+			var out map[string]any
+			postWidget(t, api, spec, 200, &out)
+			unit, present := out["unit"]
+			if (tc.want == "") == present || (present && unit != tc.want) {
+				t.Fatalf("%v/%s: unit = %v (present %v), want %q: %v", tc.spec, shape, unit, present, tc.want, out)
+			}
+		}
+	}
+}
+
 func TestMetricOperationValidation(t *testing.T) {
 	api := NewAPI(nil, false, nil)
 	emptyUnit := ""
@@ -196,6 +225,13 @@ func exerciseWidgets(t *testing.T, s3 config.S3Config) {
 			case "rate":
 				previous = 0.01
 			}
+			wantUnit := map[string]string{"count": "count", "rate": "count/second"}[tc.agg]
+			if wantUnit == "" {
+				wantUnit = "ms"
+			}
+			if out.Unit != wantUnit {
+				t.Fatalf("%s: unit = %q, want %q", tc.agg, out.Unit, wantUnit)
+			}
 			if out.Value == nil || math.Abs(*out.Value-tc.want) > 1e-9 || out.Previous == nil || *out.Previous != previous || out.Delta == nil || math.Abs(*out.Delta-(tc.want-previous)) > 1e-9 {
 				t.Fatalf("%s: %+v", tc.agg, out)
 			}
@@ -207,6 +243,9 @@ func exerciseWidgets(t *testing.T, s3 config.S3Config) {
 	}{{"sum", 37}, {"rate", 0.37}} {
 		var out aggregate.Single
 		postWidget(t, api, req("metrics", tc.agg, "requests", "single"), 200, &out)
+		if out.Unit != "" {
+			t.Fatalf("legacy metric %s without a selected unit reported %q", tc.agg, out.Unit)
+		}
 		if out.Value == nil || math.Abs(*out.Value-tc.want) > 1e-9 {
 			t.Fatalf("cumulative %s: got %v, want %v", tc.agg, out.Value, tc.want)
 		}

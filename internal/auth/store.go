@@ -19,6 +19,8 @@ var (
 	ErrWeakPassword = errors.New("weak password")
 	// ErrInvalidIngestKeyName indicates an ingest key name is empty or exceeds length limits.
 	ErrInvalidIngestKeyName = errors.New("invalid ingest key name")
+	// ErrInvalidAgentKeyName indicates an agent key name is empty or exceeds length limits.
+	ErrInvalidAgentKeyName = errors.New("invalid agent key name")
 )
 
 // User represents an authenticated user account in the auth database.
@@ -53,7 +55,12 @@ type IngestKey struct {
 	RevokedAt *time.Time `json:"revokedAt,omitempty"`
 }
 
-// Store abstracts persistence for users, sessions, and ingest API keys.
+// AgentKey represents a read-only API key for AI agents (REST reads and the MCP endpoint).
+// It shares its shape with IngestKey but lives in a separate table: an agent key never
+// authenticates ingest and an ingest key never authenticates reads.
+type AgentKey IngestKey
+
+// Store abstracts persistence for users, sessions, ingest API keys, and agent API keys.
 type Store interface {
 	HasAnyUser(ctx context.Context) (bool, error)
 	CreateInitialAdmin(ctx context.Context, user User) error
@@ -68,5 +75,9 @@ type Store interface {
 	ListIngestKeys(ctx context.Context) ([]IngestKey, error)
 	GetIngestKeyByTokenHash(ctx context.Context, tokenHash string) (IngestKey, error)
 	RevokeIngestKey(ctx context.Context, id string, revokedAt time.Time) (IngestKey, error)
+	CreateAgentKey(ctx context.Context, key AgentKey) error
+	ListAgentKeys(ctx context.Context) ([]AgentKey, error)
+	GetAgentKeyByTokenHash(ctx context.Context, tokenHash string) (AgentKey, error)
+	RevokeAgentKey(ctx context.Context, id string, revokedAt time.Time) (AgentKey, error)
 	Close() error
 }

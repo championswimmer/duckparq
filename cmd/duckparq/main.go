@@ -133,6 +133,7 @@ func main() {
 
 	authService := auth.NewService(authStore, cfg.SessionTTL)
 	authService.ConfigureIngestAuth(cfg.IngestAPIKeys)
+	authService.ConfigureAgentAuth(cfg.AgentAPIKeys)
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("DUCKPARQ_INGEST_AUTH_REQUIRED"))) {
 	case "false", "0", "no", "off":
 		log.Println("WARNING: DUCKPARQ_INGEST_AUTH_REQUIRED=false is no longer supported and is ignored; ingest authentication is always enforced")
@@ -168,6 +169,18 @@ func main() {
 	} else {
 		log.Printf("ingest authentication enforced (env_keys=%d, db_keys=%d)", authService.EnvIngestKeyCount(), activeDBKeys)
 	}
+
+	dbAgentKeys, err := authService.ListAgentKeys(ctx)
+	if err != nil {
+		log.Fatalf("error listing agent keys: %v", err)
+	}
+	activeAgentKeys := 0
+	for _, k := range dbAgentKeys {
+		if k.RevokedAt == nil {
+			activeAgentKeys++
+		}
+	}
+	log.Printf("agent (read-only) API keys: env_keys=%d, db_keys=%d", authService.EnvAgentKeyCount(), activeAgentKeys)
 
 	otlpHandler := ingest.NewOTLPHandler(buffer)
 	ddHandler := ingest.NewDatadogHandler(buffer)

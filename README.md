@@ -85,6 +85,17 @@ For headless or automated deployments, you can optionally pre-configure the init
 
 > **Security Warning:** Pre-configuring `DUCKPARQ_ADMIN_PASSWORD` is **insecure compared to Trust on First Use**. Anyone with access to the host environment, container configuration, CI/CD logs, or cloud platform dashboard (e.g., Railway, Kubernetes Secrets, Docker inspect) can read the plaintext password from the environment variable. If you must bootstrap via `DUCKPARQ_ADMIN_PASSWORD`, prefer Trust on First Use instead or unset `DUCKPARQ_ADMIN_PASSWORD` after initial startup once the salted Argon2id hash has been persisted to `duckparq_auth.db`.
 
+## AI Agent Access (MCP)
+
+`duckparq` exposes a **read-only MCP server** so Claude Code, Codex, agy or any MCP client can query your own instance (services, metrics, logs, traces) from a local agent. Create a revocable read-only *agent key* on the **Connect** page, then:
+
+```bash
+claude mcp add --transport http duckparq https://your-duckparq.example.com/mcp \
+  --header "Authorization: Bearer $DUCKPARQ_AGENT_KEY"
+```
+
+See [docs/mcp.md](docs/mcp.md) for Codex and agy setup, the stdio proxy (`duckparq-mcp`), key rotation, the tool list and the security model.
+
 ## Environment Variables
 
 | Variable | Default | Description |
@@ -97,6 +108,8 @@ For headless or automated deployments, you can optionally pre-configure the init
 | `DUCKPARQ_DUCKDB_EXTENSION_DIR` | `""` (`/app/extensions` in Docker) | Pre-installed DuckDB `httpfs` + `ducklake` extension directory |
 | `DUCKPARQ_AUTH_DB_PATH` | `<dir(DUCKPARQ_DB_PATH)>/duckparq_auth.db` | Embedded SQLite path for salted password hashes and sessions |
 | `DUCKPARQ_ADMIN_PASSWORD` | `""` | Optional initial admin password (insecure plaintext env var; leave unset for recommended Trust-on-First-Use UI setup) |
+| `DUCKPARQ_INGEST_TOKEN` / `DUCKPARQ_INGEST_API_KEYS` | `""` | Ingest-only API key(s) (comma list for the latter); can also be created in the UI |
+| `DUCKPARQ_AGENT_TOKEN` / `DUCKPARQ_AGENT_API_KEYS` | `""` | Read-only agent key(s) for MCP and the query API (comma list for the latter); can also be created in the UI |
 | `DUCKPARQ_SESSION_TTL` | `168h` (`7d`) | Admin session cookie lifetime |
 | `DUCKPARQ_FLUSH_INTERVAL` | `1m` | In-memory buffer flush cadence to DuckLake |
 | `DUCKPARQ_FLUSH_MAX_BATCH` | `5000` | Max records buffered before immediate flush |

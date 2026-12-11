@@ -24,12 +24,14 @@ type Timeseries struct {
 	Series     []Series  `json:"series"`
 	Truncated  bool      `json:"truncated"`
 	Notices    []string  `json:"notices,omitempty"`
+	Unit       string    `json:"unit,omitempty"`
 }
 
 type Top struct {
 	Rows      []Row    `json:"rows"`
 	Truncated bool     `json:"truncated"`
 	Notices   []string `json:"notices,omitempty"`
+	Unit      string   `json:"unit,omitempty"`
 }
 
 type Single struct {
@@ -37,6 +39,57 @@ type Single struct {
 	Previous *float64 `json:"previous"`
 	Delta    *float64 `json:"delta"`
 	Notices  []string `json:"notices,omitempty"`
+	Unit     string   `json:"unit,omitempty"`
+}
+
+// ResultUnit names the unit of the values Result produces, or "" when it is
+// unknown. Rate division in Result is what turns a total into "<unit>/second".
+func (p Plan) ResultUnit() string {
+	selected := ""
+	if p.Unit != nil {
+		selected = *p.Unit
+	}
+	perSecond := func() string {
+		if selected == "" {
+			return "per_second"
+		}
+		return selected + "/second"
+	}
+	switch p.Operation {
+	case "throughput":
+		if p.MetricKind == "rate" {
+			return selected // Datadog rate values are already per second
+		}
+		return perSecond()
+	case "gauge_level", "delta_total", "cumulative_increase", "weighted_mean", "histogram_p50", "histogram_p95", "histogram_p99":
+		return selected
+	case "observation_count":
+		return "count"
+	}
+	switch p.Agg {
+	case "count":
+		return "count"
+	case "rate":
+		switch {
+		case p.Signal == "metrics" && p.MetricKind == "rate":
+			return selected
+		case p.Signal == "metrics":
+			// Legacy metric rate divides a sum of values, not a count.
+			if selected == "" {
+				return ""
+			}
+			return selected + "/second"
+		}
+		return "count/second"
+	case "sum", "avg", "min", "max", "p50", "p95", "p99":
+		switch p.Signal {
+		case "spans":
+			return "ms"
+		case "metrics":
+			return selected
+		}
+	}
+	return ""
 }
 
 // Result aligns the sparse SQL buckets of each ranked group to one time axis.
@@ -52,9 +105,10 @@ func (p Plan) Result(buckets []Bucket, truncated bool) any {
 		}
 		return b.Value / width.Seconds()
 	}
+	unit := p.ResultUnit()
 	switch p.Shape {
 	case "single":
-		var r Single
+		r := Single{Unit: unit}
 		for _, b := range buckets {
 			if b.Missing {
 				continue
@@ -72,7 +126,7 @@ func (p Plan) Result(buckets []Bucket, truncated bool) any {
 		}
 		return r
 	case "top":
-		r := Top{Rows: []Row{}, Truncated: truncated}
+		r := Top{Rows: []Row{}, Truncated: truncated, Unit: unit}
 		for _, b := range buckets {
 			if b.Missing {
 				continue
@@ -81,7 +135,7 @@ func (p Plan) Result(buckets []Bucket, truncated bool) any {
 		}
 		return r
 	default:
-		r := Timeseries{Timestamps: []float64{}, Series: []Series{}, Truncated: truncated}
+		r := Timeseries{Timestamps: []float64{}, Series: []Series{}, Truncated: truncated, Unit: unit}
 		if len(buckets) == 0 {
 			return r
 		}

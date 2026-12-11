@@ -12,6 +12,7 @@ K8S_OVERLAY ?= external-s3
 
 build:
 	go build -o bin/duckparq ./cmd/duckparq
+	go build -o bin/duckparq-mcp ./cmd/duckparq-mcp
 
 run:
 	go run ./cmd/duckparq

@@ -72,6 +72,10 @@ A background scheduler triggers `DuckLakeEngine.RunMaintenance` once daily (at `
 - **Query API (`/api/v1/*`)**: Exposes health, service list, trace search, metric time-series, and log queries.
 - **Frontend (`web/`)**: React + TypeScript + Tailwind CSS + **uPlot** (`uplot`). Columnar JSON responses map cleanly to uPlot's `[timestamps[], series1[], ...]` data model so rendering tens of thousands of points stays at 60fps.
 
+### Agent access (MCP)
+
+Local AI agents query the same API through a read-only MCP server (`internal/mcp`, mounted at `/mcp`, or the stdio proxy `cmd/duckparq-mcp`). They authenticate with revocable agent keys (`dpqa_...`, SQLite `agent_keys` table or `DUCKPARQ_AGENT_TOKEN`/`DUCKPARQ_AGENT_API_KEYS`) that `RequireReadAuth` accepts only for `GET` query routes and `POST /api/v1/query`. See [mcp.md](mcp.md).
+
 ### Service tags
 
 The Services page lets an admin tag an exact service name, including one that has yet to send data. The registry lives in the auth SQLite database (`DUCKPARQ_AUTH_DB_PATH`). Back up this file separately to retain tags and auth state when replacing the volume.
