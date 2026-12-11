@@ -62,6 +62,10 @@ type HistogramData struct {
 	Max            *float64            `json:"max,omitempty"`
 	ExplicitBounds []float64           `json:"explicit_bounds,omitempty"`
 	BucketCounts   []uint64            `json:"bucket_counts,omitempty"`
+	BucketKeys     []int32             `json:"bucket_keys,omitempty"`
+	BucketValues   []float64           `json:"bucket_values,omitempty"`
+	BucketDeltas   []uint32            `json:"bucket_deltas,omitempty"`
+	BucketMapping  string              `json:"bucket_mapping,omitempty"`
 	Scale          int32               `json:"scale,omitempty"`
 	ZeroCount      uint64              `json:"zero_count,omitempty"`
 	ZeroThreshold  float64             `json:"zero_threshold,omitempty"`

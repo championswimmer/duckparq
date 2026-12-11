@@ -55,7 +55,7 @@ func (h *DatadogHandler) readBody(w http.ResponseWriter, r *http.Request) ([]byt
 
 	encoding := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding")))
 	switch encoding {
-	case "", "identity", "gzip", "deflate":
+	case "", "identity", "gzip", "deflate", "zstd":
 	default:
 		http.Error(w, "unsupported content encoding", http.StatusUnsupportedMediaType)
 		return nil, false
