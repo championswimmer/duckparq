@@ -25,7 +25,7 @@ Scope: `web/index.html`, `web/src/index.css`, `web/src/App.tsx`, `web/src/compon
 - **Canvas**: `min-h-screen bg-dp-canvas text-dp-primary`.
 - **Main Container**: `mx-auto max-w-7xl px-4 py-6 sm:px-6`.
 - **Env Warning Banner** (e.g., plaintext `DUCKPARQ_ADMIN_PASSWORD` active):
-  - `rounded-xl border border-dp-warn-border bg-dp-warn-bg px-4 py-3 text-xs text-dp-warn-ink`.
+  - `.dp-alert-warn` (`rounded-xl border border-dp-warn-border bg-dp-warn-bg px-4 py-3 text-xs text-dp-warn-ink`).
   - Highlight variable names with `font-mono font-semibold`.
 
 ---
@@ -36,16 +36,16 @@ Scope: `web/index.html`, `web/src/index.css`, `web/src/App.tsx`, `web/src/compon
 
 Every top-level tab starts with a compact header aligning the dashboard with the landing page's scientific-editorial cadence:
 
-- **Mono Eyebrow**: `01 // TELEMETRY OVERVIEW` (`02 // DISTRIBUTED TRACES`, `03 // TIME-SERIES METRICS`, `04 // STRUCTURED LOGS`) in `font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink`.
+- **Mono Eyebrow**: `.dp-eyebrow` (`01 // TELEMETRY OVERVIEW`, `02 // DISTRIBUTED TRACES`, `03 // TIME-SERIES METRICS`, `04 // STRUCTURED LOGS`).
 - **Page Title**: `text-xl font-semibold tracking-tight text-dp-heading`.
-- **Right Metadata / Actions**: Mono context pill (e.g., `Demo dataset`, time-window selector, or refresh button).
+- **Right Metadata / Actions**: Mono context pill (e.g., `Demo dataset`, time-window selector, or `.dp-btn-secondary` refresh button).
 
 ### KPI Stat Cards
 
 - Grid: `grid-cols-1 gap-4 sm:grid-cols-3` (or `sm:grid-cols-2 lg:grid-cols-4`).
-- Card surface: `rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none`.
+- Card surface: `.dp-card p-5` (`rounded-xl border border-dp-subtle bg-dp-surface shadow-dp-card`).
 - Anatomy:
-  1. Top row: Mono uppercase label (`font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted`) + `8px` muted-pastel accent dot (`bg-dp-accent`, `bg-dp-mist`, or `bg-dp-ok`).
+  1. Top row: `.dp-label` (`font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted`) + `8px` muted-pastel accent dot (`bg-dp-accent`, `bg-dp-mist`, or `bg-dp-ok`).
   2. Value: `mt-2 text-2xl font-semibold tracking-tight tabular-nums text-dp-heading`.
   3. Hint: `mt-1.5 font-mono text-xs text-dp-secondary`.
 
@@ -58,13 +58,13 @@ Every top-level tab starts with a compact header aligning the dashboard with the
 ## 3. Auth, Onboarding & Connection States (`Login.tsx`, `Onboarding.tsx`, `App.tsx`)
 
 - **Centered Layout**: `relative flex min-h-screen items-center justify-center bg-dp-canvas px-4 py-12 text-dp-primary` with floating `<ThemeToggle />` at `top-4 right-4`.
-- **Card**: `w-full max-w-md rounded-2xl border border-dp-subtle bg-dp-surface p-6 sm:p-8 shadow-[0_1px_3px_rgba(17,24,36,0.08)] dark:shadow-none`.
+- **Card**: `.dp-modal-card w-full max-w-md p-6 sm:p-8` (`rounded-2xl border border-dp-subtle bg-dp-surface shadow-dp-modal`).
 - **Lockup**: `<BrandMark size="md" />` (`36px` icon) + crisp title & subtitle (`text-dp-secondary`).
-- **Inputs**: `rounded-lg border border-dp-default bg-dp-inset py-2 text-sm text-dp-primary placeholder:text-dp-muted focus:border-dp-focus focus:ring-2 focus:ring-dp-focus-ring focus:outline-none`.
-- **Primary Submit CTA**: `w-full rounded-lg bg-dp-cta px-4 py-2.5 text-sm font-semibold text-dp-cta-ink transition hover:bg-dp-cta-hover disabled:cursor-not-allowed disabled:bg-dp-elevated disabled:text-dp-muted`.
+- **Inputs**: `.dp-input` (`rounded-lg border border-dp-default bg-dp-inset py-2 text-sm text-dp-primary placeholder:text-dp-muted focus:border-dp-focus focus:ring-2 focus:ring-dp-focus-ring focus:outline-none`).
+- **Primary Submit CTA**: `.dp-btn-primary w-full px-4 py-2.5`.
 - **Onboarding Setup Pill**: `border border-dp-warn-border bg-dp-butter-soft text-dp-warn-ink` (readable in both modes).
 - **Validation Checklist**: Satisfied requirements use `text-dp-ok-ink`; unmet requirements use `text-dp-muted`.
-- **Error Alerts**: `rounded-lg border border-dp-err-border bg-dp-err-bg px-3 py-2.5 text-xs text-dp-err-ink`.
+- **Error Alerts**: `.dp-alert-err` (`rounded-xl border border-dp-err-border bg-dp-err-bg px-4 py-3 text-xs text-dp-err-ink`, or `rounded-lg px-3 py-2.5` inline).
 
 ---
 
@@ -72,8 +72,8 @@ Every top-level tab starts with a compact header aligning the dashboard with the
 
 When building or expanding the signal explorer pages:
 
-- **Endpoint Chips**: Style API paths like `GET /api/v1/traces` inside `rounded border border-dp-subtle bg-dp-inset px-1.5 py-0.5 font-mono text-xs text-dp-accent-ink`.
-- **Filter Bar**: Place service dropdowns, time-range pills (`15m`, `1h`, `6h`, `24h`), and search inputs on a `bg-dp-surface border-dp-subtle rounded-xl p-3` toolbar with `bg-dp-inset` inputs.
+- **Endpoint Chips**: Style API paths like `GET /api/v1/traces` inside `.dp-code-chip`.
+- **Filter Bar**: Place service dropdowns, time-range pills (`15m`, `1h`, `6h`, `24h`), and search inputs on a `.dp-card p-3` toolbar with `.dp-input` controls.
 - **Traces Waterfall**:
   - Root span bar: Gold (`bg-dp-accent`, `#F0C654` dark / `#C88A16` light).
   - Child span bar: Steel Blue (`bg-dp-mist-ink`, `#7AB3E0` dark / `#1F5D8C` light).

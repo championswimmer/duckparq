@@ -96,8 +96,8 @@ function CopyButton({
       onClick={() => void handleCopy()}
       className={
         variant === "primary"
-          ? "inline-flex items-center gap-1.5 rounded-lg bg-dp-cta px-3 py-1.5 text-xs font-semibold text-dp-cta-ink transition duration-150 hover:bg-dp-cta-hover focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none"
-          : "inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-dp-default bg-dp-elevated/60 px-2.5 py-1 text-xs font-medium text-dp-secondary transition duration-150 hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary focus-visible:border-dp-focus focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none"
+          ? "dp-btn-primary px-3 py-1.5 text-xs"
+          : "dp-btn-secondary shrink-0 bg-dp-elevated/60 py-1"
       }
     >
       {copied ? (
@@ -125,7 +125,7 @@ function SnippetCard({
   code: string;
 }) {
   return (
-    <div className="flex flex-col overflow-hidden rounded-xl border border-dp-subtle bg-dp-surface shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
+    <div className="dp-card flex flex-col overflow-hidden">
       <div className="flex items-start justify-between gap-3 border-b border-dp-subtle px-4 py-3">
         <div>
           <h3 className="text-sm font-semibold tracking-tight text-dp-heading">{title}</h3>
@@ -299,7 +299,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink">
+          <p className="dp-eyebrow">
             05 // Connect &amp; Ingest Keys
           </p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-dp-heading">
@@ -308,7 +308,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           <p className="mt-1 text-sm text-dp-secondary">
             Create API keys for external apps and copy pre-configured OpenTelemetry &amp; Datadog
             snippets for{" "}
-            <code className="rounded border border-dp-subtle bg-dp-inset px-1.5 py-0.5 font-mono text-xs text-dp-accent-ink">
+            <code className="dp-code-chip">
               {origin}
             </code>
             .
@@ -319,7 +319,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           type="button"
           onClick={() => void loadIngestKeys()}
           disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-dp-default bg-dp-surface px-3 py-1.5 text-xs font-medium text-dp-secondary transition duration-150 hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary disabled:opacity-50"
+          className="dp-btn-secondary px-3 py-1.5"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           <span>Refresh</span>
@@ -329,7 +329,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-dp-err-border bg-dp-err-bg px-4 py-3 text-xs text-dp-err-ink"
+          className="dp-alert-err flex items-start gap-2.5"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-dp-err" />
           <span>{error}</span>
@@ -339,7 +339,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
       {status && !hasUsableKey && (
         <div
           role="status"
-          className="flex items-start gap-3 rounded-xl border border-dp-warn-border bg-dp-warn-bg px-4 py-3.5 text-xs text-dp-warn-ink"
+          className="dp-alert-warn flex items-start gap-3 py-3.5"
         >
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-dp-warn-ink" />
           <div className="space-y-1 leading-relaxed">
@@ -359,9 +359,9 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
 
       {/* Live ingest auth status summary */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
+        <div className="dp-card p-5">
           <div className="flex items-center justify-between gap-2">
-            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted">
+            <p className="dp-label">
               Ingest Auth Status
             </p>
             <span
@@ -395,9 +395,9 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           </p>
         </div>
 
-        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
+        <div className="dp-card p-5">
           <div className="flex items-center justify-between gap-2">
-            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted">
+            <p className="dp-label">
               Active DB Keys
             </p>
             <span className="h-2 w-2 rounded-full bg-dp-accent" aria-hidden="true" />
@@ -412,9 +412,9 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           </p>
         </div>
 
-        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
+        <div className="dp-card p-5">
           <div className="flex items-center justify-between gap-2">
-            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted">
+            <p className="dp-label">
               Environment Keys
             </p>
             <span className="h-2 w-2 rounded-full bg-dp-mist-ink" aria-hidden="true" />
@@ -430,7 +430,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
       </div>
 
       {/* Create key + one-time token display */}
-      <section className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
+      <section className="dp-card p-5">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-dp-accent-ink" />
           <h2 className="text-base font-semibold tracking-tight text-dp-heading">
@@ -453,12 +453,12 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
             onChange={(e) => setKeyName(e.target.value)}
             maxLength={MAX_KEY_NAME_LENGTH}
             placeholder="e.g. billing-api-prod, vercel-web, external-collector"
-            className="flex-1 rounded-lg border border-dp-default bg-dp-inset px-3.5 py-2 text-sm text-dp-primary placeholder:text-dp-muted transition duration-150 focus:border-dp-focus focus:ring-2 focus:ring-dp-focus-ring focus:outline-none"
+            className="dp-input flex-1 px-3.5"
           />
           <button
             type="submit"
             disabled={creating || !keyName.trim()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-dp-cta px-4 py-2 text-sm font-semibold text-dp-cta-ink transition duration-150 hover:bg-dp-cta-hover disabled:cursor-not-allowed disabled:bg-dp-elevated disabled:text-dp-muted"
+            className="dp-btn-primary px-4"
           >
             {creating ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -472,7 +472,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
         {createError && (
           <div
             role="alert"
-            className="mt-3 flex items-start gap-2 rounded-lg border border-dp-err-border bg-dp-err-bg px-3 py-2 text-xs text-dp-err-ink"
+            className="dp-alert-err mt-3 flex items-start gap-2 rounded-lg px-3 py-2"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-dp-err" />
             <span>{createError}</span>
@@ -482,7 +482,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
         {revealedKey && (
           <div
             role="status"
-            className="mt-4 rounded-xl border border-dp-warn-border bg-dp-warn-bg p-4 text-dp-warn-ink"
+            className="dp-alert-warn mt-4 p-4"
           >
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex items-start gap-2.5">
@@ -520,7 +520,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
         {revokeError && (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2 rounded-lg border border-dp-err-border bg-dp-err-bg px-3 py-2 text-xs text-dp-err-ink"
+            className="dp-alert-err mt-4 flex items-start gap-2 rounded-lg px-3 py-2"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-dp-err" />
             <span>{revokeError}</span>
@@ -655,7 +655,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
               value={snippetTokenOverride}
               onChange={(e) => setSnippetTokenOverride(e.target.value)}
               placeholder={revealedKey?.token ?? "dpq_... (paste token or create one above)"}
-              className="mt-1 w-full rounded-lg border border-dp-default bg-dp-inset px-3 py-1.5 font-mono text-xs text-dp-primary placeholder:text-dp-muted transition duration-150 focus:border-dp-focus focus:ring-2 focus:ring-dp-focus-ring focus:outline-none"
+              className="dp-input mt-1 px-3 py-1.5 font-mono text-xs"
             />
           </div>
         </div>
@@ -693,7 +693,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           />
         </div>
 
-        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-4">
+        <div className="dp-card p-4">
           <h3 className="text-sm font-semibold text-dp-heading">Reading the first metric</h3>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-dp-secondary">
             <li>
@@ -713,7 +713,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           </ul>
         </div>
 
-        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
+        <div className="dp-card p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <Server className="mt-0.5 h-4 w-4 shrink-0 text-dp-accent-ink" />
@@ -724,7 +724,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
                 <p className="mt-0.5 text-xs text-dp-secondary">
                   Services running in the same Railway project can send OTLP gRPC/HTTP, Datadog
                   APM, and DogStatsD directly to{" "}
-                  <code className="rounded border border-dp-subtle bg-dp-inset px-1 py-0.5 font-mono text-[11px] text-dp-accent-ink">
+                  <code className="dp-code-chip px-1 text-[11px]">
                     otel-collector.railway.internal
                   </code>{" "}
                   without exposing collector ports publicly.

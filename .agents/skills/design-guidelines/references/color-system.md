@@ -125,8 +125,16 @@ Status tones provide clear operational signal contrast while remaining cohesive 
 | Status | Token Group | Dark Mode | Light Mode | Usage |
 | :--- | :--- | :--- | :--- | :--- |
 | **Healthy / OK / 2xx** | `--dp-status-ok`<br>`--dp-status-ok-ink`<br>`--dp-status-ok-bg`<br>`--dp-status-ok-border` | `#34C77B`<br>`#6EE0A2`<br>`rgba(52, 199, 123, 0.12)`<br>`rgba(52, 199, 123, 0.36)` | `#168A53`<br>`#0F6B3F`<br>`rgba(22, 138, 83, 0.10)`<br>`rgba(22, 138, 83, 0.34)` | API online dot, password checkmarks, 2xx status |
-| **Warning / Slow / 4xx** | `--dp-status-warn-ink`<br>`--dp-status-warn-bg`<br>`--dp-status-warn-border` | `#F5D372`<br>`rgba(240, 198, 84, 0.12)`<br>`rgba(240, 198, 84, 0.40)` | `#825505`<br>`rgba(240, 198, 84, 0.22)`<br>`rgba(184, 125, 20, 0.48)` | Env warnings, 4xx badges, First-Time Setup pill |
+| **Warning / Slow / 4xx** | `--dp-status-warn`<br>`--dp-status-warn-ink`<br>`--dp-status-warn-bg`<br>`--dp-status-warn-border` | `#F0C654`<br>`#F5D372`<br>`rgba(240, 198, 84, 0.12)`<br>`rgba(240, 198, 84, 0.40)` | `#C88A16`<br>`#825505`<br>`rgba(240, 198, 84, 0.22)`<br>`rgba(184, 125, 20, 0.48)` | Env warnings, 4xx badges, First-Time Setup pill |
 | **Error / Critical / 5xx** | `--dp-status-err`<br>`--dp-status-err-ink`<br>`--dp-status-err-bg`<br>`--dp-status-err-border` | `#F0645E`<br>`#FF948F`<br>`rgba(240, 100, 94, 0.13)`<br>`rgba(240, 100, 94, 0.40)` | `#D13834`<br>`#A62320`<br>`rgba(209, 56, 52, 0.09)`<br>`rgba(209, 56, 52, 0.34)` | Auth errors, 5xx spans, error rate chart series |
+
+### Shared Elevation, Radii & Motion Tokens
+
+| Token Group | Dark Mode | Light Mode | Usage |
+| :--- | :--- | :--- | :--- |
+| `--dp-shadow-card` / `--dp-shadow-modal` | `none` / `none` | `0 1px 2px rgba(17, 24, 36, 0.06)` / `0 1px 3px rgba(17, 24, 36, 0.08)` | Hairline light-mode card & modal elevation (`shadow-dp-card` / `shadow-dp-modal`) |
+| `--dp-radius-{sm,md,lg,xl,pill}` | `6px`, `8px`, `12px`, `16px`, `999px` | `6px`, `8px`, `12px`, `16px`, `999px` | Shared corner radii across `site/` and `web/` |
+| `--dp-transition-fast` | `140ms ease` | `140ms ease` | Hover & border transitions |
 
 ---
 
@@ -167,10 +175,11 @@ Both `site/` and `web/` use the `data-theme` attribute on `<html>` (`"dark"` or 
 
 ## 6. Tailwind CSS v4 `@theme inline` Bridge
 
-In `web/src/index.css` (Tailwind v4 with `@tailwindcss/vite`), always use **`@theme inline`** when mapping `--color-dp-*` utilities to `var(--dp-*)`:
+In `web/src/index.css` (Tailwind v4 with `@tailwindcss/vite`), import `./tokens.css` (synced from `design/tokens.css`) and use **`@theme inline`** when mapping `--color-dp-*` and `--shadow-dp-*` utilities to `var(--dp-*)`:
 
 ```css
 @import "tailwindcss";
+@import "./tokens.css";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
@@ -178,8 +187,12 @@ In `web/src/index.css` (Tailwind v4 with `@tailwindcss/vite`), always use **`@th
   --font-mono: var(--dp-font-mono);
   --color-dp-canvas: var(--dp-bg-canvas);
   --color-dp-surface: var(--dp-bg-surface);
+  --shadow-dp-card: var(--dp-shadow-card);
+  --shadow-dp-modal: var(--dp-shadow-modal);
   /* ... */
 }
 ```
+
+Shared `@layer components` primitives in `web/src/index.css` (`.dp-card`, `.dp-modal-card`, `.dp-input`, `.dp-btn-primary`, `.dp-btn-secondary`, `.dp-eyebrow`, `.dp-label`, `.dp-code-chip`, `.dp-alert-err`, `.dp-alert-warn`) build on these tokens so pages do not duplicate class strings or raw shadow values.
 
 > **Why `@theme inline`?** Standard `@theme` emits static variable copies at `:root`, which breaks runtime overrides when `[data-theme="light"]` changes the underlying `--dp-*` variables. `@theme inline` inlines `var(--dp-*)` directly into utility classes so theme toggles take effect instantaneously.

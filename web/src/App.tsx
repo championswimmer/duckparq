@@ -317,7 +317,7 @@ export function App() {
         <div className="absolute top-4 right-4">
           <ThemeToggle />
         </div>
-        <div className="w-full max-w-md rounded-2xl border border-dp-subtle bg-dp-surface p-6 text-center shadow-[0_1px_3px_rgba(17,24,36,0.08)] sm:p-8 dark:shadow-none">
+        <div className="dp-modal-card w-full max-w-md p-6 text-center sm:p-8">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-dp-subtle bg-dp-inset">
             <WifiOff className="h-5 w-5 text-dp-accent-ink" />
           </div>
@@ -331,7 +331,7 @@ export function App() {
             type="button"
             onClick={() => void refreshAuth()}
             disabled={authLoading}
-            className="mt-5 inline-flex items-center gap-2 rounded-lg bg-dp-cta px-4 py-2 text-sm font-semibold text-dp-cta-ink transition duration-150 hover:bg-dp-cta-hover disabled:opacity-60"
+            className="dp-btn-primary mt-5 gap-2 px-4 disabled:opacity-60"
           >
             <RefreshCw className={`h-4 w-4 ${authLoading ? "animate-spin" : ""}`} />
             <span>Retry</span>
@@ -425,7 +425,7 @@ export function App() {
               type="button"
               onClick={() => void handleLogout()}
               disabled={loggingOut}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-dp-default bg-dp-elevated/60 px-2.5 py-1.5 text-xs font-medium text-dp-secondary transition duration-150 hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary disabled:opacity-50"
+              className="dp-btn-secondary bg-dp-elevated/60 py-1.5"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>{loggingOut ? "Signing out..." : "Sign out"}</span>
@@ -475,7 +475,7 @@ export function App() {
         {auth.envPasswordActive && !envWarningDismissed && (
           <div
             role="status"
-            className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-dp-warn-border bg-dp-warn-bg px-4 py-3 text-xs text-dp-warn-ink"
+            className="dp-alert-warn mb-5 flex items-start justify-between gap-3"
           >
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-dp-warn-ink" />

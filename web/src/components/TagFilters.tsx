@@ -24,7 +24,7 @@ export function TagFilters({ axes, query, select }: Props) {
           <label key={axis} className="flex items-center gap-2 text-xs text-dp-secondary">
             {axis}
             <select value={value} onChange={(e) => select(axis, e.target.value)}
-              className="rounded-md border border-dp-default bg-dp-inset px-2 py-1 font-mono text-dp-primary">
+              className="dp-input w-auto rounded-md py-1 font-mono text-xs">
               <option value="">All</option>
               {value && !values.includes(value) && <option>{value}</option>}
               {values.map((v) => <option key={v}>{v}</option>)}

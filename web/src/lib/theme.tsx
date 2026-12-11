@@ -1,4 +1,13 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from "react";
+import { readCssToken } from "./tokens";
 
 export type Theme = "dark" | "light";
 
@@ -22,8 +31,9 @@ function applyThemeToDocument(theme: Theme) {
   document.documentElement.dataset.theme = theme;
   document.documentElement.classList.toggle("dark", theme === "dark");
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) {
-    meta.setAttribute("content", theme === "light" ? "#EEF2F6" : "#0F141D");
+  const bg = readCssToken("--dp-bg-canvas");
+  if (meta && bg) {
+    meta.setAttribute("content", bg);
   }
 }
 
@@ -38,7 +48,9 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(readInitialTheme);
 
-  useEffect(() => {
+  // Run synchronously after DOM commit so child useEffect hooks (e.g., uPlot)
+  // read updated CSS custom properties for the active data-theme.
+  useLayoutEffect(() => {
     applyThemeToDocument(theme);
   }, [theme]);
 

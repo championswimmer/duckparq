@@ -36,22 +36,26 @@ Read only the specific reference files needed for your task:
 4. [Landing Page Guidelines (duckparq.com)](./references/landing-page.md) — `site/` editorial column layout (`900px`), header/hero/feature-grid/pipeline-strip/footer anatomy, theme toggle, and Light/Dark CSS recipes.
 5. [Dashboard App Guidelines (app.duckparq.com)](./references/dashboard-app.md) — `web/` application shell, sticky header, tab bar, KPI stat cards, auth/onboarding cards, explorer filter/table/waterfall/log-row specs, and empty/loading/error states.
 6. [Data Visualization & uPlot Theming](./references/data-visualization.md) — 6-series high-contrast dark/light chart palette, uPlot axis/grid/cursor/legend styling, `ResizeObserver` & `destroy()` lifecycle, and live theme-switching behavior.
-7. [Canonical CSS Tokens](./resources/tokens.css) — Copy-pasteable CSS custom properties (`[data-theme="dark"]` & `[data-theme="light"]`), Tailwind v4 `@theme inline` mapping, and uPlot overrides.
+7. [Canonical CSS Tokens](./resources/tokens.css) — Synced copy of `design/tokens.css` (single source of truth for CSS custom properties across `site/`, `web/`, and docs).
+
+## Single Source of Truth & Verification
+
+All CSS custom properties live in `design/tokens.css` and are synced to `web/src/tokens.css`, `site/tokens.css`, and `.agents/skills/design-guidelines/resources/tokens.css`:
+
+```bash
+make tokens-sync   # sync design/tokens.css -> site/, web/src/, and skill resources
+make tokens-check  # verify synced token files match & audit for hardcoded colors
+cd web && bun run test && bun run typecheck && bun run build
+```
 
 ## Implementation Checklist
 
 Before finishing any UI or styling change in `site/` or `web/`:
 
+- [ ] Edit `design/tokens.css` (never hand-edit synced copies) and run `make tokens-sync`.
 - [ ] Both `[data-theme="dark"]` and `[data-theme="light"]` work cleanly with zero FOUC and persist via `localStorage("duckparq-theme")`.
 - [ ] All small text and labels pass WCAG AA contrast (e.g., never place raw `#E5D4A0` text on light/white surfaces; use `--dp-accent-primary-ink` `#8A5B06` or `--dp-text-primary` `#1C2534`).
-- [ ] Zero leftover generic Tailwind palette classes (`zinc-*`, `amber-*`, `emerald-*`, `rose-*`) or ad-hoc neon hexes (`#facc15`, `#38bdf8`, etc.) in `web/src/`.
+- [ ] Zero hardcoded hex/rgb/rgba literals or generic Tailwind palette classes (`zinc-*`, `amber-*`, `emerald-*`, `rose-*`) in `site/` or `web/src/` (`make tokens-check` enforces this).
 - [ ] `Schibsted Grotesk` (sans) and `Red Hat Mono` (mono) are loaded; all KPIs, durations, rates, timestamps, and chart axes use `tabular-nums`.
-- [ ] Surfaces are flat with crisp `1px` solid hairline borders (`border-dp-subtle` / `border-dp-default`), zero gradients, and zero heavy shadows.
-- [ ] `uPlot` charts read theme-calibrated tokens, re-render on theme change, disconnect `ResizeObserver`, and call `chart.destroy()` on unmount.
-
-## Verification
-
-```bash
-cd web && bun run typecheck && bun run build
-grep -rnE "(zinc-|amber-|emerald-|rose-|#facc15|#f97316|#38bdf8|#fb7185|Inter|IBM Plex)" web/src web/index.html site/ || true
-```
+- [ ] Reuse shared `.dp-*` component primitives (`.dp-card`, `.dp-modal-card`, `.dp-input`, `.dp-btn-primary`, `.dp-btn-secondary`, `.dp-eyebrow`, `.dp-label`, `.dp-code-chip`, `.dp-alert-err`, `.dp-alert-warn`) defined in `web/src/index.css`.
+- [ ] `uPlot` charts read `--dp-chart-*` CSS tokens at runtime via `web/src/lib/tokens.ts`, re-render on theme change, disconnect `ResizeObserver`, and call `chart.destroy()` on unmount.

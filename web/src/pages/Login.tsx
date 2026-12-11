@@ -46,7 +46,7 @@ export function Login({ onAuthenticated }: LoginProps) {
         <ThemeToggle />
       </div>
 
-      <div className="w-full max-w-md rounded-2xl border border-dp-subtle bg-dp-surface p-6 shadow-[0_1px_3px_rgba(17,24,36,0.08)] sm:p-8 dark:shadow-none">
+      <div className="dp-modal-card w-full max-w-md p-6 sm:p-8">
         <div className="space-y-2.5">
           <BrandMark size="md" />
           <div>
@@ -62,7 +62,7 @@ export function Login({ onAuthenticated }: LoginProps) {
         {error && (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2 rounded-lg border border-dp-err-border bg-dp-err-bg px-3 py-2.5 text-xs text-dp-err-ink"
+            className="dp-alert-err mt-4 flex items-start gap-2 rounded-lg px-3 py-2.5"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-dp-err" />
             <span>{error}</span>
@@ -85,7 +85,7 @@ export function Login({ onAuthenticated }: LoginProps) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter admin password"
-                className="w-full rounded-lg border border-dp-default bg-dp-inset py-2 pr-10 pl-9 text-sm text-dp-primary placeholder:text-dp-muted transition duration-150 focus:border-dp-focus focus:ring-2 focus:ring-dp-focus-ring focus:outline-none"
+                className="dp-input pr-10 pl-9"
               />
               <button
                 type="button"
@@ -101,7 +101,7 @@ export function Login({ onAuthenticated }: LoginProps) {
           <button
             type="submit"
             disabled={!password || submitting}
-            className="w-full rounded-lg bg-dp-cta px-4 py-2.5 text-sm font-semibold text-dp-cta-ink transition duration-150 hover:bg-dp-cta-hover disabled:cursor-not-allowed disabled:bg-dp-elevated disabled:text-dp-muted"
+            className="dp-btn-primary w-full px-4 py-2.5"
           >
             {submitting ? "Signing in..." : "Sign in"}
           </button>

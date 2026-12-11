@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { fetchServices, replaceTags, type ServiceDetail, type TagAxes } from "../lib/tags";
 
-const control = "rounded-md border border-dp-default bg-dp-inset px-2.5 py-1.5 text-sm text-dp-primary";
-const button = "rounded-md border border-dp-default bg-dp-surface px-2.5 py-1.5 text-xs hover:bg-dp-elevated";
+const control = "dp-input rounded-md py-1.5";
+const button = "dp-btn-secondary rounded-md py-1.5";
 
 interface Editor {
   service?: ServiceDetail;
@@ -41,7 +41,7 @@ export function Services({ axes, query, revision, refresh }: {
       </div>
       {editor && <TagEditor key={JSON.stringify([editor.service?.name, editor.axis])} editor={editor} axes={axes}
         saved={saved} cancel={() => setEditor(null)} />}
-      <div className="overflow-x-auto rounded-xl border border-dp-subtle bg-dp-surface">
+      <div className="dp-card overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-dp-subtle text-xs text-dp-secondary">
             <tr>{["Service name", "Last seen", "Tags"].map((title) => <th className="px-4 py-3" key={title}>{title}</th>)}</tr>
@@ -104,7 +104,7 @@ function TagEditor({ editor, axes, saved, cancel }: {
     void save(false);
   }
   return (
-    <form onSubmit={submit} className="rounded-xl border border-dp-default bg-dp-surface p-4">
+    <form onSubmit={submit} className="dp-card border-dp-default p-4">
       <fieldset disabled={busy} className="flex flex-wrap items-end gap-3">
         <legend className="mb-3 text-sm font-semibold">{editor.axis ? "Edit tag" : "Add tag"}</legend>
         <label className="grid gap-1 text-xs">Service name
@@ -118,7 +118,7 @@ function TagEditor({ editor, axes, saved, cancel }: {
           <input required value={value} list="tag-values" onChange={(e) => setValue(e.target.value)} placeholder="onepixel" className={control} />
           <datalist id="tag-values">{suggestions.map((v) => <option key={v} value={v} />)}</datalist>
         </label>
-        <button className="rounded-md bg-dp-cta px-3 py-2 text-xs font-semibold text-dp-cta-ink">Save tag</button>
+        <button className="dp-btn-primary rounded-md px-3 text-xs">Save tag</button>
         {editor.axis && <button type="button" className={button} onClick={() => void save(true)}>Remove tag</button>}
         <button type="button" className={button} onClick={cancel}>Cancel</button>
       </fieldset>
