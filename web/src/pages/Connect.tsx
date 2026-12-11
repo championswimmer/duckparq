@@ -125,7 +125,7 @@ function SnippetCard({
   code: string;
 }) {
   return (
-    <div className="flex flex-col overflow-hidden rounded-xl border border-dp-subtle bg-dp-surface shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+    <div className="flex flex-col overflow-hidden rounded-xl border border-dp-subtle bg-dp-surface shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
       <div className="flex items-start justify-between gap-3 border-b border-dp-subtle px-4 py-3">
         <div>
           <h3 className="text-sm font-semibold tracking-tight text-dp-heading">{title}</h3>
@@ -359,7 +359,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
 
       {/* Live ingest auth status summary */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
           <div className="flex items-center justify-between gap-2">
             <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted">
               Ingest Auth Status
@@ -395,7 +395,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           </p>
         </div>
 
-        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
           <div className="flex items-center justify-between gap-2">
             <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted">
               Active DB Keys
@@ -412,12 +412,12 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           </p>
         </div>
 
-        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
           <div className="flex items-center justify-between gap-2">
             <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted">
               Environment Keys
             </p>
-            <span className="h-2 w-2 rounded-full bg-dp-mist" aria-hidden="true" />
+            <span className="h-2 w-2 rounded-full bg-dp-mist-ink" aria-hidden="true" />
           </div>
           <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-dp-heading">
             {status ? status.envKeyCount : "—"}
@@ -430,7 +430,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
       </div>
 
       {/* Create key + one-time token display */}
-      <section className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+      <section className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-dp-accent-ink" />
           <h2 className="text-base font-semibold tracking-tight text-dp-heading">
@@ -713,7 +713,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           </ul>
         </div>
 
-        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+        <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <Server className="mt-0.5 h-4 w-4 shrink-0 text-dp-accent-ink" />

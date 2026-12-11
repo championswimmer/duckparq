@@ -21,28 +21,28 @@ const CHART_SERIES_PALETTE: Record<
   Record<Theme, ThemeSeriesColors>
 > = {
   butter: {
-    dark: { stroke: "#E5D4A0", fill: "rgba(229, 212, 160, 0.12)" },
-    light: { stroke: "#A68635", fill: "rgba(229, 212, 160, 0.28)" },
+    dark: { stroke: "#F0C654", fill: "rgba(240, 198, 84, 0.16)" },
+    light: { stroke: "#C2820A", fill: "rgba(240, 198, 84, 0.22)" },
   },
   mist: {
-    dark: { stroke: "#7697B2", fill: "rgba(118, 151, 178, 0.14)" },
-    light: { stroke: "#527694", fill: "rgba(118, 151, 178, 0.18)" },
+    dark: { stroke: "#5EA6DE", fill: "rgba(94, 166, 222, 0.16)" },
+    light: { stroke: "#1F6CA8", fill: "rgba(31, 108, 168, 0.15)" },
   },
   ochre: {
-    dark: { stroke: "#D9A773", fill: "rgba(217, 167, 115, 0.10)" },
-    light: { stroke: "#B86B35", fill: "rgba(184, 107, 53, 0.12)" },
+    dark: { stroke: "#F2994A", fill: "rgba(242, 153, 74, 0.13)" },
+    light: { stroke: "#D4621A", fill: "rgba(212, 98, 26, 0.13)" },
   },
   error: {
-    dark: { stroke: "#E08B86", fill: "rgba(224, 139, 134, 0.12)" },
-    light: { stroke: "#B54B45", fill: "rgba(181, 75, 69, 0.12)" },
+    dark: { stroke: "#F0645E", fill: "rgba(240, 100, 94, 0.14)" },
+    light: { stroke: "#D13834", fill: "rgba(209, 56, 52, 0.12)" },
   },
   success: {
-    dark: { stroke: "#94BFA7", fill: "rgba(148, 191, 167, 0.10)" },
-    light: { stroke: "#3D7A5B", fill: "rgba(61, 122, 91, 0.12)" },
+    dark: { stroke: "#34C77B", fill: "rgba(52, 199, 123, 0.13)" },
+    light: { stroke: "#168A53", fill: "rgba(22, 138, 83, 0.12)" },
   },
   lavender: {
-    dark: { stroke: "#A89EC9", fill: "rgba(168, 158, 201, 0.10)" },
-    light: { stroke: "#6B6094", fill: "rgba(107, 96, 148, 0.12)" },
+    dark: { stroke: "#A78BFA", fill: "rgba(167, 139, 250, 0.13)" },
+    light: { stroke: "#6D4DC7", fill: "rgba(109, 77, 199, 0.12)" },
   },
 };
 
@@ -51,18 +51,18 @@ const CHART_CHROME: Record<
   { axisStroke: string; gridStroke: string; tickStroke: string }
 > = {
   dark: {
-    axisStroke: "#8AA4BC",
-    gridStroke: "rgba(118, 151, 178, 0.14)",
-    tickStroke: "rgba(118, 151, 178, 0.24)",
+    axisStroke: "#8DA4BF",
+    gridStroke: "rgba(122, 179, 224, 0.14)",
+    tickStroke: "rgba(122, 179, 224, 0.28)",
   },
   light: {
-    axisStroke: "#5C7085",
-    gridStroke: "rgba(38, 45, 58, 0.08)",
-    tickStroke: "rgba(38, 45, 58, 0.16)",
+    axisStroke: "#4C5F78",
+    gridStroke: "rgba(28, 37, 52, 0.09)",
+    tickStroke: "rgba(28, 37, 52, 0.20)",
   },
 };
 
-const AXIS_FONT = "11px 'IBM Plex Mono', ui-monospace, monospace";
+const AXIS_FONT = "11px 'Red Hat Mono', ui-monospace, monospace";
 
 export interface SeriesConfig {
   label: string;
@@ -162,7 +162,7 @@ export function TimeSeriesChart({
   }, [data, series, height, unit, theme]);
 
   return (
-    <div className={framed ? "rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none" : undefined}>
+    <div className={framed ? "rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none" : undefined}>
       {framed && (
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <div>

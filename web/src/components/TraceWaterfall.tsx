@@ -256,7 +256,7 @@ function SpanRow({
         <div className="absolute inset-y-0 left-1/2 border-l border-dp-subtle" />
         <div
           className={`absolute inset-y-1 rounded-sm ${
-            error ? "bg-dp-err" : root ? "bg-dp-accent" : "bg-dp-mist"
+            error ? "bg-dp-err" : root ? "bg-dp-accent" : "bg-dp-mist-ink"
           }`}
           style={{
             left: `${row.leftPercent}%`,

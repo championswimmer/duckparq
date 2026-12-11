@@ -16,7 +16,7 @@ Scope: `web/index.html`, `web/src/index.css`, `web/src/App.tsx`, `web/src/compon
   - **Inactive Tab**: `border border-transparent text-dp-secondary hover:bg-dp-elevated hover:text-dp-primary`.
   - **Responsive**: On narrow mobile viewports, allow nav to wrap cleanly onto a second row or stay compact with `flex-wrap` so controls never clip horizontally.
 - **Right (System & Session Controls)**:
-  1. **Health Indicator Pill**: `8px` status dot (`bg-dp-ok` when `health?.status === "ok"`, `bg-dp-muted` when offline) + `IBM Plex Mono` `11px` status (`API online · S3 on/stub`).
+  1. **Health Indicator Pill**: `8px` status dot (`bg-dp-ok` when `health?.status === "ok"`, `bg-dp-muted` when offline) + `Red Hat Mono` `11px` status (`API online · S3 on/stub`).
   2. **Theme Toggle (`ThemeToggle`)**: Compact `Sun` / `Moon` button (`border-dp-default bg-dp-surface hover:bg-dp-elevated`) with `aria-label` announcing the target theme.
   3. **Sign Out Button**: `border border-dp-default bg-dp-elevated/60 px-2.5 py-1 text-xs font-medium text-dp-secondary hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary`.
 
@@ -43,7 +43,7 @@ Every top-level tab starts with a compact header aligning the dashboard with the
 ### KPI Stat Cards
 
 - Grid: `grid-cols-1 gap-4 sm:grid-cols-3` (or `sm:grid-cols-2 lg:grid-cols-4`).
-- Card surface: `rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none`.
+- Card surface: `rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none`.
 - Anatomy:
   1. Top row: Mono uppercase label (`font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted`) + `8px` muted-pastel accent dot (`bg-dp-accent`, `bg-dp-mist`, or `bg-dp-ok`).
   2. Value: `mt-2 text-2xl font-semibold tracking-tight tabular-nums text-dp-heading`.
@@ -58,7 +58,7 @@ Every top-level tab starts with a compact header aligning the dashboard with the
 ## 3. Auth, Onboarding & Connection States (`Login.tsx`, `Onboarding.tsx`, `App.tsx`)
 
 - **Centered Layout**: `relative flex min-h-screen items-center justify-center bg-dp-canvas px-4 py-12 text-dp-primary` with floating `<ThemeToggle />` at `top-4 right-4`.
-- **Card**: `w-full max-w-md rounded-2xl border border-dp-subtle bg-dp-surface p-6 sm:p-8 shadow-[0_1px_3px_rgba(38,45,58,0.06)] dark:shadow-none`.
+- **Card**: `w-full max-w-md rounded-2xl border border-dp-subtle bg-dp-surface p-6 sm:p-8 shadow-[0_1px_3px_rgba(17,24,36,0.08)] dark:shadow-none`.
 - **Lockup**: `<BrandMark size="md" />` (`36px` icon) + crisp title & subtitle (`text-dp-secondary`).
 - **Inputs**: `rounded-lg border border-dp-default bg-dp-inset py-2 text-sm text-dp-primary placeholder:text-dp-muted focus:border-dp-focus focus:ring-2 focus:ring-dp-focus-ring focus:outline-none`.
 - **Primary Submit CTA**: `w-full rounded-lg bg-dp-cta px-4 py-2.5 text-sm font-semibold text-dp-cta-ink transition hover:bg-dp-cta-hover disabled:cursor-not-allowed disabled:bg-dp-elevated disabled:text-dp-muted`.
@@ -75,9 +75,9 @@ When building or expanding the signal explorer pages:
 - **Endpoint Chips**: Style API paths like `GET /api/v1/traces` inside `rounded border border-dp-subtle bg-dp-inset px-1.5 py-0.5 font-mono text-xs text-dp-accent-ink`.
 - **Filter Bar**: Place service dropdowns, time-range pills (`15m`, `1h`, `6h`, `24h`), and search inputs on a `bg-dp-surface border-dp-subtle rounded-xl p-3` toolbar with `bg-dp-inset` inputs.
 - **Traces Waterfall**:
-  - Root span bar: Butter (`#E5D4A0` dark / `#A68635` light).
-  - Child span bar: Mist (`#7697B2` dark / `#527694` light).
-  - Error span bar: Muted Terracotta (`#E08B86` dark / `#B54B45` light).
+  - Root span bar: Gold (`bg-dp-accent`, `#F0C654` dark / `#C88A16` light).
+  - Child span bar: Steel Blue (`bg-dp-mist-ink`, `#7AB3E0` dark / `#1F5D8C` light).
+  - Error span bar: Muted Crimson (`bg-dp-err`, `#F0645E` dark / `#D13834` light).
   - Span durations & timestamps: `font-mono text-xs tabular-nums`.
 - **Logs Stream Table**:
   - Dense `28px–32px` monospace rows on `bg-dp-surface` with `border-b border-dp-subtle` and `hover:bg-dp-elevated/60`.

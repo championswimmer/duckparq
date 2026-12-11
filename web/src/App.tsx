@@ -272,7 +272,7 @@ export function App() {
         <div className="absolute top-4 right-4">
           <ThemeToggle />
         </div>
-        <div className="w-full max-w-md rounded-2xl border border-dp-subtle bg-dp-surface p-6 text-center shadow-[0_1px_3px_rgba(38,45,58,0.06)] sm:p-8 dark:shadow-none">
+        <div className="w-full max-w-md rounded-2xl border border-dp-subtle bg-dp-surface p-6 text-center shadow-[0_1px_3px_rgba(17,24,36,0.08)] sm:p-8 dark:shadow-none">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-dp-subtle bg-dp-inset">
             <WifiOff className="h-5 w-5 text-dp-accent-ink" />
           </div>
@@ -315,7 +315,7 @@ export function App() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5">
             <BrandMark size="sm" />
-            <span className="rounded-full border border-dp-subtle bg-dp-elevated px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink">
+            <span className="rounded-full border border-dp-default bg-dp-elevated px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink">
               skeleton
             </span>
           </div>

@@ -14,56 +14,55 @@ The landing page follows an **editorial single-column** layout designed to read 
 ### Header (`.site-header`)
 
 - **Left**: Brand lockup (`36×36px` `duckparq-icon.svg` + `1.5rem` two-tone `duckparq` wordmark, `12px` gap).
-- **Right**: Status pill (`.badge`, e.g., `Early Preview`, `font-mono 0.72rem uppercase`) + optional theme toggle + `.btn-outline` (`GitHub` link with `1px solid var(--dp-border-default)`).
+- **Right**: Status pill (`.badge` with live `.badge-dot` status indicator + `Early Preview`, `Red Hat Mono 0.72rem uppercase`) + `.theme-toggle` (`34×34px` Sun/Moon button persisting to `localStorage("duckparq-theme")`) + `.btn-outline` (`GitHub` link with `1px solid var(--dp-border-default)`).
 
 ### Hero (`.hero`)
 
 - Padding: `20px 0 48px`.
-- **Eyebrow**: `.eyebrow` (`0.78rem`, `IBM Plex Mono`, uppercase, `letter-spacing: 0.1em`, Mist ink).
-- **Headline (`h1`)**: `clamp(2.1rem, 5vw, 3.25rem)`, `max-width: 19ch`, `line-height: 1.12`, `letter-spacing: -0.03em`.
-  - Dark mode: `#E5D4A0` (Butter) on `#262D3A` (Slate).
-  - Light mode: `#262D3A` (Slate) on `#F7F5EF` (Parchment).
-- **Subtitle (`.hero-subtitle`)**: `1.125rem`, `max-width: 62ch`, `line-height: 1.65`, secondary ink with `<strong>` highlighted in heading ink.
+- **Eyebrow**: `.eyebrow` (`0.78rem`, `Red Hat Mono`, `600`, uppercase, `letter-spacing: 0.1em`, `--dp-accent-mist-ink`).
+- **Headline (`h1`)**: `clamp(2.15rem, 5vw, 3.25rem)`, `font-weight: 800`, `max-width: 19ch`, `line-height: 1.1`, `letter-spacing: -0.035em`, `--dp-text-heading`.
+  - Dark mode: `#F8FAFC` on `#0F141D`.
+  - Light mode: `#111824` on `#F2F5F9`.
+- **Subtitle (`.hero-subtitle`)**: `1.125rem`, `max-width: 62ch`, `line-height: 1.65`, `--dp-text-secondary` with `<strong>` highlighted in `--dp-text-heading`.
 - **Actions (`.hero-actions`)**: Primary CTA (`.btn-primary`) + monospace secondary note (`.coming-soon-note`) or outline doc link.
 
 ### Feature Grid (`.features`)
 
 - 3-column CSS grid: `grid-template-columns: repeat(3, minmax(0, 1fr))`, `gap: 18px`, `margin-bottom: 36px`.
 - Each `.feature-card`:
-  - Flat surface (`#2E3747` or `color-mix(in srgb, var(--mist) 6%, var(--slate))` in dark; `#FFFFFF` in light) with `1px solid var(--dp-border-subtle)`, `border-radius: 12px`, `padding: 22px 20px`.
-  - Sequential mono index: `01 // ZERO CLUSTER OPS`, `02 // DROP-IN INGEST`, `03 // COLD STORAGE` (`0.72rem`, Mist ink).
-  - Concise `h2` (`1.05rem`, `font-weight: 600`) + 2–3 line paragraph (`0.925rem`).
+  - Flat surface (`--dp-bg-surface`: `#171E2B` dark / `#FFFFFF` light) with `1px solid var(--dp-border-subtle)`, a `2px solid var(--dp-border-strong)` top hairline accent, `border-radius: 12px`, `padding: 22px 20px`.
+  - Sequential mono index: `01 // ZERO CLUSTER OPS`, `02 // DROP-IN INGEST`, `03 // COLD STORAGE` (`0.72rem`, `600`, `--dp-accent-mist-ink`).
+  - Concise `h2` (`1.08rem`, `font-weight: 700`, `--dp-text-heading`) + 2–3 line paragraph (`0.925rem`, `--dp-text-secondary`).
 
 ### Pipeline Strip (`.pipeline`)
 
-- Full-width compact bar summarizing the data flow:
-  `Pipeline  OTel / Datadog -> Go + DuckDB (hot) -> Parquet on S3 (cold) -> uPlot UI`
-- Styling: `IBM Plex Mono` `0.82rem`, `border-radius: 10px`, `padding: 16px 20px`, `border: 1px solid var(--dp-border-subtle)`, arrows `->` in Mist ink.
+- Full-width compact bar summarizing the data flow using `.pipeline-step` chips and `.pipeline-arrow` (`->`) connectors:
+  `Pipeline  [OTel / Datadog] -> [Go + DuckDB (hot)] -> [Parquet on S3 (cold)] -> [uPlot UI]`
+- Styling: `Red Hat Mono` `0.80rem`, `border-radius: 10px`, `padding: 14px 18px`, `border: 1px solid var(--dp-border-default)`, `.pipeline-step` on `--dp-bg-inset` with `1px solid var(--dp-border-subtle)`, arrows `->` in `--dp-accent-primary-ink`.
 
 ### Architecture Diagram & Code Snippets (When Expanded)
 
 - **Architecture Diagram**: Embed `assets/architecture/duckparq-architecture-dark.png` and `duckparq-architecture-light.png` via `<picture>` (or `data-theme`-switched `<img>`) inside a flat bordered frame (`border-radius: 12px`, `border: 1px solid var(--dp-border-subtle)`).
-- **Quickstart / Install Code Blocks**: Use `--dp-bg-inset` (`#171C26` dark / `#F1F4F7` light), `IBM Plex Mono` `0.82rem`, `border-radius: 10px`, `1px solid var(--dp-border-subtle)`.
+- **Quickstart / Install Code Blocks**: Use `--dp-bg-inset` (`#090D14` dark / `#F6F8FB` light), `Red Hat Mono` `0.82rem`, `border-radius: 10px`, `1px solid var(--dp-border-subtle)`.
 
 ### Footer (`.site-footer`)
 
-- Separated by `1px solid var(--dp-border-subtle)`, `padding-top: 24px`, flex row with muted note on the left and links (`MIT License`, `GitHub`) on the right with `text-decoration: underline; text-underline-offset: 3px` on hover.
+- Separated by `1px solid var(--dp-border-subtle)`, `padding-top: 24px`, flex row with `--dp-text-muted` note on the left and links (`MIT License`, `GitHub` in `--dp-accent-mist-ink`) on the right with `text-decoration: underline; text-underline-offset: 3px` on hover.
 
 ---
 
 ## 3. Dark & Light Mode Mapping for `site/styles.css`
 
-When adding light-mode support (`@media (prefers-color-scheme: light)` or `[data-theme="light"]`) to `site/styles.css`:
-
-| Element | Dark Mode (`#262D3A` base) | Light Mode (`#F7F5EF` base) |
+| Element | Dark Mode (`#0F141D` base) | Light Mode (`#F2F5F9` base) |
 | :--- | :--- | :--- |
-| Page background | `#262D3A` | `#F7F5EF` |
-| Feature card / Pipeline surface | `color-mix(in srgb, #7697B2 6%, #262D3A)` | `#FFFFFF` |
-| Pill / Outline hover surface | `color-mix(in srgb, #7697B2 12%, #262D3A)` | `#EFECE3` |
-| H1 / H2 / `duck` wordmark | `#E5D4A0` | `#262D3A` |
-| `parq` wordmark | `#7697B2` | `#7697B2` |
-| Eyebrow / Pipeline label / Footer text | `#92B3CE` / `#7697B2` | `#4B6E8A` |
-| Body copy | `#B6C5D4` (or `#7697B2`/`#E5D4A0` mix) | `#4A566B` |
-| Primary CTA (`.btn-primary`) | bg `#E5D4A0`, ink `#262D3A`, hover `#D9C488` | bg `#262D3A`, ink `#E5D4A0`, hover `#343E50` |
-| Outline button (`.btn-outline`) | border `#7697B2`, ink `#E5D4A0`, hover border `#E5D4A0` | border `rgba(38,45,58,0.22)`, ink `#262D3A`, hover border `#527694` |
-| Card border | `rgba(118, 151, 178, 0.28)` | `rgba(38, 45, 58, 0.12)` |
+| Page background | `#0F141D` | `#F2F5F9` |
+| Feature card / Pipeline / Control surface | `#171E2B` | `#FFFFFF` |
+| Inset pipeline step / well | `#090D14` | `#F6F8FB` |
+| Hover surface | `#212B3D` | `#E4EAF1` |
+| H1 / H2 / `strong` | `#F8FAFC` | `#111824` |
+| `duck` wordmark / `parq` wordmark | `#E5D4A0` / `#7697B2` | `#262D3A` / `#7697B2` |
+| Eyebrow / Index / Footer link | `#7AB3E0` | `#1F5D8C` |
+| Body copy | `#A6B7CC` | `#435268` |
+| Primary CTA (`.btn-primary`) | bg `#F0C654`, ink `#0F141D`, hover `#F7D473` | bg `#262D3A`, ink `#F5D372`, hover `#1B212C` |
+| Outline button (`.btn-outline`) | bg `#171E2B`, border `#33445E`, ink `#E6EDF5` | bg `#FFFFFF`, border `#BAC7D6`, ink `#1C2534` |
+| Card border | `#243044` (top `#4F6D91`) | `#D5DEE8` (top `#7D95B0`) |

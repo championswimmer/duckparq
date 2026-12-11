@@ -29,7 +29,7 @@ When rendering the lockup in HTML/React rather than embedding the static SVG loc
 
 - **Icon + Wordmark gap**: `10px` (`gap-2.5`) at `32px` icon size (dashboard header); `12px` (`gap-3`) at `36px` icon size (landing page & auth cards).
 - **Wordmark Typography**:
-  - Font: `var(--dp-font-sans)` (`Inter`)
+  - Font: `var(--dp-font-sans)` (`Schibsted Grotesk`)
   - Weight: `700` (`font-bold`)
   - Tracking: `-0.04em` (`tracking-[-0.04em]`)
   - Line height: `1` (`leading-none`)
@@ -55,12 +55,12 @@ When rendering the lockup in HTML/React rather than embedding the static SVG loc
 - **Clearspace**: Maintain clear padding around the icon badge of at least **20% of the icon width** (e.g., `>= 6.4px` around a `32px` icon).
 - **Strict Don'ts**:
   - Never introduce gradients, drop shadows, outer glows, bevels, or 3D effects to the logo or UI surfaces.
-  - Never wrap `duckparq-icon.svg` inside an extra bordered pill or box—the `#262D3A` rounded square *is* the container and reads cleanly on both `#F7F5EF`/`#FFFFFF` light surfaces and `#1E2430`/`#262D3A` dark surfaces.
-  - Never stretch, squash, rotate, or recolor the duck silhouette or Parquet bars outside the 3 brand colors.
+  - Never wrap `duckparq-icon.svg` inside an extra bordered pill or box—the `#262D3A` rounded square *is* the container and reads cleanly on both `#F2F5F9`/`#FFFFFF` light surfaces and `#0F141D`/`#171E2B` dark surfaces.
+  - Never stretch, squash, rotate, or recolor the duck silhouette or Parquet bars outside the 3 canonical brand colors (`#262D3A`, `#E5D4A0`, `#7697B2`). UI surface and functional text accents scale contrast around these anchors while keeping the logo immutable.
 
 ## 5. Visual Tone & Editorial Voice
 
 `duckparq` feels like a **calm, precision developer instrument**—not a flashy SaaS marketing site or a neon-drenched NOC screen:
 
 - **Concise & pragmatic**: Short, direct sentences explaining architecture honestly (`Buffered / Hot Tier`, `OTLP + DD`, `Parquet on S3`).
-- **Scientific indexing**: Use `IBM Plex Mono` section prefixes (`01 // TELEMETRY OVERVIEW`, `02 // DISTRIBUTED TRACES`, `03 // TIME-SERIES METRICS`) and ASCII pipeline arrows (`->`) to reinforce the engineering identity established in `site/` and `assets/architecture/duckparq-architecture.html`.
+- **Scientific indexing**: Use `Red Hat Mono` section prefixes (`01 // TELEMETRY OVERVIEW`, `02 // DISTRIBUTED TRACES`, `03 // TIME-SERIES METRICS`) and ASCII pipeline arrows (`->`) to reinforce the engineering identity established in `site/` and `assets/architecture/duckparq-architecture.html`.

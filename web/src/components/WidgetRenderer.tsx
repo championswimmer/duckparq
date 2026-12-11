@@ -68,7 +68,7 @@ export function WidgetRenderer({ input, range, tags, revision = 0, actions, onSe
   }, [inputKey, range, tagKey, revision, retry]);
 
   return (
-    <div className="flex h-full min-h-64 flex-col rounded-xl border border-dp-subtle bg-dp-surface p-4 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+    <div className="flex h-full min-h-64 flex-col rounded-xl border border-dp-subtle bg-dp-surface p-4 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="truncate text-sm font-semibold text-dp-heading">{input.title}</h2>
@@ -161,7 +161,7 @@ function TableWidget({ result }: { result: TopResult }) {
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-dp-inset">
               <div
-                className={row.name === "(untagged)" ? "h-full bg-dp-muted" : "h-full bg-dp-mist"}
+                className={row.name === "(untagged)" ? "h-full bg-dp-muted" : "h-full bg-dp-mist-ink"}
                 style={{ width: `${Math.max(2, (Math.abs(row.value) / max) * 100)}%` }}
               />
             </div>

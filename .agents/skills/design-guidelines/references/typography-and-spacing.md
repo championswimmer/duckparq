@@ -2,11 +2,11 @@
 
 ## 1. Font Stacks
 
-`duckparq` pairs geometric editorial sans-serif (**Inter**) with technical precision monospace (**IBM Plex Mono**):
+`duckparq` pairs a digital-first neo-grotesque (**Schibsted Grotesk**, variable `400..900` with true italics and `tnum`) with an open-aperture technical monospace (**Red Hat Mono**, variable `400..700` with true italics):
 
 ```css
---dp-font-sans: 'Inter', 'Ubuntu Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
---dp-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+--dp-font-sans: 'Schibsted Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+--dp-font-mono: 'Red Hat Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 ```
 
 ### Google Fonts Import (`index.html`)
@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link
   rel="stylesheet"
-  href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap"
+  href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
 />
 ```
 
@@ -24,19 +24,19 @@
 
 ## 2. Type Scales
 
-The landing page (`site/`) uses an editorial, generous scale. The dashboard (`web/`) uses a compact, high-density operational scale so telemetry tables, charts, and trace waterfalls fit comfortably on one screen.
+The landing page (`site/`) uses an editorial, bold scale leveraging `Schibsted Grotesk`'s heavier display weights (`700–800`). The dashboard (`web/`) uses a compact, high-density operational scale so telemetry tables, charts, and trace waterfalls fit comfortably on one screen.
 
 ### Landing Page Scale (`duckparq.com`)
 
 | Element | Font | Size | Weight | Line Height | Tracking |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Hero H1 | Sans | `clamp(2.1rem, 5vw, 3.25rem)` | `700` | `1.12` | `-0.03em` |
+| Hero H1 | Sans | `clamp(2.15rem, 5vw, 3.25rem)` | `800` | `1.10` | `-0.035em` |
 | Wordmark | Sans | `1.5rem` (`24px`) | `700` | `1.0` | `-0.04em` |
-| Hero Lead | Sans | `1.125rem` (`18px`) | `400` | `1.65` | `0` |
-| Card Title (`h2`) | Sans | `1.05rem` (`16.8px`) | `600` | `1.3` | `-0.015em` |
+| Hero Lead | Sans | `1.125rem` (`18px`) | `400` (`700` strong) | `1.65` | `0` |
+| Card Title (`h2`) | Sans | `1.08rem` (`17.3px`) | `700` | `1.3` | `-0.02em` |
 | Card Body | Sans | `0.925rem` (`14.8px`) | `400` | `1.55` | `0` |
-| Mono Eyebrow | Mono | `0.78rem` (`12.5px`) | `500` | `1.2` | `0.10em` (uppercase) |
-| Badge / Pipeline | Mono | `0.72rem–0.82rem` | `500` | `1.4` | `0.08em` (badges) |
+| Mono Eyebrow | Mono | `0.78rem` (`12.5px`) | `600` | `1.2` | `0.10em` (uppercase) |
+| Badge / Pipeline | Mono | `0.72rem–0.80rem` | `500–600` | `1.4` | `0.08em` (badges) |
 
 ### Dashboard App Scale (`app.duckparq.com`)
 
@@ -60,7 +60,7 @@ The landing page (`site/`) uses an editorial, generous scale. The dashboard (`we
 2. **Signature Mono Eyebrow (`01 // SECTION`)**:
    - Format: `01 // SECTION TITLE`
    - Styling: `font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink`
-   - Number sequentially per view (`01`, `02`, `03`...) or per top-level dashboard tab (`01` Overview, `02` Traces, `03` Metrics, `04` Logs).
+   - Number sequentially per view (`01`, `02`, `03`...) or per top-level dashboard tab.
 
 ---
 
@@ -91,8 +91,8 @@ The landing page (`site/`) uses an editorial, generous scale. The dashboard (`we
   - Default cards use `1px solid var(--dp-border-subtle)`.
   - Interactive controls (inputs, secondary buttons, toggles) use `1px solid var(--dp-border-default)` and shift to `var(--dp-border-strong)` on hover.
 - **No heavy shadows**:
-  - Dark mode cards have **`shadow-none`**—elevation comes solely from `#262D3A` resting on `#1E2430`.
-  - Light mode `#FFFFFF` cards on `#F7F5EF` may use an ultra-subtle hairline whisper (`0 1px 2px rgba(38, 45, 58, 0.04)`) and auth modals `0 1px 3px rgba(38, 45, 58, 0.06)`, cleared in dark mode via `dark:shadow-none`.
+  - Dark mode cards have **`shadow-none`**—elevation comes solely from `#171E2B` resting on `#0F141D` with crisp `#243044` borders.
+  - Light mode `#FFFFFF` cards on `#EEF2F6` / `#F2F5F9` may use a subtle hairline whisper (`0 1px 2px rgba(17, 24, 36, 0.06)`) and auth modals `0 1px 3px rgba(17, 24, 36, 0.08)`, cleared in dark mode via `dark:shadow-none`.
 - **No gradients or glows**: Never use `bg-gradient-*`, radial spotlight glows, or colored box-shadow halos.
 
 ---

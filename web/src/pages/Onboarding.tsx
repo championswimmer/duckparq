@@ -48,7 +48,7 @@ export function Onboarding({ onAuthenticated, onAlreadyInitialized }: Onboarding
         <ThemeToggle />
       </div>
 
-      <div className="w-full max-w-md rounded-2xl border border-dp-subtle bg-dp-surface p-6 shadow-[0_1px_3px_rgba(38,45,58,0.06)] sm:p-8 dark:shadow-none">
+      <div className="w-full max-w-md rounded-2xl border border-dp-subtle bg-dp-surface p-6 shadow-[0_1px_3px_rgba(17,24,36,0.08)] sm:p-8 dark:shadow-none">
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-2">
             <BrandMark size="md" />
