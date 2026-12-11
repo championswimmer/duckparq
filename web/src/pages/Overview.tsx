@@ -58,7 +58,7 @@ export function Overview() {
           label="Cold Archive"
           value="Parquet / S3"
           hint="Tigris · R2 · S3 · MinIO"
-          dotClass="bg-dp-mist"
+          dotClass="bg-dp-mist-ink"
         />
         <StatCard
           label="Ingest Protocols"
@@ -91,7 +91,7 @@ export function Overview() {
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-dp-subtle bg-dp-surface px-4 py-3 font-mono text-xs text-dp-heading shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+      <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-dp-subtle bg-dp-surface px-4 py-3 font-mono text-xs text-dp-heading shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
         <span className="mr-1 text-[11px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink">
           Pipeline
         </span>
@@ -125,7 +125,7 @@ function StatCard({
   dotClass: string;
 }) {
   return (
-    <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(38,45,58,0.04)] dark:shadow-none">
+    <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
       <div className="flex items-center justify-between gap-2">
         <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted">
           {label}

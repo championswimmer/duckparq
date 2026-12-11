@@ -21,7 +21,7 @@ export function ThemeToggle({ showLabel = false, className = "" }: ThemeTogglePr
         showLabel ? "px-2.5 py-1.5" : "h-8 w-8"
       } ${className}`}
     >
-      {isDark ? <Sun className="h-3.5 w-3.5 text-dp-accent" /> : <Moon className="h-3.5 w-3.5" />}
+      {isDark ? <Sun className="h-3.5 w-3.5 text-dp-accent" /> : <Moon className="h-3.5 w-3.5 text-dp-mist-ink" />}
       {showLabel && <span>{isDark ? "Light" : "Dark"}</span>}
     </button>
   );

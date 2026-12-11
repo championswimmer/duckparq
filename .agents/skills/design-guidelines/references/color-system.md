@@ -1,132 +1,132 @@
 # Color System (Dark & Light)
 
-Every color in `duckparq` is derived from the **3 logo colors** so the landing page (`duckparq.com`), dashboard (`app.duckparq.com`), and architecture diagrams feel unified as one product.
+Every color in `duckparq` traces back to the **3 immutable logo colors** (`#262D3A` Slate, `#E5D4A0` Butter, `#7697B2` Mist Blue) while stepping surface separation, hairline borders, and accent inks up for crisp functional contrast across both `site/` and `web/`.
 
-## 1. Brand Anchors
+## 1. Immutable Brand Anchors
 
 | Anchor | Hex | RGB | Primary Purpose |
 | :--- | :--- | :--- | :--- |
-| **Muted Slate** | `#262D3A` | `38, 45, 58` | Dark-mode surface & landing canvas; light-mode primary ink & primary CTA fill |
-| **Muted Pastel Butter** | `#E5D4A0` | `229, 212, 160` | Dark-mode headings, KPIs & primary CTA fill; light-mode parchment tint & warm active washes |
-| **Muted Pastel Mist Blue** | `#7697B2` | `118, 151, 178` | `parq` wordmark, borders, muted labels, structural accents & secondary telemetry series |
+| **Muted Slate** | `#262D3A` | `38, 45, 58` | Logo badge fill, negative-space eye cutout, light-mode `duck` wordmark & primary CTA fill |
+| **Muted Pastel Butter** | `#E5D4A0` | `229, 212, 160` | Unified duck silhouette & dark-mode `duck` wordmark |
+| **Muted Pastel Mist Blue** | `#7697B2` | `118, 151, 178` | Parquet columnar bars & `parq` wordmark |
 
 ---
 
 ## 2. Dark Mode Palette (`[data-theme="dark"]`)
 
-Dark Mode uses `#262D3A` as the structural card/header surface over a slightly deepened `#1E2430` dashboard canvas (while the landing page uses `#262D3A` directly as its flat editorial canvas).
+Dark Mode anchors on a deep slate-navy canvas (`#0F141D`) with crisp elevated panels (`#171E2B`), inset code/input wells (`#090D14`), solid hairline borders, high-contrast neutral headings (`#F8FAFC`), and warm gold (`#F0C654`) + steel-blue (`#7AB3E0`) functional signals.
 
 ### Surfaces
 
 | CSS Variable | Hex / Value | Usage |
 | :--- | :--- | :--- |
-| `--dp-bg-canvas` | `#1E2430` | Dashboard app background behind cards |
-| `--dp-bg-landing` | `#262D3A` | Landing page body canvas (exact brand Slate) |
-| `--dp-bg-surface` | `#262D3A` | Cards, panels, sticky header, auth modals |
-| `--dp-bg-elevated` | `#2E3747` | Hover states, pills, secondary buttons, popovers |
-| `--dp-bg-inset` | `#171C26` | Inputs, code blocks, badge wells, filter inputs |
+| `--dp-bg-canvas` | `#0F141D` | Dashboard app background behind cards |
+| `--dp-bg-landing` | `#0F141D` | Landing page body canvas |
+| `--dp-bg-surface` | `#171E2B` | Cards, panels, sticky header, auth modals |
+| `--dp-bg-elevated` | `#212B3D` | Hover states, pills, secondary buttons, popovers |
+| `--dp-bg-inset` | `#090D14` | Inputs, code blocks, badge wells, filter inputs |
 
-### Typography Ink (on `#262D3A` surface)
+### Typography Ink (on `#171E2B` surface)
 
-| CSS Variable | Hex | Contrast vs `#262D3A` | Usage |
+| CSS Variable | Hex | Contrast vs `#171E2B` | Usage |
 | :--- | :--- | :--- | :--- |
-| `--dp-text-heading` | `#E5D4A0` | `9.55:1` (AAA) | Page titles, H1/H2, KPI numbers, card titles |
-| `--dp-text-primary` | `#F2EDE0` | `11.9:1` (AAA) | Body copy, table cells, form input values |
-| `--dp-text-secondary` | `#B6C5D4` | `7.8:1` (AAA) | Subtitles, inactive nav labels, descriptions |
-| `--dp-text-muted` | `#8AA4BC` | `5.3:1` (AA+) | Field hints, timestamps, placeholders, captions |
+| `--dp-text-heading` | `#F8FAFC` | `15.97:1` (AAA) | Page titles, H1/H2, KPI numbers, card titles |
+| `--dp-text-primary` | `#E6EDF5` | `14.16:1` (AAA) | Body copy, table cells, form input values |
+| `--dp-text-secondary` | `#A6B7CC` | `8.17:1` (AAA) | Subtitles, inactive nav labels, descriptions |
+| `--dp-text-muted` | `#849BB5` | `5.84:1` (AA+) | Field hints, timestamps, placeholders, captions |
 
 ### Borders & Focus
 
 | CSS Variable | Value | Usage |
 | :--- | :--- | :--- |
-| `--dp-border-subtle` | `rgba(118, 151, 178, 0.22)` | Card borders, header divider, horizontal rules |
-| `--dp-border-default` | `rgba(118, 151, 178, 0.34)` | Input borders, outline buttons, control dividers |
-| `--dp-border-strong` | `rgba(118, 151, 178, 0.55)` | Hover borders on interactive cards/buttons |
-| `--dp-border-focus` | `#E5D4A0` | Keyboard focus border |
-| `--dp-focus-ring` | `rgba(229, 212, 160, 0.24)` | `2px` focus ring shadow |
+| `--dp-border-subtle` | `#243044` | Card borders, header divider, horizontal rules |
+| `--dp-border-default` | `#33445E` | Input borders, outline buttons, control dividers |
+| `--dp-border-strong` | `#4F6D91` | Hover borders on interactive cards/buttons |
+| `--dp-border-focus` | `#F0C654` | Keyboard focus border |
+| `--dp-focus-ring` | `rgba(240, 198, 84, 0.28)` | `2px` focus ring shadow |
 
 ### Accents & Interactive States
 
 | CSS Variable | Value | Usage |
 | :--- | :--- | :--- |
-| `--dp-wordmark-duck` | `#E5D4A0` | `duck` wordmark span |
-| `--dp-accent-primary` | `#E5D4A0` | Spinner, active icon highlight |
-| `--dp-accent-primary-ink` | `#E5D4A0` | Inline code chips, emphasized tokens |
-| `--dp-accent-mist-ink` | `#92B3CE` (`5.8:1` AA+) | Small mono eyebrows (`01 // ...`), text links, badge labels |
-| `--dp-butter-soft` | `rgba(229, 212, 160, 0.12)` | Subtle Butter tint behind badges/highlights |
-| `--dp-mist-soft` | `rgba(118, 151, 178, 0.14)` | Subtle Mist tint behind pills/hover surfaces |
-| `--dp-cta-bg` | `#E5D4A0` | Primary button background |
-| `--dp-cta-hover` | `#D9C488` | Primary button hover background |
-| `--dp-cta-ink` | `#262D3A` (`9.55:1` AAA) | Primary button text |
-| `--dp-nav-active-bg` | `rgba(118, 151, 178, 0.16)` | Active tab pill fill |
-| `--dp-nav-active-ink` | `#E5D4A0` | Active tab text & icon |
-| `--dp-nav-active-border` | `rgba(229, 212, 160, 0.32)` | Active tab border |
+| `--dp-wordmark-duck` | `#E5D4A0` (`11.34:1` AAA) | `duck` wordmark span |
+| `--dp-accent-primary` | `#F0C654` | Spinner, active icon highlight, root span bar |
+| `--dp-accent-primary-ink` | `#F5D372` (`11.49:1` AAA) | Inline code chips, emphasized gold tokens |
+| `--dp-accent-mist-ink` | `#7AB3E0` (`7.44:1` AAA) | Small mono eyebrows (`01 // ...`), text links, badge labels, child span bars |
+| `--dp-butter-soft` | `rgba(240, 198, 84, 0.14)` | Subtle gold tint behind badges/highlights |
+| `--dp-mist-soft` | `rgba(122, 179, 224, 0.15)` | Subtle steel-blue tint behind selected rows/pills |
+| `--dp-cta-bg` | `#F0C654` | Primary button background |
+| `--dp-cta-hover` | `#F7D473` | Primary button hover background |
+| `--dp-cta-ink` | `#0F141D` (`11.34:1` AAA) | Primary button text |
+| `--dp-nav-active-bg` | `rgba(240, 198, 84, 0.14)` | Active tab pill fill |
+| `--dp-nav-active-ink` | `#F5D372` | Active tab text & icon |
+| `--dp-nav-active-border` | `rgba(240, 198, 84, 0.42)` | Active tab border |
 
 ---
 
 ## 3. Light Mode Palette (`[data-theme="light"]`)
 
-Light Mode translates the 3 brand colors into a **warm butter-parchment canvas (`#F7F5EF`)** with crisp white paper surfaces (`#FFFFFF`), Muted Slate (`#262D3A`) ink, and darkened Mist/Ochre ink tokens so small text stays crisp and WCAG AA compliant.
+Light Mode uses a **cool slate-tinted canvas (`#EEF2F6` dashboard / `#F2F5F9` landing)** with crisp `#FFFFFF` paper cards, deep ink (`#111824` / `#1C2534`), and rich darkened ochre (`#8A5B06`) and steel-blue (`#1F5D8C`) accents so small text and controls remain crisp and WCAG AA+ compliant.
 
-> **Critical Light Mode Rule**: Never render raw `#E5D4A0` (Butter) as text or thin strokes on `#FFFFFF` or `#F7F5EF`—its contrast ratio is ~`1.4:1` (illegible). Use `#E5D4A0` in Light Mode **only** for soft background washes, dark-ink badge fills (`#262D3A` on `#E5D4A0`), or CTA text on `#262D3A` buttons. Use `#7A6226` (`--dp-accent-primary-ink`) when Butter-family ink is needed on light backgrounds.
+> **Critical Light Mode Rule**: Never render raw `#E5D4A0` (Butter) as text or thin strokes on `#FFFFFF` or `#F2F5F9`—its contrast ratio is ~`1.4:1` (illegible). Use `#E5D4A0` in Light Mode **only** for soft background washes or CTA text (`#F5D372`) on `#262D3A` buttons. Use `#8A5B06` (`--dp-accent-primary-ink`) when gold-family ink is needed on light backgrounds.
 
 ### Surfaces
 
 | CSS Variable | Hex / Value | Usage |
 | :--- | :--- | :--- |
-| `--dp-bg-canvas` | `#F7F5EF` | Warm butter-tinted parchment dashboard canvas |
-| `--dp-bg-landing` | `#F7F5EF` | Light-mode landing page canvas |
+| `--dp-bg-canvas` | `#EEF2F6` | Cool slate-tinted dashboard canvas |
+| `--dp-bg-landing` | `#F2F5F9` | Light-mode landing page canvas |
 | `--dp-bg-surface` | `#FFFFFF` | Crisp paper cards, sticky header, auth modals |
-| `--dp-bg-elevated` | `#EFECE3` | Warm stone hover states, pills, secondary buttons |
-| `--dp-bg-inset` | `#F1F4F7` | Cool mist-slate inset for inputs, code chips, wells |
+| `--dp-bg-elevated` | `#E4EAF1` | Slate hover states, pills, secondary buttons |
+| `--dp-bg-inset` | `#F6F8FB` | Cool mist inset for inputs, code chips, wells |
 
-### Typography Ink (on `#FFFFFF` / `#F7F5EF`)
+### Typography Ink (on `#FFFFFF` / `#EEF2F6`)
 
-| CSS Variable | Hex | Contrast vs `#FFFFFF` / `#F7F5EF` | Usage |
+| CSS Variable | Hex | Contrast vs `#FFFFFF` / `#EEF2F6` | Usage |
 | :--- | :--- | :--- | :--- |
-| `--dp-text-heading` | `#262D3A` | `13.8:1` / `12.7:1` (AAA) | Page titles, H1/H2, KPI numbers, card titles |
-| `--dp-text-primary` | `#262D3A` | `13.8:1` / `12.7:1` (AAA) | Body copy, table cells, form input values |
-| `--dp-text-secondary` | `#4A566B` | `7.4:1` / `6.8:1` (AAA) | Subtitles, inactive nav labels, descriptions |
-| `--dp-text-muted` | `#5C7085` | `5.1:1` / `4.7:1` (AA) | Field hints, timestamps, placeholders, captions |
+| `--dp-text-heading` | `#111824` | `17.80:1` / `15.79:1` (AAA) | Page titles, H1/H2, KPI numbers, card titles |
+| `--dp-text-primary` | `#1C2534` | `15.40:1` / `13.66:1` (AAA) | Body copy, table cells, form input values |
+| `--dp-text-secondary` | `#435268` | `7.94:1` / `7.06:1` (AAA) | Subtitles, inactive nav labels, descriptions |
+| `--dp-text-muted` | `#556780` | `5.77:1` / `5.13:1` (AA+) | Field hints, timestamps, placeholders, captions |
 
 ### Borders & Focus
 
 | CSS Variable | Value | Usage |
 | :--- | :--- | :--- |
-| `--dp-border-subtle` | `rgba(38, 45, 58, 0.11)` | Card borders, header divider, horizontal rules |
-| `--dp-border-default` | `rgba(38, 45, 58, 0.18)` | Input borders, outline buttons, control dividers |
-| `--dp-border-strong` | `rgba(118, 151, 178, 0.65)` | Hover borders on interactive cards/buttons |
-| `--dp-border-focus` | `#527694` | Keyboard focus border |
-| `--dp-focus-ring` | `rgba(118, 151, 178, 0.28)` | `2px` focus ring shadow |
+| `--dp-border-subtle` | `#D5DEE8` | Card borders, header divider, horizontal rules |
+| `--dp-border-default` | `#BAC7D6` | Input borders, outline buttons, control dividers |
+| `--dp-border-strong` | `#7D95B0` | Hover borders on interactive cards/buttons |
+| `--dp-border-focus` | `#1D5C8C` | Keyboard focus border |
+| `--dp-focus-ring` | `rgba(29, 92, 140, 0.22)` | `2px` focus ring shadow |
 
 ### Accents & Interactive States
 
 | CSS Variable | Value | Usage |
 | :--- | :--- | :--- |
-| `--dp-wordmark-duck` | `#262D3A` | `duck` wordmark span |
-| `--dp-accent-primary` | `#A68635` | Spinner, active icon highlight |
-| `--dp-accent-primary-ink` | `#7A6226` (`5.8:1` AA+) | Inline code chips, emphasized ochre-butter tokens |
-| `--dp-accent-mist-ink` | `#4B6E8A` (`5.4:1` AA+) | Small mono eyebrows (`01 // ...`), text links, badge labels |
-| `--dp-butter-soft` | `rgba(229, 212, 160, 0.34)` | Warm Butter surface tint on light cards |
-| `--dp-mist-soft` | `rgba(118, 151, 178, 0.14)` | Cool Mist surface tint on light cards |
+| `--dp-wordmark-duck` | `#262D3A` (`13.83:1` AAA) | `duck` wordmark span |
+| `--dp-accent-primary` | `#C88A16` | Spinner, active icon highlight, root span bar |
+| `--dp-accent-primary-ink` | `#8A5B06` (`5.87:1` AA+) | Inline code chips, emphasized ochre-gold tokens |
+| `--dp-accent-mist-ink` | `#1F5D8C` (`6.99:1` AA+) | Small mono eyebrows (`01 // ...`), text links, badge labels, child span bars |
+| `--dp-butter-soft` | `rgba(229, 184, 75, 0.22)` | Warm gold surface tint on light cards |
+| `--dp-mist-soft` | `rgba(31, 93, 140, 0.10)` | Cool steel-blue surface tint on light cards |
 | `--dp-cta-bg` | `#262D3A` | Primary button background (echoes icon badge) |
-| `--dp-cta-hover` | `#343E50` | Primary button hover background |
-| `--dp-cta-ink` | `#E5D4A0` (`9.55:1` AAA) | Primary button text (Butter on Slate) |
-| `--dp-nav-active-bg` | `rgba(229, 212, 160, 0.36)` | Active tab pill fill |
-| `--dp-nav-active-ink` | `#262D3A` | Active tab text & icon |
-| `--dp-nav-active-border` | `rgba(166, 134, 53, 0.42)` | Active tab border |
+| `--dp-cta-hover` | `#1B212C` | Primary button hover background |
+| `--dp-cta-ink` | `#F5D372` (`9.51:1` AAA) | Primary button text (Gold on Slate) |
+| `--dp-nav-active-bg` | `rgba(240, 198, 84, 0.26)` | Active tab pill fill |
+| `--dp-nav-active-ink` | `#111824` | Active tab text & icon |
+| `--dp-nav-active-border` | `rgba(184, 125, 20, 0.50)` | Active tab border |
 
 ---
 
-## 4. Semantic Status Colors (Muted Pastel)
+## 4. Semantic Status Colors
 
-Status tones remain desaturated to harmonize with `#262D3A`, `#E5D4A0`, and `#7697B2`. Never use neon `emerald-400`, `amber-400`, or `rose-500`.
+Status tones provide clear operational signal contrast while remaining cohesive with the slate/blue/gold system. Never use neon `emerald-400`, `amber-400`, or `rose-500`.
 
 | Status | Token Group | Dark Mode | Light Mode | Usage |
 | :--- | :--- | :--- | :--- | :--- |
-| **Healthy / OK / 2xx** | `--dp-status-ok`<br>`--dp-status-ok-ink`<br>`--dp-status-ok-bg`<br>`--dp-status-ok-border` | `#88B89D`<br>`#9BC7AE`<br>`rgba(136, 184, 157, 0.12)`<br>`rgba(136, 184, 157, 0.32)` | `#3D8361`<br>`#2B6649`<br>`rgba(61, 131, 97, 0.10)`<br>`rgba(61, 131, 97, 0.28)` | API online dot, password checkmarks, 2xx status |
-| **Warning / Slow / 4xx** | `--dp-status-warn-ink`<br>`--dp-status-warn-bg`<br>`--dp-status-warn-border` | `#E5D4A0`<br>`rgba(229, 212, 160, 0.11)`<br>`rgba(229, 212, 160, 0.34)` | `#735B20`<br>`rgba(229, 212, 160, 0.34)`<br>`rgba(166, 134, 53, 0.45)` | Env warnings, 4xx badges, First-Time Setup pill |
-| **Error / Critical / 5xx** | `--dp-status-err`<br>`--dp-status-err-ink`<br>`--dp-status-err-bg`<br>`--dp-status-err-border` | `#E08B86`<br>`#ECA4A0`<br>`rgba(224, 139, 134, 0.12)`<br>`rgba(224, 139, 134, 0.34)` | `#B54B45`<br>`#963833`<br>`rgba(181, 75, 69, 0.09)`<br>`rgba(181, 75, 69, 0.28)` | Auth errors, 5xx spans, error rate chart series |
+| **Healthy / OK / 2xx** | `--dp-status-ok`<br>`--dp-status-ok-ink`<br>`--dp-status-ok-bg`<br>`--dp-status-ok-border` | `#34C77B`<br>`#6EE0A2`<br>`rgba(52, 199, 123, 0.12)`<br>`rgba(52, 199, 123, 0.36)` | `#168A53`<br>`#0F6B3F`<br>`rgba(22, 138, 83, 0.10)`<br>`rgba(22, 138, 83, 0.34)` | API online dot, password checkmarks, 2xx status |
+| **Warning / Slow / 4xx** | `--dp-status-warn-ink`<br>`--dp-status-warn-bg`<br>`--dp-status-warn-border` | `#F5D372`<br>`rgba(240, 198, 84, 0.12)`<br>`rgba(240, 198, 84, 0.40)` | `#825505`<br>`rgba(240, 198, 84, 0.22)`<br>`rgba(184, 125, 20, 0.48)` | Env warnings, 4xx badges, First-Time Setup pill |
+| **Error / Critical / 5xx** | `--dp-status-err`<br>`--dp-status-err-ink`<br>`--dp-status-err-bg`<br>`--dp-status-err-border` | `#F0645E`<br>`#FF948F`<br>`rgba(240, 100, 94, 0.13)`<br>`rgba(240, 100, 94, 0.40)` | `#D13834`<br>`#A62320`<br>`rgba(209, 56, 52, 0.09)`<br>`rgba(209, 56, 52, 0.34)` | Auth errors, 5xx spans, error rate chart series |
 
 ---
 
@@ -158,7 +158,7 @@ Both `site/` and `web/` use the `data-theme` attribute on `<html>` (`"dark"` or 
     document.documentElement.dataset.theme = theme;
     document.documentElement.classList.toggle("dark", theme === "dark");
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", theme === "light" ? "#F7F5EF" : "#1E2430");
+    if (meta) meta.setAttribute("content", theme === "light" ? "#EEF2F6" : "#0F141D");
   })();
 </script>
 ```

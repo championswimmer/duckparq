@@ -23,7 +23,7 @@ function applyThemeToDocument(theme: Theme) {
   document.documentElement.classList.toggle("dark", theme === "dark");
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute("content", theme === "light" ? "#F7F5EF" : "#1E2430");
+    meta.setAttribute("content", theme === "light" ? "#EEF2F6" : "#0F141D");
   }
 }
 

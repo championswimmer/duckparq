@@ -3,19 +3,41 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
     <title>duckparq — Lightweight Observability for Side Projects</title>
     <meta
       name="description"
       content="Datadog-style observability for individual developers and side projects, backed by embedded DuckDB and Parquet on S3 without ClickHouse, Kafka, or ZooKeeper."
     />
-    <meta name="theme-color" content="#262D3A" />
+    <meta name="theme-color" content="#0F141D" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
     />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) {
+          meta.setAttribute("content", theme === "light" ? "#F2F5F9" : "#0F141D");
+        }
+      })();
+    </script>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -34,7 +56,54 @@
           >
         </a>
         <div class="header-actions">
-          <span class="badge">Early Preview</span>
+          <span class="badge">
+            <span class="badge-dot" aria-hidden="true"></span>
+            Early Preview
+          </span>
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
           <a
             href="https://github.com/championswimmer/duckparq"
             class="btn-outline"
@@ -48,7 +117,7 @@
 
       <main>
         <section class="hero">
-          <p class="eyebrow">Observability for side projects</p>
+          <p class="eyebrow">00 // Observability for side projects</p>
           <h1>Datadog-style observability, without the ClickHouse hassle.</h1>
           <p class="hero-subtitle">
             <strong>duckparq</strong> is a small, self-contained telemetry tool
@@ -101,13 +170,13 @@
 
         <div class="pipeline" aria-label="Telemetry pipeline">
           <span class="pipeline-label">Pipeline</span>
-          <span>OTel / Datadog</span>
+          <span class="pipeline-step">OTel / Datadog</span>
           <span class="pipeline-arrow" aria-hidden="true">-&gt;</span>
-          <span>Go + DuckDB (hot)</span>
+          <span class="pipeline-step">Go + DuckDB (hot)</span>
           <span class="pipeline-arrow" aria-hidden="true">-&gt;</span>
-          <span>Parquet on S3 (cold)</span>
+          <span class="pipeline-step">Parquet on S3 (cold)</span>
           <span class="pipeline-arrow" aria-hidden="true">-&gt;</span>
-          <span>uPlot UI</span>
+          <span class="pipeline-step">uPlot UI</span>
         </div>
       </main>
 
@@ -125,5 +194,31 @@
         </div>
       </footer>
     </div>
+
+    <script>
+      (function () {
+        var btn = document.getElementById("theme-toggle");
+        if (!btn) return;
+        function syncLabel(theme) {
+          var next = theme === "light" ? "dark" : "light";
+          btn.setAttribute("aria-label", "Switch to " + next + " mode");
+          btn.setAttribute("title", "Switch to " + next + " mode");
+        }
+        syncLabel(document.documentElement.dataset.theme || "dark");
+        btn.addEventListener("click", function () {
+          var current = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+          var next = current === "dark" ? "light" : "dark";
+          document.documentElement.dataset.theme = next;
+          try {
+            localStorage.setItem("duckparq-theme", next);
+          } catch (e) {}
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute("content", next === "light" ? "#F2F5F9" : "#0F141D");
+          }
+          syncLabel(next);
+        });
+      })();
+    </script>
   </body>
 </html>
