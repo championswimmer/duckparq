@@ -9,7 +9,8 @@ import {
   Share2,
   SlidersHorizontal,
 } from "lucide-react";
-import { TimeSeriesChart, type ChartSeriesToken } from "../components/TimeSeriesChart";
+import { TimeSeriesChart } from "../components/TimeSeriesChart";
+import { CHART_SERIES_TOKENS } from "../lib/tokens";
 import {
   DEFAULT_METRIC_LOCATION,
   displayMetricUnit,
@@ -31,18 +32,8 @@ import {
 } from "../lib/metrics";
 import { fetchServices, type ServiceDetail } from "../lib/tags";
 
-const fieldClass =
-  "min-w-0 w-full rounded-md border border-dp-default bg-dp-inset px-2.5 py-2 text-sm text-dp-primary placeholder:text-dp-muted focus:border-dp-focus focus:outline-none focus:ring-2 focus:ring-dp-focus-ring";
-const secondaryButton =
-  "inline-flex items-center justify-center gap-1.5 rounded-md border border-dp-default bg-dp-surface px-2.5 py-2 text-xs font-medium text-dp-secondary transition hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary disabled:cursor-not-allowed disabled:opacity-50";
-const seriesTokens: ChartSeriesToken[] = [
-  "butter",
-  "mist",
-  "ochre",
-  "success",
-  "lavender",
-  "error",
-];
+const fieldClass = "dp-input min-w-0 rounded-md";
+const secondaryButton = "dp-btn-secondary rounded-md";
 
 interface Props {
   location: MetricLocation;
@@ -187,7 +178,7 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
     <section className="min-w-0 space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink">
+          <p className="dp-eyebrow">
             03 // Time-Series Metrics
           </p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-dp-heading">
@@ -210,7 +201,7 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
         </div>
       </div>
 
-      <div className="rounded-xl border border-dp-subtle bg-dp-surface p-3">
+      <div className="dp-card p-3">
         <form aria-label="Metric search" onSubmit={submitSearch}>
           <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-12">
             <label className="grid min-w-0 gap-1 text-xs text-dp-secondary lg:col-span-5">
@@ -282,7 +273,7 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
       </div>
 
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(16rem,0.34fr)_minmax(0,1fr)]">
-        <aside className="min-w-0 overflow-hidden rounded-xl border border-dp-subtle bg-dp-surface">
+        <aside className="dp-card min-w-0 overflow-hidden">
           <div className="border-b border-dp-subtle px-4 py-3">
             <h2 className="text-sm font-semibold text-dp-heading">Metric catalog</h2>
             <p className="mt-0.5 font-mono text-[10px] text-dp-muted">
@@ -431,7 +422,7 @@ function MetricConfiguration({
 
   const dimensionKeys = metric.dimension_keys;
   return (
-    <div className="min-w-0 rounded-xl border border-dp-subtle bg-dp-surface p-4">
+    <div className="dp-card min-w-0 p-4">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="truncate font-mono text-sm font-semibold text-dp-heading">{metric.name}</h2>
@@ -581,7 +572,7 @@ function QueryPanel({
   }
   if (loading || !result) {
     return (
-      <div role="status" className="flex min-h-72 items-center justify-center gap-2 rounded-xl border border-dp-subtle bg-dp-surface text-sm text-dp-secondary">
+      <div role="status" className="dp-card flex min-h-72 items-center justify-center gap-2 text-sm text-dp-secondary">
         <RefreshCw className="h-4 w-4 animate-spin" />
         Loading metric series…
       </div>
@@ -603,7 +594,7 @@ function QueryPanel({
   ] as [number[], ...Array<Array<number | null>>];
   const chartSeries = result.series.map((series, index) => ({
     label: series.name,
-    token: seriesTokens[index % seriesTokens.length],
+    token: CHART_SERIES_TOKENS[index % CHART_SERIES_TOKENS.length],
   }));
   const unit = displayMetricUnit(metric, location.operation);
   return (
@@ -633,7 +624,7 @@ function QueryPanel({
 
 function PointTable({ result, unit }: { result: MetricTimeseriesResponse; unit: string }) {
   return (
-    <details className="overflow-hidden rounded-xl border border-dp-subtle bg-dp-surface">
+    <details className="dp-card overflow-hidden">
       <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-dp-secondary focus:outline-none focus:ring-2 focus:ring-inset focus:ring-dp-focus">
         Accessible point values
         <ChevronDown className="ml-1 inline h-3.5 w-3.5" />
@@ -701,7 +692,7 @@ function EmptyPanel({
   loading?: boolean;
 }) {
   return (
-    <div className="flex min-h-72 flex-col items-center justify-center rounded-xl border border-dp-subtle bg-dp-surface px-6 py-10 text-center">
+    <div className="dp-card flex min-h-72 flex-col items-center justify-center px-6 py-10 text-center">
       {loading ? <RefreshCw className="h-5 w-5 animate-spin text-dp-muted" /> : icon}
       <h2 className="mt-3 text-sm font-medium text-dp-primary">{title}</h2>
       <p className="mt-1 max-w-md text-xs leading-relaxed text-dp-secondary">{description}</p>

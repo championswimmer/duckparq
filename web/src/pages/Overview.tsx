@@ -35,7 +35,7 @@ export function Overview() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink">
+          <p className="dp-eyebrow">
             01 // Telemetry Overview
           </p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-dp-heading">
@@ -91,8 +91,8 @@ export function Overview() {
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-dp-subtle bg-dp-surface px-4 py-3 font-mono text-xs text-dp-heading shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
-        <span className="mr-1 text-[11px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink">
+      <div className="dp-card flex flex-wrap items-center gap-2.5 px-4 py-3 font-mono text-xs text-dp-heading">
+        <span className="dp-eyebrow mr-1">
           Pipeline
         </span>
         <span>OTel / Datadog</span>
@@ -125,9 +125,9 @@ function StatCard({
   dotClass: string;
 }) {
   return (
-    <div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
+    <div className="dp-card p-5">
       <div className="flex items-center justify-between gap-2">
-        <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-muted">
+        <p className="dp-label">
           {label}
         </p>
         <span className={`h-2 w-2 rounded-full ${dotClass}`} aria-hidden="true" />

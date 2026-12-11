@@ -10,7 +10,8 @@ import {
   queryWidget,
 } from "../lib/dashboards";
 import { fetchServices } from "../lib/tags";
-import { TimeSeriesChart, type ChartSeriesToken } from "./TimeSeriesChart";
+import { CHART_SERIES_TOKENS } from "../lib/tokens";
+import { TimeSeriesChart } from "./TimeSeriesChart";
 
 interface Props {
   input: WidgetInput;
@@ -20,15 +21,6 @@ interface Props {
   actions?: ReactNode;
   onServices: () => void;
 }
-
-const seriesTokens: ChartSeriesToken[] = [
-  "butter",
-  "mist",
-  "ochre",
-  "error",
-  "success",
-  "lavender",
-];
 
 export function WidgetRenderer({ input, range, tags, revision = 0, actions, onServices }: Props) {
   const [result, setResult] = useState<QueryResult | null>(null);
@@ -68,7 +60,7 @@ export function WidgetRenderer({ input, range, tags, revision = 0, actions, onSe
   }, [inputKey, range, tagKey, revision, retry]);
 
   return (
-    <div className="flex h-full min-h-64 flex-col rounded-xl border border-dp-subtle bg-dp-surface p-4 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
+    <div className="dp-card flex h-full min-h-64 flex-col p-4">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="truncate text-sm font-semibold text-dp-heading">{input.title}</h2>
@@ -114,8 +106,10 @@ function LineWidget({ title, result }: { title: string; result: TimeseriesResult
     () =>
       result.series.map((item, index) => ({
         label: item.name,
-        token: seriesTokens[index % seriesTokens.length],
-        ...(item.name === "(untagged)" ? { stroke: "var(--dp-text-muted)", fill: undefined } : {}),
+        token:
+          item.name === "(untagged)"
+            ? ("muted" as const)
+            : CHART_SERIES_TOKENS[index % CHART_SERIES_TOKENS.length],
       })),
     [result.series],
   );

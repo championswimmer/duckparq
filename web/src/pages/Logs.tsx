@@ -24,10 +24,8 @@ import {
 import { setAppRoute } from "../lib/navigation";
 import type { TraceRange } from "../lib/traces";
 
-const fieldClass =
-  "w-full rounded-md border border-dp-default bg-dp-inset px-2.5 py-2 text-sm text-dp-primary placeholder:text-dp-muted focus:border-dp-focus focus:outline-none focus:ring-2 focus:ring-dp-focus-ring";
-const secondaryButton =
-  "inline-flex items-center justify-center gap-1.5 rounded-md border border-dp-default bg-dp-surface px-2.5 py-2 text-xs font-medium text-dp-secondary transition hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary disabled:cursor-not-allowed disabled:opacity-50";
+const fieldClass = "dp-input rounded-md";
+const secondaryButton = "dp-btn-secondary rounded-md";
 
 interface Props {
   location: LogLocation;
@@ -156,7 +154,7 @@ export function Logs({
     <section className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-dp-mist-ink">
+          <p className="dp-eyebrow">
             04 // Structured Logs
           </p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-dp-heading">Logs Explorer</h1>
@@ -192,7 +190,7 @@ export function Logs({
         </div>
       </div>
 
-      <form onSubmit={submit} aria-label="Log filters" className="rounded-xl border border-dp-subtle bg-dp-surface p-3">
+      <form onSubmit={submit} aria-label="Log filters" className="dp-card p-3">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
           <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-2">
             Time range
@@ -264,7 +262,7 @@ export function Logs({
         />
       )}
 
-      <div className="overflow-hidden rounded-xl border border-dp-subtle bg-dp-surface">
+      <div className="dp-card overflow-hidden">
         <div className="flex items-center justify-between border-b border-dp-subtle px-4 py-3">
           <div>
             <h2 className="text-sm font-semibold text-dp-heading">Log results</h2>

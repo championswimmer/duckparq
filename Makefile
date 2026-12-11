@@ -1,6 +1,7 @@
 K8S_OVERLAY ?= external-s3
 
 .PHONY: build run test test\:e2e ui-install ui-dev ui-test ui-build \
+	tokens-sync tokens-check \
 	compose-up compose-dev compose-down \
 	k8s-apply-external k8s-apply-local \
 	railway-plan railway-apply \
@@ -33,6 +34,12 @@ ui-test:
 
 ui-build:
 	cd web && bun run typecheck && bun run build
+
+tokens-sync:
+	./scripts/sync-design-tokens.sh
+
+tokens-check:
+	./scripts/sync-design-tokens.sh --check
 
 deploy\:compose:
 	docker compose up --build -d
@@ -78,4 +85,4 @@ infra-check:
 		echo "kubectl not installed; skipping kustomize render check"; \
 	fi
 
-check: test ui-test ui-build infra-check
+check: test tokens-check ui-test ui-build infra-check

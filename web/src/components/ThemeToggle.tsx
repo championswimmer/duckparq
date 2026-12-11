@@ -17,8 +17,8 @@ export function ThemeToggle({ showLabel = false, className = "" }: ThemeTogglePr
       onClick={toggleTheme}
       aria-label={nextLabel}
       title={nextLabel}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-lg border border-dp-default bg-dp-surface text-xs font-medium text-dp-secondary transition duration-150 hover:border-dp-strong hover:bg-dp-elevated hover:text-dp-primary focus-visible:border-dp-focus focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none ${
-        showLabel ? "px-2.5 py-1.5" : "h-8 w-8"
+      className={`dp-btn-secondary ${
+        showLabel ? "px-2.5 py-1.5" : "h-8 w-8 px-0 py-0"
       } ${className}`}
     >
       {isDark ? <Sun className="h-3.5 w-3.5 text-dp-accent" /> : <Moon className="h-3.5 w-3.5 text-dp-mist-ink" />}

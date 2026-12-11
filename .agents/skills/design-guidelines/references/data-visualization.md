@@ -10,13 +10,13 @@ Follow these invariants alongside `.agents/skills/frontend-charts/SKILL.md`:
 2. **Stylesheet**: Always import `uplot/dist/uPlot.min.css`.
 3. **Responsive Resizing**: Attach a `ResizeObserver` to the chart container and call `plot.setSize({ width, height })` without recreating the chart instance on resize.
 4. **StrictMode-Safe Cleanup**: Always disconnect `ResizeObserver` and call `plot.destroy()` in the `useEffect` cleanup function.
-5. **Live Theme Sync**: Read `useTheme()` inside `TimeSeriesChart` and include `theme` in the `useEffect` dependency array so switching between Dark Mode and Light Mode cleanly destroys and rebuilds the canvas with calibrated axis, grid, tick, and series colors.
+5. **Live Theme Sync**: `ThemeProvider` applies `data-theme` via `useLayoutEffect`, and `TimeSeriesChart` reads `--dp-chart-*` CSS custom properties via `web/src/lib/tokens.ts` (`readChartChrome`, `readChartSeriesColor`, `resolveCssColor`) inside `useEffect([..., theme])`, rebuilding the canvas with calibrated axis, grid, tick, and series colors whenever theme changes. Never pass raw `var(...)` strings directly to uPlot/Canvas; resolve them through `resolveCssColor` or `readChartSeriesColor("muted")`.
 
 ---
 
 ## 2. 6-Series High-Contrast Palette (Dark & Light Calibrated)
 
-Never use neon chart colors (`#facc15`, `#f97316`, `#38bdf8`, `#fb7185`). Select series via semantic `ChartSeriesToken` keys so both themes remain legible and faithful to the slate/blue/gold system:
+Never hardcode chart hex/rgba colors in TypeScript or use neon chart colors (`#facc15`, `#f97316`, `#38bdf8`, `#fb7185`). Palette values are defined in `design/tokens.css` under `--dp-chart-series-<token>` / `--dp-chart-series-<token>-fill` and read at runtime via `readChartSeriesColor(token)`. Select series via semantic `ChartSeriesToken` keys (`CHART_SERIES_TOKENS` in `web/src/lib/tokens.ts`):
 
 | Token | Telemetry Role | Dark Stroke | Dark Fill | Light Stroke | Light Fill |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -52,7 +52,7 @@ Bright gold `#F0C654` and `#34C77B` look crisp on `#171E2B` cards, but wash out 
 ## 4. Chart Card Container Anatomy
 
 ```tsx
-<div className="rounded-xl border border-dp-subtle bg-dp-surface p-5 shadow-[0_1px_2px_rgba(17,24,36,0.06)] dark:shadow-none">
+<div className="dp-card p-5">
   <div className="mb-3 flex items-baseline justify-between gap-3">
     <div>
       <h3 className="text-sm font-semibold tracking-tight text-dp-heading">{title}</h3>

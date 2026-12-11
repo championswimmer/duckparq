@@ -28,8 +28,7 @@ interface Props {
   onServices: () => void;
 }
 
-const control =
-  "w-full rounded-md border border-dp-default bg-dp-inset px-2.5 py-2 text-sm text-dp-primary outline-none focus:border-dp-focus focus:ring-2 focus:ring-dp-focus-ring";
+const control = "dp-input rounded-md";
 const aggregations: Aggregation[] = [
   "count",
   "sum",
@@ -143,10 +142,10 @@ export function WidgetEditor({
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-dp-canvas/95 p-3 sm:p-6">
       <form onSubmit={submit} className="mx-auto grid max-w-6xl gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(340px,0.8fr)]">
-        <section className="rounded-xl border border-dp-subtle bg-dp-surface p-4 sm:p-5">
+        <section className="dp-card p-4 sm:p-5">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-dp-mist-ink">
+              <p className="dp-eyebrow">
                 Widget editor
               </p>
               <h1 className="mt-1 text-lg font-semibold text-dp-heading">
@@ -286,22 +285,22 @@ export function WidgetEditor({
           </fieldset>
 
           {errors.length > 0 && (
-            <div role="alert" className="mt-4 rounded-lg border border-dp-err-border bg-dp-err-bg px-3 py-2.5 text-xs text-dp-err-ink">
+            <div role="alert" className="dp-alert-err mt-4 rounded-lg px-3 py-2.5">
               {errors.map((error) => <p key={error}>{error}</p>)}
             </div>
           )}
           {saveError && <p role="alert" className="mt-4 text-sm text-dp-err-ink">{saveError}</p>}
 
           <div className="mt-5 flex justify-end gap-2 border-t border-dp-subtle pt-4">
-            <button type="button" onClick={onCancel} className="rounded-md border border-dp-default px-3 py-2 text-sm hover:bg-dp-elevated">Cancel</button>
-            <button disabled={busy} className="inline-flex items-center gap-2 rounded-md bg-dp-cta px-3 py-2 text-sm font-semibold text-dp-cta-ink disabled:opacity-60">
+            <button type="button" onClick={onCancel} className="dp-btn-secondary rounded-md px-3 text-sm">Cancel</button>
+            <button disabled={busy} className="dp-btn-primary gap-2 rounded-md px-3 disabled:opacity-60">
               <Save className="h-4 w-4" /> {busy ? "Saving…" : "Save widget"}
             </button>
           </div>
         </section>
 
         <aside className="min-w-0 self-start rounded-xl border border-dp-subtle bg-dp-inset p-3">
-          <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.08em] text-dp-muted">Live preview</p>
+          <p className="dp-label mb-3">Live preview</p>
           {previewInput ? (
             <WidgetRenderer input={previewInput} range={range} tags={formTags} onServices={onServices} />
           ) : (

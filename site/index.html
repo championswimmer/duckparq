@@ -9,7 +9,7 @@
       name="description"
       content="Datadog-style observability for individual developers and side projects, backed by embedded DuckDB and Parquet on S3 without ClickHouse, Kafka, or ZooKeeper."
     />
-    <meta name="theme-color" content="#0F141D" />
+    <meta name="theme-color" content="" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -17,6 +17,8 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
     />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
     <script>
       (function () {
         var theme = "dark";
@@ -33,12 +35,12 @@
         } catch (e) {}
         document.documentElement.dataset.theme = theme;
         var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) {
-          meta.setAttribute("content", theme === "light" ? "#F2F5F9" : "#0F141D");
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
         }
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <div class="page">
@@ -213,8 +215,9 @@
             localStorage.setItem("duckparq-theme", next);
           } catch (e) {}
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) {
-            meta.setAttribute("content", next === "light" ? "#F2F5F9" : "#0F141D");
+          var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+          if (meta && bg) {
+            meta.setAttribute("content", bg);
           }
           syncLabel(next);
         });

@@ -1,6 +1,8 @@
 # Landing Page Guidelines (`duckparq.com`)
 
-Scope: `site/index.html`, `site/styles.css`, and static assets under `site/`.
+Scope: `site/index.html`, `site/tokens.css` (synced from `design/tokens.css`), `site/styles.css`, and static assets under `site/`.
+
+> **Token Source**: `site/index.html` loads `/tokens.css` before `/styles.css` and reads `--dp-bg-landing` via `getComputedStyle(document.documentElement)` to keep `<meta name="theme-color">` in sync without hardcoded hex values. `site/styles.css` consumes `var(--dp-shadow-card)`, `var(--dp-radius-*)`, and `var(--dp-transition-fast)` directly.
 
 ## 1. Layout & Page Geometry
 
