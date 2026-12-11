@@ -1,1163 +1,308 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=1440, initial-scale=1.0" />
-  <title>duckparq — System Architecture (Fig. 01)</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    rel="stylesheet"
-    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
-  />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1440, initial-scale=1">
+  <title>duckparq — System architecture</title>
   <script>
-    (function () {
-      var theme = new URLSearchParams(window.location.search).get('theme');
-      if (theme === 'dark') {
-        document.documentElement.setAttribute('data-theme', 'dark');
-      }
-    })();
+    const theme = new URLSearchParams(location.search).get("theme");
+    document.documentElement.dataset.theme = theme === "dark" ? "dark" : "light";
   </script>
+  <link rel="stylesheet" href="../../design/tokens.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&amp;family=Schibsted+Grotesk:wght@400..900&amp;display=swap">
   <style>
-    :root {
-      --font-sans: 'IBM Plex Sans', 'Ubuntu Sans', 'Lato', 'Noto Sans', system-ui, sans-serif;
-      --font-mono: 'IBM Plex Mono', 'BlexMono Nerd Font', 'GeistMono Nerd Font', 'FiraCode Nerd Font', ui-monospace, monospace;
-
-      /* Light Scientific Paper Palette */
-      --bg-canvas: #FAFBFD;
-      --bg-dot: #DCE3EE;
-      --bg-plate: rgba(255, 255, 255, 0.72);
-      --bg-surface: #FFFFFF;
-      --bg-sub: #F4F6FA;
-      --bg-code: #F1F5F9;
-      --bg-pill: #F1F5F9;
-
-      --ink-primary: #0F172A;
-      --ink-secondary: #475569;
-      --ink-muted: #64748B;
-
-      --border-plate: #CBD5E1;
-      --border-tick: #475569;
-      --border-card: #CBD5E1;
-      --border-sub: #E2E8F0;
-      --wire-neutral: #64748B;
-
-      /* Semantic Accents (Brand-aligned) */
-      --accent-violet: #7C3AED;
-      --accent-violet-bg: rgba(124, 58, 237, 0.07);
-      --accent-violet-border: rgba(124, 58, 237, 0.34);
-
-      --accent-amber: #D97706;
-      --accent-amber-ink: #B45309;
-      --accent-amber-bg: rgba(245, 158, 11, 0.08);
-      --accent-amber-border: rgba(217, 119, 6, 0.38);
-
-      --accent-blue: #0284C7;
-      --accent-blue-ink: #0369A1;
-      --accent-blue-bg: rgba(2, 132, 199, 0.07);
-      --accent-blue-border: rgba(2, 132, 199, 0.34);
-
-      --accent-green: #15803D;
-      --accent-green-bg: rgba(21, 128, 61, 0.07);
-      --accent-green-border: rgba(21, 128, 61, 0.34);
-
-      --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
-    }
-
-    :root[data-theme="dark"] {
-      --bg-canvas: #0B1020;
-      --bg-dot: #1C2742;
-      --bg-plate: rgba(13, 19, 36, 0.85);
-      --bg-surface: #11182B;
-      --bg-sub: #161F36;
-      --bg-code: #0D1426;
-      --bg-pill: #1B2540;
-
-      --ink-primary: #F1F5F9;
-      --ink-secondary: #94A3B8;
-      --ink-muted: #64748B;
-
-      --border-plate: #26324B;
-      --border-tick: #64748B;
-      --border-card: #2A3856;
-      --border-sub: #222F4A;
-      --wire-neutral: #94A3B8;
-
-      --accent-violet: #A78BFA;
-      --accent-violet-bg: rgba(167, 139, 250, 0.10);
-      --accent-violet-border: rgba(167, 139, 250, 0.36);
-
-      --accent-amber: #FACC15;
-      --accent-amber-ink: #FFE600;
-      --accent-amber-bg: rgba(250, 204, 21, 0.08);
-      --accent-amber-border: rgba(250, 204, 21, 0.35);
-
-      --accent-blue: #50ABF1;
-      --accent-blue-ink: #7DD3FC;
-      --accent-blue-bg: rgba(80, 171, 241, 0.09);
-      --accent-blue-border: rgba(80, 171, 241, 0.36);
-
-      --accent-green: #22C55E;
-      --accent-green-bg: rgba(34, 197, 94, 0.09);
-      --accent-green-border: rgba(34, 197, 94, 0.36);
-
-      --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.24);
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    html,
+    * { box-sizing: border-box; margin: 0; }
     body {
+      --write: var(--dp-accent-primary-ink);
+      --read: var(--dp-accent-mist-ink);
       width: 1440px;
       height: 840px;
-      overflow: hidden;
-      background-color: var(--bg-canvas);
-      color: var(--ink-primary);
-      font-family: var(--font-sans);
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
+      margin: auto;
+      padding: 0 36px;
+      background: var(--dp-bg-canvas);
+      color: var(--dp-text-secondary);
+      font: 500 17px/24px var(--dp-font-sans);
     }
-
-    .canvas {
-      position: relative;
-      width: 1440px;
-      height: 840px;
-      background-color: var(--bg-canvas);
-      background-image: radial-gradient(var(--bg-dot) 1px, transparent 1px);
-      background-size: 20px 20px;
-      background-position: 10px 10px;
-    }
-
-    /* Outer Scientific Drafting Plate */
-    .plate-frame {
-      position: absolute;
-      left: 20px;
-      top: 20px;
-      width: 1400px;
-      height: 800px;
-      border: 1px solid var(--border-plate);
-      background: var(--bg-plate);
-      pointer-events: none;
-    }
-
-    .tick {
-      position: absolute;
-      width: 10px;
-      height: 10px;
-      pointer-events: none;
-    }
-    .tick-tl { left: 20px; top: 20px; border-top: 2px solid var(--border-tick); border-left: 2px solid var(--border-tick); }
-    .tick-tr { right: 20px; top: 20px; border-top: 2px solid var(--border-tick); border-right: 2px solid var(--border-tick); }
-    .tick-bl { left: 20px; bottom: 20px; border-bottom: 2px solid var(--border-tick); border-left: 2px solid var(--border-tick); }
-    .tick-br { right: 20px; bottom: 20px; border-bottom: 2px solid var(--border-tick); border-right: 2px solid var(--border-tick); }
-
-    /* Header Bar (y=20..82) */
-    .header-bar {
-      position: absolute;
-      left: 20px;
-      top: 20px;
-      width: 1400px;
-      height: 62px;
-      padding: 0 22px;
-      border-bottom: 1px solid var(--border-plate);
+    header, footer, h2, h3, .brand, .key, .legend, .row {
       display: flex;
       align-items: center;
-      justify-content: space-between;
     }
-
-    .header-left {
-      display: flex;
-      align-items: center;
+    header {
+      height: 88px;
+      gap: 24px;
+      border-bottom: 1px solid var(--dp-border-default);
+    }
+    .brand {
       gap: 12px;
-    }
-
-    .brand-title-group {
-      display: flex;
-      align-items: baseline;
-      gap: 10px;
-    }
-
-    .brand-name {
-      font-size: 18px;
+      color: var(--dp-wordmark-duck);
+      font-size: 30px;
       font-weight: 700;
-      letter-spacing: -0.02em;
-      color: var(--ink-primary);
+      letter-spacing: -.04em;
     }
-
-    .brand-sub {
-      font-size: 12.5px;
-      font-weight: 500;
-      color: var(--ink-secondary);
-      padding-left: 10px;
-      border-left: 1px solid var(--border-plate);
+    .brand span span { color: var(--dp-brand-mist); }
+    h1, h3 { color: var(--dp-text-heading); letter-spacing: -.025em; }
+    h1 {
+      padding-left: 24px;
+      border-left: 1px solid var(--dp-border-default);
+      font: 650 26px/32px var(--dp-font-sans);
     }
-
-    .header-meta {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 500;
-      letter-spacing: 0.05em;
-      color: var(--ink-secondary);
+    .legend { gap: 28px; margin-left: auto; }
+    .key { gap: 10px; font-weight: 600; }
+    .write { color: var(--write); }
+    .read { color: var(--read); }
+    .key svg { width: 44px; height: 16px; }
+    main {
+      position: relative;
+      display: grid;
+      grid-template-columns: 300px 648px 300px;
+      column-gap: 60px;
+      row-gap: 60px;
     }
-
-    .meta-tag {
-      padding: 3px 8px;
-      border: 1px solid var(--border-plate);
-      background: var(--bg-surface);
-      border-radius: 3px;
-      color: var(--ink-primary);
-      font-weight: 600;
-    }
-
-    /* Column Headers (y=94..116) */
-    .col-header {
-      position: absolute;
-      top: 94px;
-      height: 22px;
-      border-bottom: 1px solid var(--border-plate);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
+    h2 {
+      height: 56px;
+      font: 700 15px/20px var(--dp-font-mono);
+      letter-spacing: .08em;
       text-transform: uppercase;
-      color: var(--ink-secondary);
-      padding-bottom: 4px;
+      gap: 10px;
     }
-
-    /* Shared Node / Container Styles */
+    h2 code { margin-left: auto; letter-spacing: normal; }
+    h3 { gap: 10px; font-size: 22px; line-height: 28px; }
+    h3 svg, footer svg {
+      width: 24px;
+      height: 24px;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+    }
+    code { color: var(--dp-text-primary); font: 600 15px/22px var(--dp-font-mono); }
     .card {
+      background: var(--dp-bg-surface);
+      border: 1px solid var(--dp-border-default);
+      border-radius: var(--dp-radius-lg);
+      padding: 19px;
+    }
+    .side { display: grid; grid-template-rows: 56px 200px 172px; }
+    .side .card + .card { margin-top: 16px; }
+    .side h3, .storage h3 { margin-bottom: 10px; }
+    .row { justify-content: space-between; line-height: 26px; }
+    .note {
+      border-top: 1px solid var(--dp-border-subtle);
+      margin-top: 12px;
+      padding-top: 10px;
+      color: var(--dp-text-primary);
+      font-weight: 600;
+    }
+    .state {
+      height: 88px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      background: var(--dp-bg-inset);
+    }
+    .state p { border-left: 1px solid var(--dp-border-default); padding-left: 20px; }
+    .paths { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+    .path { position: relative; height: 268px; }
+    .path::before {
+      content: "";
       position: absolute;
-      background: var(--bg-surface);
-      border: 1px solid var(--border-card);
-      border-radius: 6px;
-      box-shadow: var(--shadow-card);
+      left: 50%;
+      bottom: 100%;
+      height: 17px;
+      border-left: 2px solid var(--dp-border-strong);
     }
-
-    .card-dashed {
-      background: var(--bg-sub);
-      border-style: dashed;
+    .path h3 { margin-bottom: 8px; }
+    .path .detail {
+      border-top: 1px solid var(--dp-border-default);
+      padding-top: 14px;
+      margin-top: 16px;
     }
-
-    .stage-header {
-      height: 36px;
-      padding: 0 12px;
-      border-bottom: 1px solid var(--border-sub);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-radius: 5px 5px 0 0;
+    .path .detail h3 { font-size: 19px; }
+    .path .row { line-height: 24px; }
+    .path .detail > code { display: block; line-height: 24px; }
+    .credential { font-weight: 650; }
+    .path .credential { margin-bottom: 4px; }
+    .side .credential { margin-top: 6px; }
+    .storage { height: 168px; }
+    .engine {
+      text-align: center;
+      background: var(--dp-bg-inset);
+      border-color: var(--dp-border-strong);
     }
-
-    .stage-title-wrap {
-      display: flex;
-      align-items: center;
-      gap: 8px;
+    .engine h3 { justify-content: center; font-size: 26px; }
+    .tables { display: flex; justify-content: center; gap: 12px; margin-top: 16px; }
+    .tables code {
+      background: var(--dp-bg-surface);
+      border: 1px solid var(--dp-border-default);
+      border-radius: var(--dp-radius-sm);
+      padding: 6px 16px;
     }
-
-    .stage-num {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      font-weight: 600;
-      padding: 2px 5px;
-      border-radius: 3px;
-      letter-spacing: 0.03em;
+    .links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .links text { fill: currentColor; font: 650 15px var(--dp-font-mono); }
+    .links path, .key path { fill: none; stroke: currentColor; stroke-width: 2.5; }
+    .links .store { color: var(--dp-text-muted); }
+    footer {
+      height: 76px;
+      margin-top: 20px;
+      border-top: 1px solid var(--dp-border-default);
+      gap: 16px;
     }
-
-    .stage-title {
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: -0.01em;
-      color: var(--ink-primary);
-    }
-
-    .path-pill {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      font-weight: 500;
-      color: var(--ink-secondary);
-      background: var(--bg-pill);
-      border: 1px solid var(--border-sub);
-      padding: 2px 6px;
-      border-radius: 3px;
-    }
-
-    /* Stage accent themes */
-    .stage-violet { border-color: var(--accent-violet-border); }
-    .stage-violet .stage-header { background: var(--accent-violet-bg); border-bottom-color: var(--accent-violet-border); }
-    .stage-violet .stage-num { background: var(--accent-violet-bg); color: var(--accent-violet); border: 1px solid var(--accent-violet-border); }
-
-    .stage-amber { border-color: var(--accent-amber-border); }
-    .stage-amber .stage-header { background: var(--accent-amber-bg); border-bottom-color: var(--accent-amber-border); }
-    .stage-amber .stage-num { background: var(--accent-amber-bg); color: var(--accent-amber-ink); border: 1px solid var(--accent-amber-border); }
-
-    .stage-blue { border-color: var(--accent-blue-border); }
-    .stage-blue .stage-header { background: var(--accent-blue-bg); border-bottom-color: var(--accent-blue-border); }
-    .stage-blue .stage-num { background: var(--accent-blue-bg); color: var(--accent-blue-ink); border: 1px solid var(--accent-blue-border); }
-
-    .stage-green { border-color: var(--accent-green-border); }
-    .stage-green .stage-header { background: var(--accent-green-bg); border-bottom-color: var(--accent-green-border); }
-    .stage-green .stage-num { background: var(--accent-green-bg); color: var(--accent-green); border: 1px solid var(--accent-green-border); }
-
-    /* Column A: Source Cards */
-    .source-card {
-      padding: 10px 12px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-    }
-
-    .source-top {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-    }
-
-    .source-title {
-      font-size: 12.5px;
-      font-weight: 700;
-      color: var(--ink-primary);
-    }
-
-    .source-sub {
-      font-size: 10.5px;
-      color: var(--ink-secondary);
-      margin-top: 2px;
-    }
-
-    .chip-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-      margin-top: 6px;
-    }
-
-    .chip {
-      font-family: var(--font-mono);
-      font-size: 9.5px;
-      font-weight: 500;
-      padding: 2px 6px;
-      border-radius: 3px;
-      background: var(--bg-sub);
-      border: 1px solid var(--border-sub);
-      color: var(--ink-secondary);
-    }
-
-    .source-proto {
-      margin-top: 6px;
-      padding-top: 5px;
-      border-top: 1px dashed var(--border-sub);
-      font-family: var(--font-mono);
-      font-size: 9.5px;
-      font-weight: 500;
-      color: var(--ink-muted);
-      display: flex;
-      justify-content: space-between;
-    }
-
-    /* Scope Callout Box */
-    .scope-box {
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .mini-section-title {
-      font-family: var(--font-mono);
-      font-size: 9.5px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--ink-muted);
-    }
-
-    .scope-list {
-      list-style: none;
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      margin-top: 2px;
-    }
-
-    .scope-list li {
-      font-size: 11px;
-      color: var(--ink-secondary);
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      line-height: 1.25;
-    }
-
-    .scope-dot {
-      width: 5px;
-      height: 5px;
-      border-radius: 1px;
-      background: var(--ink-muted);
-      flex-shrink: 0;
-    }
-
-    /* Inner Sub-cards */
-    .sub-box {
-      position: absolute;
-      background: var(--bg-sub);
-      border: 1px solid var(--border-sub);
-      border-radius: 5px;
-    }
-
-    .sub-box-white {
-      background: var(--bg-surface);
-      border-color: var(--border-card);
-    }
-
-    /* Column B: Collector Internals */
-    .rx-row {
-      height: 34px;
-      padding: 0 9px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border-sub);
-      border-radius: 4px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .rx-name {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--ink-primary);
-    }
-
-    .rx-ports {
-      font-family: var(--font-mono);
-      font-size: 9.5px;
-      color: var(--ink-secondary);
-    }
-
-    .proc-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px;
-      margin-top: 5px;
-    }
-
-    .proc-tile {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-sub);
-      border-radius: 4px;
-      padding: 5px 7px;
-    }
-
-    .proc-name {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      font-weight: 600;
-      color: var(--ink-primary);
-    }
-
-    .proc-meta {
-      font-family: var(--font-mono);
-      font-size: 9px;
-      color: var(--ink-muted);
-      margin-top: 2px;
-    }
-
-    /* Column C: Core Pipeline Internals */
-    .core-box {
-      padding: 9px 12px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-    }
-
-    .core-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .core-title {
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--ink-primary);
-    }
-
-    .core-file {
-      font-family: var(--font-mono);
-      font-size: 9.5px;
-      color: var(--ink-muted);
-    }
-
-    .mono-line {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      color: var(--ink-primary);
-      background: var(--bg-code);
-      border: 1px solid var(--border-sub);
-      border-radius: 4px;
-      padding: 4px 8px;
-    }
-
-    .core-caption {
-      font-size: 10.5px;
-      color: var(--ink-secondary);
-    }
-
-    .duckdb-card {
-      background: var(--accent-amber-bg);
-      border: 1px solid var(--accent-amber-border);
-    }
-
-    .duckdb-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px;
-    }
-
-    .duck-pill {
-      font-family: var(--font-mono);
-      font-size: 9.5px;
-      color: var(--ink-primary);
-      background: var(--bg-surface);
-      border: 1px solid var(--border-sub);
-      border-radius: 4px;
-      padding: 4px 7px;
-    }
-
-    .duck-pill strong {
-      color: var(--accent-amber-ink);
-      font-weight: 600;
-    }
-
-    /* Column D: Cold Storage & UI */
-    .hive-code {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      line-height: 1.45;
-      color: var(--ink-primary);
-      background: var(--bg-code);
-      border: 1px solid var(--border-sub);
-      border-radius: 4px;
-      padding: 7px 9px;
-      white-space: pre;
-    }
-
-    .provider-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px;
-    }
-
-    .provider-tile {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-sub);
-      border-radius: 4px;
-      padding: 6px 8px;
-      font-size: 10.5px;
-      font-weight: 600;
-      color: var(--ink-primary);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .provider-tag {
-      font-family: var(--font-mono);
-      font-size: 8.5px;
-      font-weight: 500;
-      color: var(--ink-muted);
-    }
-
-    .view-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px;
-    }
-
-    .view-tile {
-      background: var(--bg-sub);
-      border: 1px solid var(--border-sub);
-      border-radius: 4px;
-      padding: 6px 9px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--ink-primary);
-    }
-
-    .view-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--accent-green);
-      flex-shrink: 0;
-    }
-
-    /* Footer Legend Bar (y=766..820) */
-    .footer-bar {
-      position: absolute;
-      left: 20px;
-      top: 766px;
-      width: 1400px;
-      height: 54px;
-      padding: 0 22px;
-      border-top: 1px solid var(--border-plate);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 10.5px;
-      color: var(--ink-secondary);
-    }
-
-    .legend-group {
-      display: flex;
-      align-items: center;
-      gap: 18px;
-    }
-
-    .legend-item {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-family: var(--font-mono);
-      font-size: 10px;
-    }
-
-    .legend-swatch {
-      width: 9px;
-      height: 9px;
-      border-radius: 2px;
-    }
-
-    .legend-line-solid {
-      width: 20px;
-      height: 2px;
-      background: var(--ink-secondary);
-    }
-
-    .legend-line-dashed {
-      width: 20px;
-      height: 0;
-      border-top: 2px dashed var(--ink-secondary);
-    }
-
-    /* SVG Connector Layer */
-    .wires-svg {
-      position: absolute;
-      left: 0;
-      top: 0;
-      width: 1440px;
-      height: 840px;
-      pointer-events: none;
-    }
-
-    .wire-label-bg {
-      fill: var(--bg-surface);
-      stroke: var(--border-card);
-      stroke-width: 1;
-    }
-
-    .wire-label-text {
-      font-family: var(--font-mono);
-      font-size: 9.5px;
-      font-weight: 600;
-      fill: var(--ink-primary);
-      text-anchor: middle;
-      dominant-baseline: central;
-    }
-
-    .internal-label-text {
-      font-family: var(--font-mono);
-      font-size: 9.5px;
-      font-weight: 500;
-      fill: var(--ink-muted);
-      dominant-baseline: central;
-    }
+    footer h3 { font-size: 19px; }
+    footer code { margin-right: auto; }
+    footer b { color: var(--dp-text-muted); }
   </style>
 </head>
 <body>
-  <div class="canvas">
-    <!-- Outer Drafting Frame + Corner Registration Ticks -->
-    <div class="plate-frame"></div>
-    <div class="tick tick-tl"></div>
-    <div class="tick tick-tr"></div>
-    <div class="tick tick-bl"></div>
-    <div class="tick tick-br"></div>
-
-    <!-- Header Bar -->
-    <header class="header-bar">
-      <div class="header-left">
-        <!-- Inline duckparq badge icon (from assets/logo/duckparq-icon.svg) -->
-        <svg viewBox="0 0 512 512" width="32" height="32" aria-hidden="true">
-          <rect x="24" y="24" width="464" height="464" rx="108" fill="#262D3A" />
-          <circle cx="296" cy="176" r="52" fill="#E5D4A0" />
-          <rect x="332" y="168" width="66" height="28" rx="14" fill="#E5D4A0" />
-          <path d="M 260 210 C 252 238, 232 248, 202 246 C 172 244, 144 236, 122 224 C 122 266, 144 294, 180 304 L 338 304 C 366 286, 368 242, 336 218 L 328 214 Z" fill="#E5D4A0" />
-          <circle cx="312" cy="166" r="10.5" fill="#262D3A" />
-          <polygon points="122,352 132,328 268,328 258,352" fill="#7697B2" />
-          <polygon points="282,352 292,328 394,328 384,352" fill="#7697B2" />
-          <polygon points="142,392 152,368 238,368 228,392" fill="#7697B2" />
-          <polygon points="252,392 262,368 374,368 364,392" fill="#7697B2" />
-        </svg>
-        <div class="brand-title-group">
-          <span class="brand-name">duckparq</span>
-          <span class="brand-sub">Self-Contained Observability &amp; Analytics Pipeline</span>
-        </div>
-      </div>
-      <div class="header-meta">
-        <span class="meta-tag">FIG. 01</span>
-        <span>SYSTEM ARCHITECTURE</span>
-        <span>·</span>
-        <span>ZERO EXTERNAL DB SERVERS</span>
-      </div>
-    </header>
-
-    <!-- Column Headers -->
-    <div class="col-header" style="left: 42px; width: 188px;">
-      <span>A · Telemetry Sources</span>
+  <header>
+    <div class="brand">
+      <img src="../logo/duckparq-icon.svg" width="44" height="44" alt="">
+      <span>duck<span>parq</span></span>
     </div>
-    <div class="col-header" style="left: 302px; width: 258px;">
-      <span>B · Ingestion &amp; Normalization</span>
+    <h1>System architecture</h1>
+    <div class="legend">
+      <span class="key write">
+        <svg aria-hidden="true"><path d="M1 8H41m-7-6 7 6-7 6"/></svg>Telemetry writes
+      </span>
+      <span class="key read">
+        <svg aria-hidden="true"><path d="M43 8H3m7-6-7 6 7 6"/></svg>Query requests
+      </span>
     </div>
-    <div class="col-header" style="left: 652px; width: 360px;">
-      <span>C · Single-Binary Core</span>
-      <span>:8080</span>
-    </div>
-    <div class="col-header" style="left: 1112px; width: 286px;">
-      <span>D · Cold Tier &amp; Visualization</span>
-    </div>
+  </header>
 
-    <!-- ================================================================ -->
-    <!-- COLUMN A: TELEMETRY SOURCES (x=42..230)                          -->
-    <!-- ================================================================ -->
-    <div class="card source-card" style="left: 42px; top: 130px; width: 188px; height: 106px;">
-      <div>
-        <div class="source-top">
-          <span class="source-title">OTel SDKs</span>
-        </div>
-        <div class="source-sub">Go · Node · Python · Rust</div>
-        <div class="chip-row">
-          <span class="chip">Traces</span>
-          <span class="chip">Metrics</span>
-          <span class="chip">Logs</span>
-        </div>
+  <main>
+    <section class="side">
+      <h2 class="write">01 // Telemetry sources</h2>
+      <div class="card">
+        <h3>
+          <svg class="write" aria-hidden="true"><path d="M3 4h4l8 8h6M3 12h8M3 20h4l4-4m6-8 4 4-4 4"/></svg>
+          OTel Collector
+        </h3>
+        <div class="row">OTLP gRPC / HTTP <code>4317 / 4318</code></div>
+        <div class="row">Datadog traces &amp; metrics <code>8126</code></div>
+        <div class="row">DogStatsD metrics <code>8125</code></div>
+        <p class="note">Exports OTLP/HTTP with gzip</p>
       </div>
-      <div class="source-proto">
-        <span>OTLP gRPC / HTTP</span>
-        <span>:4317/18</span>
+      <div class="card">
+        <h3>
+          <svg class="write" aria-hidden="true"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18"/></svg>
+          Direct HTTP
+        </h3>
+        <p>OTLP SDKs and Datadog clients can bypass the collector for traces, metrics and logs.</p>
       </div>
-    </div>
+    </section>
 
-    <div class="card source-card" style="left: 42px; top: 264px; width: 188px; height: 106px;">
-      <div>
-        <div class="source-top">
-          <span class="source-title">DogStatsD Clients</span>
-        </div>
-        <div class="source-sub">StatsD + Tag Extensions</div>
-        <div class="chip-row">
-          <span class="chip">Counters</span>
-          <span class="chip">Gauges</span>
-          <span class="chip">Hist.</span>
-        </div>
-      </div>
-      <div class="source-proto">
-        <span>UDP Datagrams</span>
-        <span>:8125</span>
-      </div>
-    </div>
-
-    <div class="card source-card" style="left: 42px; top: 398px; width: 188px; height: 112px;">
-      <div>
-        <div class="source-top">
-          <span class="source-title">Datadog Agents</span>
-        </div>
-        <div class="source-sub">dd-trace · DD Agent</div>
-        <div class="chip-row">
-          <span class="chip">APM</span>
-          <span class="chip">Metrics</span>
-          <span class="chip">Logs</span>
-        </div>
-      </div>
-      <div class="source-proto">
-        <span>DD Wire / HTTP</span>
-        <span>:8126</span>
-      </div>
-    </div>
-
-    <div class="card card-dashed scope-box" style="left: 42px; top: 564px; width: 188px; height: 176px;">
-      <div class="mini-section-title">Target Footprint</div>
-      <ul class="scope-list">
-        <li><span class="scope-dot"></span><span>2–3 Side Projects</span></li>
-        <li><span class="scope-dot"></span><span>1 Host (Railway / Fly / VPS)</span></li>
-        <li><span class="scope-dot"></span><span>Zero ClickHouse / Kafka / ZK</span></li>
-        <li><span class="scope-dot"></span><span>Predictable Memory Footprint</span></li>
-      </ul>
-    </div>
-
-    <!-- ================================================================ -->
-    <!-- COLUMN B: INGESTION & NORMALIZATION (x=302..560)                 -->
-    <!-- ================================================================ -->
-    <!-- Stage 01: OTel Collector Contrib -->
-    <div class="card stage-violet" style="left: 302px; top: 130px; width: 258px; height: 406px;">
-      <div class="stage-header">
-        <div class="stage-title-wrap">
-          <span class="stage-num">01</span>
-          <span class="stage-title">OTel Collector</span>
-        </div>
-        <span class="path-pill">collector/</span>
-      </div>
-
-      <!-- Receivers (y=178..330) -->
-      <div class="sub-box" style="left: 12px; top: 48px; width: 234px; height: 152px; padding: 8px 9px; display: flex; flex-direction: column; justify-content: space-between;">
-        <div class="mini-section-title">Receivers</div>
-        <div class="rx-row">
-          <span class="rx-name">otlp</span>
-          <span class="rx-ports">:4317 gRPC · :4318 HTTP</span>
-        </div>
-        <div class="rx-row">
-          <span class="rx-name">statsd</span>
-          <span class="rx-ports">:8125 DogStatsD UDP</span>
-        </div>
-        <div class="rx-row">
-          <span class="rx-name">datadog</span>
-          <span class="rx-ports">:8126 APM &amp; Metrics</span>
-        </div>
-      </div>
-
-      <!-- Processors (y=358..434) -->
-      <div class="sub-box" style="left: 12px; top: 228px; width: 234px; height: 76px; padding: 7px 9px;">
-        <div class="mini-section-title">Processors</div>
-        <div class="proc-grid">
-          <div class="proc-tile">
-            <div class="proc-name">memory_limiter</div>
-            <div class="proc-meta">256 / 64 MiB</div>
-          </div>
-          <div class="proc-tile">
-            <div class="proc-name">batch</div>
-            <div class="proc-meta">2s · 1024 items</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Exporter (y=458..522) -->
-      <div class="sub-box" style="left: 12px; top: 328px; width: 234px; height: 64px; padding: 7px 9px; display: flex; flex-direction: column; justify-content: space-between;">
-        <div class="mini-section-title">Exporter</div>
-        <div class="rx-row" style="height: 30px;">
-          <span class="rx-name">otlphttp/duckparq</span>
-          <span class="path-pill" style="padding: 1px 5px;">gzip</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Companion: Datadog Sidecar / Translator (y=574..740) -->
-    <div class="card card-dashed stage-violet" style="left: 302px; top: 574px; width: 258px; height: 166px;">
-      <div class="stage-header">
-        <div class="stage-title-wrap">
-          <span class="stage-num">01b</span>
-          <span class="stage-title">DD Sidecar</span>
-        </div>
-        <span class="path-pill">internal/ingest/</span>
-      </div>
-      <div style="padding: 11px 12px; display: flex; flex-direction: column; justify-content: space-between; height: 128px;">
+    <section>
+      <h2>02 // Go server <code>HTTP :8080</code></h2>
+      <div class="card state">
         <div>
-          <div style="font-size: 11.5px; font-weight: 600; color: var(--ink-primary);">DD Logs &amp; Proprietary Translator</div>
-          <div style="font-size: 10.5px; color: var(--ink-secondary); margin-top: 3px; line-height: 1.35;">
-            Normalizes Datadog logs, profiles &amp; custom payloads into Go structs.
+          <h3>Local SQLite</h3>
+          <code>duckparq_auth.db</code>
+        </div>
+        <p>Users, sessions and API key hashes<br>Service tags, saved dashboards and widgets</p>
+      </div>
+      <div class="paths">
+        <div class="card path">
+          <h3>
+            <svg class="write" aria-hidden="true"><path d="M12 3v11m-5-5 5 5 5-5M3 14v6h18v-6"/></svg>
+            HTTP ingest
+          </h3>
+          <p class="credential write">Ingest key <code class="write">dpq_…</code></p>
+          <p>OTLP and native Datadog</p>
+          <div class="detail">
+            <h3>In-memory buffer defaults</h3>
+            <div class="row">Capacity <code>100,000 records</code></div>
+            <div class="row">Flush threshold <code>5,000 records</code></div>
+            <div class="row">Flush interval <code>1 minute</code></div>
           </div>
         </div>
-        <div class="chip-row" style="margin-top: 0;">
-          <span class="chip">Span</span>
-          <span class="chip">MetricPoint</span>
-          <span class="chip">LogRecord</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- ================================================================ -->
-    <!-- COLUMN C: SINGLE-BINARY CORE (x=652..1012)                       -->
-    <!-- ================================================================ -->
-    <div class="card stage-amber" style="left: 652px; top: 130px; width: 360px; height: 610px;">
-      <div class="stage-header">
-        <div class="stage-title-wrap">
-          <span class="stage-num">02</span>
-          <span class="stage-title">duckparq Go Server</span>
-        </div>
-        <span class="path-pill">cmd/duckparq/ · internal/</span>
-      </div>
-
-      <!-- 1. OTLP/HTTP Ingest Handler (y=182..262) -->
-      <div class="sub-box sub-box-white core-box" style="left: 14px; top: 52px; width: 332px; height: 80px;">
-        <div class="core-head">
-          <span class="core-title">OTLP / HTTP Ingest Handler</span>
-          <span class="core-file">otlp_handler.go</span>
-        </div>
-        <div class="mono-line">POST /v1/traces · /v1/metrics · /v1/logs</div>
-        <div class="core-caption">Non-blocking hot path · 16 MiB body limit</div>
-      </div>
-
-      <!-- 2. In-Memory Ring Buffer (y=294..382) -->
-      <div class="sub-box sub-box-white core-box" style="left: 14px; top: 164px; width: 332px; height: 88px;">
-        <div class="core-head">
-          <span class="core-title">In-Memory Ring Buffer</span>
-          <span class="core-file">buffer.go</span>
-        </div>
-        <div class="mono-line">FLUSH_INTERVAL=5s · MAX_BATCH=5000</div>
-        <div class="chip-row" style="margin-top: 0;">
-          <span class="chip">Span[]</span>
-          <span class="chip">MetricPoint[]</span>
-          <span class="chip">LogRecord[]</span>
-        </div>
-      </div>
-
-      <!-- 3. Embedded DuckDB (Hot Tier) (y=414..558) -->
-      <div class="sub-box duckdb-card core-box" style="left: 14px; top: 284px; width: 332px; height: 144px;">
-        <div class="core-head">
-          <span class="core-title">Embedded DuckDB (Hot Tier)</span>
-          <span class="core-file">./data/duckparq.duckdb</span>
-        </div>
-        <div class="mono-line">Hot tables: spans · metrics · logs</div>
-        <div class="core-caption">Recent 15–60m queries served locally (zero S3 RTT)</div>
-        <div class="duckdb-grid">
-          <div class="duck-pill"><strong>Export:</strong> COPY TO PARQUET</div>
-          <div class="duck-pill"><strong>Query:</strong> httpfs SQL</div>
-        </div>
-      </div>
-
-      <!-- 4. Query REST API + Static SPA (y=592..722) -->
-      <div class="sub-box sub-box-white core-box" style="left: 14px; top: 462px; width: 332px; height: 130px;">
-        <div class="core-head">
-          <span class="core-title">Query REST API + Static SPA</span>
-          <span class="core-file">internal/query/api.go</span>
-        </div>
-        <div class="mono-line" style="line-height: 1.4;">GET /api/v1/traces · /metrics · /logs<br/>GET /api/v1/services · /health</div>
-        <div style="display: flex; align-items: center; justify-content: space-between;">
-          <span class="core-caption">Federates hot DuckDB + cold S3</span>
-          <span class="path-pill">Columnar JSON</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- ================================================================ -->
-    <!-- COLUMN D: COLD TIER & VISUALIZATION (x=1112..1398)               -->
-    <!-- ================================================================ -->
-    <!-- Stage 03 & 04: Parquet on S3 Storage (y=130..478) -->
-    <div class="card stage-blue" style="left: 1112px; top: 130px; width: 286px; height: 348px;">
-      <div class="stage-header" style="padding: 0 10px;">
-        <div class="stage-title-wrap" style="gap: 6px;">
-          <span class="stage-num">03–04</span>
-          <span class="stage-title">Parquet on S3</span>
-        </div>
-        <span class="path-pill" style="font-size: 9.5px;">internal/storage/</span>
-      </div>
-
-      <div style="padding: 12px; display: flex; flex-direction: column; justify-content: space-between; height: 310px;">
-        <div>
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-            <span class="mini-section-title">Hive Partitioning</span>
-            <span class="path-pill">ZSTD · Pruning</span>
-          </div>
-          <div class="hive-code">&lt;prefix&gt;/&lt;signal&gt;/
-  dt=YYYY-MM-DD/hr=HH/
-    &lt;batch_id&gt;.parquet</div>
-        </div>
-
-        <div>
-          <div class="mini-section-title" style="margin-bottom: 6px;">S3-Compatible Object Stores</div>
-          <div class="provider-grid">
-            <div class="provider-tile"><span>Tigris</span><span class="provider-tag">Railway</span></div>
-            <div class="provider-tile"><span>Cloudflare R2</span><span class="provider-tag">S3</span></div>
-            <div class="provider-tile"><span>AWS S3</span><span class="provider-tag">Native</span></div>
-            <div class="provider-tile"><span>Local MinIO</span><span class="provider-tag">Dev</span></div>
+        <div class="card path">
+          <h3>
+            <svg class="read" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            REST query API
+          </h3>
+          <p class="credential read">Session or agent key</p>
+          <p>Search and aggregation</p>
+          <div class="detail">
+            <h3>Example queries</h3>
+            <code>GET /api/v1/traces/search</code>
+            <code>GET /api/v1/logs/search</code>
+            <code>POST /api/v1/query</code>
           </div>
         </div>
-
-        <div class="mono-line" style="font-size: 9.5px; text-align: center;">
-          Env: DUCKPARQ_S3_* → AWS_* → Railway
-        </div>
       </div>
-    </div>
+    </section>
 
-    <!-- Stage 05: React + uPlot UI (y=526..740) -->
-    <div class="card stage-green" style="left: 1112px; top: 526px; width: 286px; height: 214px;">
-      <div class="stage-header">
-        <div class="stage-title-wrap">
-          <span class="stage-num">05</span>
-          <span class="stage-title">React + uPlot UI</span>
-        </div>
-        <span class="path-pill">web/</span>
+    <section class="side">
+      <h2 class="read">03 // Query clients</h2>
+      <div class="card">
+        <h3>
+          <svg class="read" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20M6 16l3-3 4 3 4-4"/></svg>
+          Web dashboard
+        </h3>
+        <p>React + uPlot</p>
+        <p>Dashboards and explorers for traces, metrics and logs.</p>
+        <p class="note">Browser session</p>
       </div>
-
-      <div style="padding: 11px 12px; display: flex; flex-direction: column; justify-content: space-between; height: 176px;">
-        <div class="mono-line" style="font-size: 9.5px; text-align: center;">
-          React · TypeScript · Tailwind v4 · uPlot
-        </div>
-        <div class="view-grid">
-          <div class="view-tile"><span class="view-dot"></span><span>Overview</span></div>
-          <div class="view-tile"><span class="view-dot"></span><span>Traces Waterfall</span></div>
-          <div class="view-tile"><span class="view-dot"></span><span>Metrics Explorer</span></div>
-          <div class="view-tile"><span class="view-dot"></span><span>Log Tail</span></div>
-        </div>
-        <div style="font-family: var(--font-mono); font-size: 9.5px; color: var(--ink-secondary); text-align: center;">
-          Canvas 2D · 60fps Columnar [ts[], s1[], ...]
-        </div>
+      <div class="card">
+        <h3>
+          <svg class="read" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>
+          MCP clients
+        </h3>
+        <p>Both <code>/mcp</code> and the stdio proxy use the REST API.</p>
+        <p class="credential read">Read-only key <code class="read">dpqa_…</code></p>
       </div>
-    </div>
+    </section>
 
-    <!-- ================================================================ -->
-    <!-- ORTHOGONAL SVG CONNECTOR LAYER (Exact Anchor Coordinates)        -->
-    <!-- ================================================================ -->
-    <svg class="wires-svg" viewBox="0 0 1440 840">
-      <defs>
-        <marker id="arr-neutral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-          <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--wire-neutral)" />
-        </marker>
-        <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-          <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--accent-violet)" />
-        </marker>
-        <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-          <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--accent-amber)" />
-        </marker>
-        <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-          <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--accent-blue)" />
-        </marker>
-        <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-          <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--accent-green)" />
-        </marker>
-      </defs>
+    <section class="card storage">
+      <h3>Local catalog</h3>
+      <code>catalog.ducklake</code>
+      <p>File paths and partition stats let queries skip unrelated files without S3 LIST calls.</p>
+    </section>
+    <section class="card storage engine">
+      <h3>
+        <svg aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5M3 12a9 3 0 0 0 18 0"/></svg>
+        Embedded DuckDB + DuckLake
+      </h3>
+      <p>Queries see new telemetry once the batch transaction commits.</p>
+      <div class="tables">
+        <code>lake.spans</code><code>lake.metrics</code><code>lake.logs</code>
+      </div>
+    </section>
+    <section class="card storage">
+      <h3>Parquet files</h3>
+      <p>Partitioned by UTC day on local disk or S3-compatible storage.</p>
+      <p class="note">S3 · Tigris · R2 · MinIO</p>
+    </section>
 
-      <!-- ============================================================== -->
-      <!-- GUTTER A -> B (x=230..302)                                     -->
-      <!-- Receiver rows in B:                                            -->
-      <!--   otlp:    y=217 (center of 200..234)                          -->
-      <!--   statsd:  y=257 (center of 240..274)                          -->
-      <!--   datadog: y=297 (center of 280..314)                          -->
-      <!-- ============================================================== -->
-      <!-- A1 (OTel SDKs center y=183) -> otlp (y=218) -->
-      <path d="M 230 183 L 274 183 L 274 218 L 300 218" fill="none" stroke="var(--accent-violet)" stroke-width="1.6" marker-end="url(#arr-violet)" />
-      <circle cx="230" cy="183" r="3" fill="var(--accent-violet)" />
-
-      <!-- A2 (DogStatsD center y=317) -> statsd (y=257) -->
-      <path d="M 230 317 L 254 317 L 254 257 L 300 257" fill="none" stroke="var(--accent-violet)" stroke-width="1.6" marker-end="url(#arr-violet)" />
-      <circle cx="230" cy="317" r="3" fill="var(--accent-violet)" />
-
-      <!-- A3 (Datadog Agents upper y=424) -> datadog (y=297) -->
-      <path d="M 230 424 L 274 424 L 274 297 L 300 297" fill="none" stroke="var(--accent-violet)" stroke-width="1.6" marker-end="url(#arr-violet)" />
-      <circle cx="230" cy="424" r="3" fill="var(--accent-violet)" />
-
-      <!-- A3 (Datadog Agents lower y=482) -> DD Sidecar (y=657) -->
-      <path d="M 230 482 L 266 482 L 266 657 L 300 657" fill="none" stroke="var(--accent-violet)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-violet)" />
-      <circle cx="230" cy="482" r="3" fill="var(--accent-violet)" />
-      <rect x="240" y="556" width="52" height="20" rx="3" class="wire-label-bg" />
-      <text x="266" y="566" class="wire-label-text">DD Logs</text>
-
-      <!-- ============================================================== -->
-      <!-- STAGE 01 INTERNAL ARROWS (Column B)                            -->
-      <!-- ============================================================== -->
-      <line x1="431" y1="330" x2="431" y2="356" stroke="var(--accent-violet)" stroke-width="1.5" marker-end="url(#arr-violet)" />
-      <text x="439" y="343" class="internal-label-text">normalize</text>
-      <line x1="431" y1="434" x2="431" y2="456" stroke="var(--accent-violet)" stroke-width="1.5" marker-end="url(#arr-violet)" />
-
-      <!-- ============================================================== -->
-      <!-- GUTTER B -> C (x=560..652)                                     -->
-      <!-- ============================================================== -->
-      <!-- Collector Exporter (y=490) -> Go Server Ingest Handler (y=214) -->
-      <path d="M 560 490 L 596 490 L 596 214 L 650 214" fill="none" stroke="var(--accent-violet)" stroke-width="1.75" marker-end="url(#arr-violet)" />
-      <circle cx="560" cy="490" r="3" fill="var(--accent-violet)" />
-      <rect x="564" y="328" width="64" height="30" rx="3" class="wire-label-bg" />
-      <text x="596" y="338" class="wire-label-text">OTLP/HTTP</text>
-      <text x="596" y="350" class="wire-label-text" style="font-weight: 500; fill: var(--ink-muted); font-size: 8.5px;">gzip</text>
-
-      <!-- DD Sidecar (y=657) -> Go Server Ingest Handler (y=242) -->
-      <path d="M 560 657 L 636 657 L 636 242 L 650 242" fill="none" stroke="var(--accent-violet)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-violet)" />
-      <circle cx="560" cy="657" r="3" fill="var(--accent-violet)" />
-      <rect x="570" y="647" width="56" height="20" rx="3" class="wire-label-bg" />
-      <text x="598" y="657" class="wire-label-text">In-Mem</text>
-
-      <!-- ============================================================== -->
-      <!-- STAGE 02 INTERNAL ARROWS (Column C)                            -->
-      <!-- ============================================================== -->
-      <line x1="832" y1="262" x2="832" y2="292" stroke="var(--accent-amber)" stroke-width="1.5" marker-end="url(#arr-amber)" />
-      <text x="842" y="277" class="internal-label-text">enqueue (µs)</text>
-
-      <line x1="832" y1="382" x2="832" y2="412" stroke="var(--accent-amber)" stroke-width="1.5" marker-end="url(#arr-amber)" />
-      <text x="842" y="397" class="internal-label-text">batch flush</text>
-
-      <line x1="832" y1="558" x2="832" y2="590" stroke="var(--accent-amber)" stroke-width="1.5" marker-end="url(#arr-amber)" />
-      <text x="842" y="574" class="internal-label-text">hot + cold SQL</text>
-
-      <!-- ============================================================== -->
-      <!-- GUTTER C <-> D (x=1012..1112)                                  -->
-      <!-- ============================================================== -->
-      <!-- Parquet Export Write: DuckDB (1012, 448) -> S3 Cold Tier (1112, 248) -->
-      <path d="M 1012 448 L 1048 448 L 1048 248 L 1110 248" fill="none" stroke="var(--accent-blue)" stroke-width="1.75" marker-end="url(#arr-blue)" />
-      <circle cx="1012" cy="448" r="3" fill="var(--accent-blue)" />
-      <rect x="1018" y="294" width="60" height="30" rx="3" class="wire-label-bg" />
-      <text x="1048" y="304" class="wire-label-text">Parquet</text>
-      <text x="1048" y="316" class="wire-label-text" style="font-weight: 500; fill: var(--ink-muted); font-size: 8.5px;">ZSTD · 5m</text>
-
-      <!-- Cold Read via httpfs: S3 Cold Tier (1112, 384) -> DuckDB (1012, 514) -->
-      <path d="M 1112 384 L 1084 384 L 1084 514 L 1014 514" fill="none" stroke="var(--accent-blue)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-blue)" />
-      <circle cx="1112" cy="384" r="3" fill="var(--accent-blue)" />
-      <rect x="1059" y="468" width="50" height="30" rx="3" class="wire-label-bg" />
-      <text x="1084" y="478" class="wire-label-text">httpfs</text>
-      <text x="1084" y="490" class="wire-label-text" style="font-weight: 500; fill: var(--ink-muted); font-size: 8.5px;">Read</text>
-
-      <!-- Query API <-> React + uPlot UI -->
-      <!-- Request: UI (1112, 624) -> Query API (1012, 624) -->
-      <path d="M 1112 624 L 1014 624" fill="none" stroke="var(--wire-neutral)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-neutral)" />
-      <circle cx="1112" cy="624" r="3" fill="var(--wire-neutral)" />
-      <text x="1062" y="611" class="wire-label-text" style="fill: var(--ink-secondary); font-size: 9px;">GET /api/v1/*</text>
-
-      <!-- Response: Query API (1012, 672) -> UI (1112, 672) -->
-      <path d="M 1012 672 L 1110 672" fill="none" stroke="var(--accent-green)" stroke-width="1.75" marker-end="url(#arr-green)" />
-      <circle cx="1012" cy="672" r="3" fill="var(--accent-green)" />
-      <text x="1062" y="686" class="wire-label-text" style="fill: var(--accent-green); font-size: 9px;">Columnar JSON</text>
+    <!-- The two intake paths share a buffer. Both clients query through REST. -->
+    <svg class="links" viewBox="0 0 1368 656" aria-hidden="true">
+      <g class="write">
+        <path d="M300 202H352m-8-6 8 6-8 6M300 350H324V252H352m-8-6 8 6-8 6"/>
+        <path d="M518 428V480m-6-8 6 8 6-8"/>
+        <text x="534" y="463">Batch flush</text>
+      </g>
+      <g class="read">
+        <path d="M1068 202H1016m8-6-8 6 8 6M1068 350H1044V252H1016m8-6-8 6 8 6"/>
+        <path d="M850 428V480m-6-8 6 8 6-8"/>
+        <text x="866" y="463">SQL query</text>
+      </g>
+      <g class="store">
+        <path d="M308 572H352m-36-6-8 6 8 6m28-12 8 6-8 6M1016 572H1060m-36-6-8 6 8 6m28-12 8 6-8 6"/>
+      </g>
     </svg>
+  </main>
 
-    <!-- Footer Legend Bar -->
-    <footer class="footer-bar">
-      <div class="legend-group">
-        <div class="legend-item">
-          <span class="legend-line-solid"></span>
-          <span>Ingest / Parquet Write / Response</span>
-        </div>
-        <div class="legend-item">
-          <span class="legend-line-dashed"></span>
-          <span>Sidecar / httpfs Cold Read / Query Req</span>
-        </div>
-        <div class="legend-item">
-          <span class="legend-swatch" style="background: var(--accent-violet);"></span>
-          <span>01 Collector</span>
-        </div>
-        <div class="legend-item">
-          <span class="legend-swatch" style="background: var(--accent-amber);"></span>
-          <span>02 Core Server</span>
-        </div>
-        <div class="legend-item">
-          <span class="legend-swatch" style="background: var(--accent-blue);"></span>
-          <span>03–04 Parquet/S3</span>
-        </div>
-        <div class="legend-item">
-          <span class="legend-swatch" style="background: var(--accent-green);"></span>
-          <span>05 UI</span>
-        </div>
-      </div>
-      <div style="font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.04em;">
-        HOT/COLD LAKEHOUSE · EMBEDDED DUCKDB + HIVE-PARTITIONED PARQUET
-      </div>
-    </footer>
-  </div>
+  <footer>
+    <h3>
+      <svg aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+      Daily maintenance
+    </h3>
+    <code>00:30 UTC</code>
+    <span>30-day retention by default</span><b>→</b>
+    <span>Compaction</span><b>→</b>
+    <span>Snapshot expiry and cleanup</span><b>→</b>
+    <span>Catalog backup if S3 is enabled</span>
+  </footer>
 </body>
 </html>

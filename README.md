@@ -16,17 +16,18 @@ A small, self-contained observability and analytics tool designed for individual
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/architecture/duckparq-architecture-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="assets/architecture/duckparq-architecture-light.png" />
-    <img alt="duckparq system architecture" src="assets/architecture/duckparq-architecture-light.png" width="100%" />
+    <img alt="OTLP and Datadog telemetry flows through the Go buffer into DuckLake. The web dashboard and MCP clients query the same tables through REST." src="assets/architecture/duckparq-architecture-light.png" width="100%" />
   </picture>
 </p>
 
-## Five Core Components
+### How data flows
 
-1. **OTel Collector + Datadog Compatibility (`collector/`)**: `otel/opentelemetry-collector-contrib` configured with `otlp` (gRPC/HTTP), `datadog` (8126), and `statsd` (8125) receivers normalizing telemetry to OTLP/HTTP.
-2. **Go Server + In-Memory Buffer + DuckLake (`cmd/duckparq/`, `internal/`)**: Accepts OTLP & Datadog HTTP payloads, buffers records in memory for low-latency writes, and flushes batches directly into daily-partitioned DuckLake tables (`spans`, `metrics`, `logs`).
-3. **S3-Compatible Object Storage (`internal/storage/s3.go`)**: Environment-driven S3 client supporting **Tigris** (Railway Buckets), **Cloudflare R2**, **AWS S3**, and **MinIO**.
-4. **DuckLake Catalog & Maintenance (`internal/storage/ducklake.go`)**: Stores Parquet files in S3 (`<prefix>/main/<table>/year=YYYY/month=M/day=D/ducklake-<uuid>.parquet`) or local disk while keeping an embedded `catalog.ducklake` metadata database on `/app/data` for zero-`LIST` partition pruning, daily 30-day retention pruning, adjacent-file compaction, snapshot expiration, file cleanup, and S3 catalog backup (`<prefix>/_catalog/catalog.ducklake`).
-5. **React + uPlot Frontend (`web/`)**: Fast, minimal React + TypeScript + Tailwind + **uPlot** dashboard built for high-density time-series OTel charts.
+1. **Ingest.** Send OTLP or Datadog HTTP directly to the Go server, or use the optional [OTel Collector](collector/) for OTLP, Datadog traces and metrics, and DogStatsD. Both paths require an ingest key (`dpq_`) at the server.
+2. **Buffer and commit.** The server queues records in memory. By default it flushes every minute or at 5,000 records, committing spans, metrics and logs in one DuckLake transaction.
+3. **Store.** DuckDB uses a local DuckLake catalog to find daily Parquet partitions on disk or in S3-compatible storage without bucket listings. Daily maintenance enforces retention, compacts files and backs up the catalog when S3 is enabled.
+4. **Query.** The React + uPlot dashboard uses a browser session. [MCP clients](docs/mcp.md) use a read-only agent key (`dpqa_`). Both query committed telemetry through the same REST API.
+
+A separate local SQLite file holds users, sessions, API key hashes, service tags, dashboards and widgets. Back it up separately from the DuckLake catalog.
 
 See [docs/architecture.md](docs/architecture.md) for the full design breakdown.
 The query contracts are documented in [docs/trace-api.md](docs/trace-api.md)

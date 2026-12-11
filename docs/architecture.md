@@ -4,20 +4,22 @@
 
 ## 1. Ingestion Layer (`collector/` & `internal/ingest/`)
 
-- **OTel Collector (`otel/opentelemetry-collector-contrib`)** runs alongside or in front of `duckparq`:
+The Go server requires a named ingest key (`dpq_`) for both direct HTTP requests and collector exports. The collector sends the key as a bearer token when forwarding batches over OTLP/HTTP.
+
+- **Optional OTel Collector (`otel/opentelemetry-collector-contrib`)** runs three receivers.
   - `otlp` receiver on `:4317` (gRPC) and `:4318` (HTTP)
-  - `datadog` receiver on `:8126` (Datadog APM traces, metrics, logs)
+  - `datadog` receiver on `:8126` for traces and metrics. Send Datadog logs directly to the Go server.
   - `statsd` receiver on `:8125` (DogStatsD metrics with tag parsing)
-- **Native Datadog HTTP Intake (`internal/ingest/datadog_{logs,metrics,traces}.go`)**: Accepts Datadog Agent, `dd-trace`, and HTTP log/metric shippers directly on `:8080` over HTTPS using `DD-API-KEY` (or `dd-api-key` query / `/v1/input/{apiKey}`):
+- **Native Datadog HTTP intake (`internal/ingest/datadog_{logs,metrics,traces}.go`)** accepts Datadog Agent, `dd-trace`, and HTTP log/metric shippers directly over HTTP (default `:8080`) using `DD-API-KEY` (or `dd-api-key` query / `/v1/input/{apiKey}`).
   - `GET /api/v1/validate`, `GET /info`
-  - `POST /v0.4/traces`, `POST /v0.3/traces` (MsgPack + JSON, 64-bit & 128-bit `_dd.p.tid` trace IDs)
+  - `POST` or `PUT` on `/v0.4/traces` and `/v0.3/traces` (MsgPack + JSON, 64-bit & 128-bit `_dd.p.tid` trace IDs)
   - `POST /api/v2/series`, `POST /api/v1/series`, `POST /api/v1/distribution_points`, `POST /api/v1/sketches`
   - `POST /api/v2/logs`, `POST /v1/input`, `POST /v1/input/{apiKey}` (JSON, NDJSON, plain text, trace correlation)
 - **OTLP HTTP Receiver (`internal/ingest/otlp_handler.go`)**: Accepts `/v1/traces`, `/v1/metrics`, and `/v1/logs` and pushes decoded records into the in-memory buffer.
 
 ## 2. In-Memory Buffer (`internal/ingest/buffer.go`)
 
-- **Non-Blocking Hot Path**: Lock-protected slice buffer absorbs bursty writes in microseconds and flushes on a timer (`DUCKPARQ_FLUSH_INTERVAL`, default `1m` to avoid excessive small DuckLake snapshots) or batch threshold (`DUCKPARQ_FLUSH_MAX_BATCH`, default `5000`).
+- **In-memory buffer.** Handlers enqueue records without waiting for storage. A background worker flushes on a timer (`DUCKPARQ_FLUSH_INTERVAL`, default `1m`) or batch threshold (`DUCKPARQ_FLUSH_MAX_BATCH`, default `5000`). If a batch would exceed `DUCKPARQ_BUFFER_MAX_RECORDS` (default `100000`), the server rejects it with HTTP 429 and a `Retry-After` header.
 - **Direct DuckLake Appends**: Each buffer flush writes batches directly into the partitioned DuckLake tables (`lake.spans`, `lake.metrics`, `lake.logs`) inside a single transaction using `duckdb.NewAppender`.
 
 ## 3. DuckLake Lakehouse Storage (`internal/storage/ducklake.go`, `internal/storage/engine.go`, `internal/storage/s3.go`)
