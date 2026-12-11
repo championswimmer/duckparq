@@ -69,7 +69,33 @@ make deploy:railway:plan && make deploy:railway
 ### Verify
 ```bash
 make check
+make test:e2e
 ```
+
+### Verify a hosted trace end to end
+
+The Connect page's **Quick Verification (curl)** card exports a failed child and
+its root separately. The expected trace ID is
+`0102030405060708090a0b0c0d0e0f10`; open **Traces**, filter by service
+`curl-smoke-child`, and select that ID. The first query can appear after the
+configured `DUCKPARQ_FLUSH_INTERVAL` (one minute by default), plus the
+collector's batch window when traffic is sent through the collector.
+
+For a deployed workspace, the same check can be run with a fresh, unique trace
+without putting credentials in the command history:
+
+```bash
+export DUCKPARQ_URL=https://app.duckparq.com
+read -rsp "Ingest token: " DUCKPARQ_INGEST_TOKEN && echo
+read -rsp "Admin password: " DUCKPARQ_ADMIN_PASSWORD && echo
+export DUCKPARQ_INGEST_TOKEN DUCKPARQ_ADMIN_PASSWORD
+scripts/smoke-hosted-trace.sh
+unset DUCKPARQ_INGEST_TOKEN DUCKPARQ_ADMIN_PASSWORD
+```
+
+The script prints the fresh trace ID, both service names, and an exact
+authenticated app link after verifying two spans, the parent relationship,
+the failed child, its exception event, and 250 ms elapsed time.
 
 ## Authentication & First-Time Onboarding
 
