@@ -1,8 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { fetchServices, replaceTags, type ServiceDetail, type TagAxes } from "../lib/tags";
 
 const control = "dp-input rounded-md py-1.5";
 const button = "dp-btn-secondary rounded-md py-1.5";
+
+// Guidance only: these never reach the registry until a tag using them is saved.
+const STARTER_AXES: Record<string, string[]> = {
+  project: ["onepixel"],
+  role: ["api", "worker"],
+  lang: ["go", "python"],
+};
 
 interface Editor {
   service?: ServiceDetail;
@@ -81,8 +88,15 @@ function TagEditor({ editor, axes, saved, cancel }: {
   const [value, setValue] = useState(editor.service?.tags[editor.axis ?? ""] ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const valueInput = useRef<HTMLInputElement>(null);
   const normalizedAxis = axis.trim().toLowerCase();
   const suggestions = Object.hasOwn(axes, normalizedAxis) ? axes[normalizedAxis] : [];
+  const examples = Object.hasOwn(STARTER_AXES, normalizedAxis) ? STARTER_AXES[normalizedAxis] : [];
+  const axisChoices = [...new Set([...Object.keys(STARTER_AXES), ...Object.keys(axes).map((a) => a.trim().toLowerCase())])];
+  function pickAxis(next: string) {
+    setAxis(next);
+    valueInput.current?.focus();
+  }
   async function save(remove: boolean) {
     setBusy(true);
     setError("");
@@ -111,13 +125,30 @@ function TagEditor({ editor, axes, saved, cancel }: {
           <input required readOnly={!!editor.service} value={name} onChange={(e) => setName(e.target.value)} className={control} />
         </label>
         <label className="grid gap-1 text-xs">Axis
-          <input required readOnly={!!editor.axis} value={axis} list="tag-axes" onChange={(e) => setAxis(e.target.value)} placeholder="project" className={control} />
-          <datalist id="tag-axes">{Object.keys(axes).map((a) => <option key={a} value={a} />)}</datalist>
+          <input required readOnly={!!editor.axis} value={axis} list="tag-axes" onChange={(e) => setAxis(e.target.value)} placeholder="project, or your own" className={control} />
+          <datalist id="tag-axes">{axisChoices.map((a) => <option key={a} value={a} />)}</datalist>
         </label>
         <label className="grid gap-1 text-xs">Value
-          <input required value={value} list="tag-values" onChange={(e) => setValue(e.target.value)} placeholder="onepixel" className={control} />
+          <input ref={valueInput} required value={value} list="tag-values" onChange={(e) => setValue(e.target.value)}
+            placeholder={examples[0] ?? "value"} className={control} />
           <datalist id="tag-values">{suggestions.map((v) => <option key={v} value={v} />)}</datalist>
         </label>
+        {!editor.axis && (
+          <div className="basis-full space-y-1.5 text-xs">
+            <div role="group" aria-label="Suggested axes" className="flex flex-wrap items-center gap-2">
+              <span className="text-dp-secondary">Suggested axes:</span>
+              {Object.keys(STARTER_AXES).map((a) => (
+                <button key={a} type="button" aria-pressed={normalizedAxis === a} onClick={() => pickAxis(a)}
+                  className={`${button} font-mono text-xs ${normalizedAxis === a ? "border-dp-focus bg-dp-mist-soft text-dp-mist-ink" : ""}`}>{a}</button>
+              ))}
+            </div>
+            <p className="text-dp-secondary">
+              {examples.length
+                ? <>Examples: {examples.map((v) => `${normalizedAxis}:${v}`).join(", ")}. Hints only; type your own value.</>
+                : "Pick a suggestion or type any axis of your own, such as team:platform."}
+            </p>
+          </div>
+        )}
         <button className="dp-btn-primary rounded-md px-3 text-xs">Save tag</button>
         {editor.axis && <button type="button" className={button} onClick={() => void save(true)}>Remove tag</button>}
         <button type="button" className={button} onClick={cancel}>Cancel</button>
