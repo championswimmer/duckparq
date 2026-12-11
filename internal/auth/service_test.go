@@ -141,30 +141,19 @@ func TestServiceIngestKeyAuthAndRotation(t *testing.T) {
 	svc := NewService(store, time.Hour)
 	svc.now = func() time.Time { return now }
 
-	// 1. Unconfigured: no env keys, no SQLite keys, required=false -> open for local/private dev
-	active, err := svc.IsIngestAuthActive(ctx)
-	if err != nil || active {
-		t.Fatalf("IsIngestAuthActive unconfigured = (%v, %v), want (false, nil)", active, err)
+	// 1. Unconfigured: no env keys and no SQLite keys -> fail closed, never open.
+	for _, tok := range []string{"", "random-token"} {
+		if err := svc.VerifyIngestToken(ctx, tok); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("VerifyIngestToken(%q) unconfigured = %v, want ErrInvalidCredentials", tok, err)
+		}
 	}
-	if err := svc.VerifyIngestToken(ctx, ""); err != nil {
-		t.Fatalf("VerifyIngestToken unconfigured = %v, want nil", err)
-	}
-
-	// 2. Required=true with no keys -> fail closed
-	svc.ConfigureIngestAuth(nil, true)
-	active, err = svc.IsIngestAuthActive(ctx)
-	if err != nil || !active {
-		t.Fatalf("IsIngestAuthActive required = (%v, %v), want (true, nil)", active, err)
-	}
+	svc.ConfigureIngestAuth(nil)
 	if err := svc.VerifyIngestToken(ctx, ""); !errors.Is(err, ErrInvalidCredentials) {
-		t.Fatalf("VerifyIngestToken empty when required = %v, want ErrInvalidCredentials", err)
-	}
-	if err := svc.VerifyIngestToken(ctx, "random-token"); !errors.Is(err, ErrInvalidCredentials) {
-		t.Fatalf("VerifyIngestToken wrong when required = %v, want ErrInvalidCredentials", err)
+		t.Fatalf("VerifyIngestToken empty with nil env keys = %v, want ErrInvalidCredentials", err)
 	}
 
-	// 3. Env keys configured (with required=false)
-	svc.ConfigureIngestAuth([]string{"env-token-1", "env-token-2", "env-token-1", "  "}, false)
+	// 3. Env keys configured
+	svc.ConfigureIngestAuth([]string{"env-token-1", "env-token-2", "env-token-1", "  "})
 	if svc.EnvIngestKeyCount() != 2 {
 		t.Fatalf("EnvIngestKeyCount = %d, want 2", svc.EnvIngestKeyCount())
 	}
@@ -204,7 +193,7 @@ func TestServiceIngestKeyAuthAndRotation(t *testing.T) {
 	}
 
 	// 5. Remove env keys, verify SQLite key works, then revoke and ensure fail-closed
-	svc.ConfigureIngestAuth(nil, false)
+	svc.ConfigureIngestAuth(nil)
 	if err := svc.VerifyIngestToken(ctx, "env-token-1"); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("VerifyIngestToken removed env key = %v, want ErrInvalidCredentials", err)
 	}
@@ -221,11 +210,7 @@ func TestServiceIngestKeyAuthAndRotation(t *testing.T) {
 		t.Fatalf("expected non-nil RevokedAt")
 	}
 
-	// Critical: revoking the only SQLite key must keep ingest auth active (fail-closed)
-	active, err = svc.IsIngestAuthActive(ctx)
-	if err != nil || !active {
-		t.Fatalf("IsIngestAuthActive after revoking last key = (%v, %v), want (true, nil)", active, err)
-	}
+	// Revoking the only SQLite key must leave ingest closed (fail-closed).
 	if err := svc.VerifyIngestToken(ctx, raw1); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("VerifyIngestToken revoked key = %v, want ErrInvalidCredentials", err)
 	}

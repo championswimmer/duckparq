@@ -16,10 +16,9 @@ services:
       DUCKPARQ_DUCKLAKE_DATA_PATH: "${DUCKPARQ_DUCKLAKE_DATA_PATH:-}"
       # Trust on First Use is recommended when left unset (set password via UI on first visit)
       DUCKPARQ_ADMIN_PASSWORD: "${DUCKPARQ_ADMIN_PASSWORD:-}"
-      # Optional ingest API key authentication for /v1/{traces,metrics,logs}
+      # Ingest API key authentication is always enforced; without a key every ingest request is rejected.
       DUCKPARQ_INGEST_TOKEN: "${DUCKPARQ_INGEST_TOKEN:-}"
       DUCKPARQ_INGEST_API_KEYS: "${DUCKPARQ_INGEST_API_KEYS:-}"
-      DUCKPARQ_INGEST_AUTH_REQUIRED: "${DUCKPARQ_INGEST_AUTH_REQUIRED:-false}"
       DUCKPARQ_FLUSH_INTERVAL: "${DUCKPARQ_FLUSH_INTERVAL:-1m}"
       DUCKPARQ_FLUSH_MAX_BATCH: "${DUCKPARQ_FLUSH_MAX_BATCH:-5000}"
       # Provider-agnostic S3-compatible storage (Tigris, R2, AWS S3, B2, MinIO)
@@ -48,7 +47,8 @@ services:
     restart: unless-stopped
     environment:
       DUCKPARQ_ENDPOINT: "http://duckparq:8080"
-      DUCKPARQ_INGEST_TOKEN: "${DUCKPARQ_INGEST_TOKEN:-}"
+      # Required: duckparq rejects ingest without a valid key.
+      DUCKPARQ_INGEST_TOKEN: "${DUCKPARQ_INGEST_TOKEN:?set DUCKPARQ_INGEST_TOKEN (e.g. openssl rand -hex 32); duckparq rejects unauthenticated ingest}"
       OTEL_COLLECTOR_BEARER_TOKEN: "${OTEL_COLLECTOR_BEARER_TOKEN:-}"
     ports:
       - "${DUCKPARQ_BIND_ADDR:-127.0.0.1}:4317:4317"     # OTLP gRPC

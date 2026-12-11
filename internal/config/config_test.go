@@ -53,9 +53,6 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	if len(cfg.IngestAPIKeys) != 0 {
 		t.Fatalf("expected empty IngestAPIKeys, got %v", cfg.IngestAPIKeys)
 	}
-	if cfg.IngestAuthRequired {
-		t.Fatalf("expected IngestAuthRequired false by default")
-	}
 	if cfg.FlushInterval != time.Minute {
 		t.Fatalf("expected 1m flush interval, got %v", cfg.FlushInterval)
 	}
@@ -221,21 +218,16 @@ func TestLoadFromEnvIngestAuthConfig(t *testing.T) {
 	t.Run("DUCKPARQ_INGEST_TOKEN alone", func(t *testing.T) {
 		t.Setenv("DUCKPARQ_INGEST_TOKEN", "  tok-single  ")
 		t.Setenv("DUCKPARQ_INGEST_API_KEYS", "")
-		t.Setenv("DUCKPARQ_INGEST_AUTH_REQUIRED", "")
 
 		cfg := LoadFromEnv()
 		if len(cfg.IngestAPIKeys) != 1 || cfg.IngestAPIKeys[0] != "tok-single" {
 			t.Fatalf("expected [tok-single], got %v", cfg.IngestAPIKeys)
-		}
-		if cfg.IngestAuthRequired {
-			t.Fatalf("expected IngestAuthRequired=false")
 		}
 	})
 
 	t.Run("DUCKPARQ_INGEST_API_KEYS trimmed and deduplicated", func(t *testing.T) {
 		t.Setenv("DUCKPARQ_INGEST_TOKEN", "")
 		t.Setenv("DUCKPARQ_INGEST_API_KEYS", " key-a, , key-b , key-a, \t,key-c ")
-		t.Setenv("DUCKPARQ_INGEST_AUTH_REQUIRED", "true")
 
 		cfg := LoadFromEnv()
 		want := []string{"key-a", "key-b", "key-c"}
@@ -247,15 +239,11 @@ func TestLoadFromEnvIngestAuthConfig(t *testing.T) {
 				t.Fatalf("expected[%d]=%q, got %q (all=%v)", i, want[i], cfg.IngestAPIKeys[i], cfg.IngestAPIKeys)
 			}
 		}
-		if !cfg.IngestAuthRequired {
-			t.Fatalf("expected IngestAuthRequired=true")
-		}
 	})
 
 	t.Run("combined DUCKPARQ_INGEST_TOKEN and DUCKPARQ_INGEST_API_KEYS", func(t *testing.T) {
 		t.Setenv("DUCKPARQ_INGEST_TOKEN", "shared-tok")
 		t.Setenv("DUCKPARQ_INGEST_API_KEYS", "extra-1, shared-tok, extra-2")
-		t.Setenv("DUCKPARQ_INGEST_AUTH_REQUIRED", "false")
 
 		cfg := LoadFromEnv()
 		want := []string{"shared-tok", "extra-1", "extra-2"}
@@ -266,9 +254,6 @@ func TestLoadFromEnvIngestAuthConfig(t *testing.T) {
 			if cfg.IngestAPIKeys[i] != want[i] {
 				t.Fatalf("expected[%d]=%q, got %q (all=%v)", i, want[i], cfg.IngestAPIKeys[i], cfg.IngestAPIKeys)
 			}
-		}
-		if cfg.IngestAuthRequired {
-			t.Fatalf("expected IngestAuthRequired=false")
 		}
 	})
 }

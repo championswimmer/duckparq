@@ -86,11 +86,6 @@ assert(
   literalValue(templateDuckparq.variables?.DUCKPARQ_RETENTION) === "720h",
   "service.duckparq must set DUCKPARQ_RETENTION=720h",
 );
-assert(
-  literalValue(templateDuckparq.variables?.DUCKPARQ_INGEST_AUTH_REQUIRED) ===
-    "true",
-  "service.duckparq must set DUCKPARQ_INGEST_AUTH_REQUIRED=true",
-);
 
 const duckparqIngestToken = templateDuckparq.variables?.DUCKPARQ_INGEST_TOKEN;
 assert(

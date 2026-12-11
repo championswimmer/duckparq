@@ -229,6 +229,7 @@ export function Connect() {
 
   const keys = status?.keys ?? [];
   const activeKeyCount = keys.filter((k) => !k.revokedAt).length;
+  const hasUsableKey = activeKeyCount + (status?.envKeyCount ?? 0) > 0;
   const snippetToken =
     snippetTokenOverride.trim() || revealedKey?.token || "<YOUR_INGEST_TOKEN>";
 
@@ -300,7 +301,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
         </div>
       )}
 
-      {status && !status.ingestAuthActive && (
+      {status && !hasUsableKey && (
         <div
           role="status"
           className="flex items-start gap-3 rounded-xl border border-dp-warn-border bg-dp-warn-bg px-4 py-3.5 text-xs text-dp-warn-ink"
@@ -308,18 +309,14 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-dp-warn-ink" />
           <div className="space-y-1 leading-relaxed">
             <p className="font-semibold text-dp-warn-ink">
-              Warning: Ingest endpoints are currently unauthenticated
+              No ingest keys: all ingest requests are being rejected
             </p>
             <p className="text-dp-warn-ink">
-              Any client that can reach{" "}
+              Ingest authentication is always enforced. Create an ingest key below or set{" "}
               <code className="rounded bg-dp-surface/70 px-1 py-0.5 font-mono font-semibold text-dp-warn-ink">
-                /v1/*
+                DUCKPARQ_INGEST_TOKEN
               </code>{" "}
-              can currently send telemetry without an API key. Create an ingest key below or set{" "}
-              <code className="rounded bg-dp-surface/70 px-1 py-0.5 font-mono font-semibold text-dp-warn-ink">
-                DUCKPARQ_INGEST_AUTH_REQUIRED=true
-              </code>{" "}
-              in the server environment to require authentication.
+              in the server environment, then point your collector or SDK at it.
             </p>
           </div>
         </div>
@@ -334,7 +331,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
             </p>
             <span
               className={`h-2 w-2 rounded-full ${
-                status?.ingestAuthActive ? "bg-dp-ok" : "bg-dp-accent"
+                hasUsableKey ? "bg-dp-ok" : "bg-dp-accent"
               }`}
               aria-hidden="true"
             />
@@ -342,7 +339,7 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
           <div className="mt-2 flex items-center gap-2">
             {loading && !status ? (
               <Loader2 className="h-4 w-4 animate-spin text-dp-muted" />
-            ) : status?.ingestAuthActive ? (
+            ) : hasUsableKey ? (
               <>
                 <ShieldCheck className="h-5 w-5 text-dp-ok" />
                 <span className="text-lg font-semibold text-dp-ok-ink">Protected</span>
@@ -351,15 +348,15 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
               <>
                 <AlertTriangle className="h-5 w-5 text-dp-warn-ink" />
                 <span className="text-lg font-semibold text-dp-warn-ink">
-                  Open (Unauthenticated)
+                  Rejecting all ingest
                 </span>
               </>
             )}
           </div>
           <p className="mt-1.5 font-mono text-xs text-dp-secondary">
-            {status?.ingestAuthRequired
-              ? "DUCKPARQ_INGEST_AUTH_REQUIRED=true (enforced)"
-              : "DUCKPARQ_INGEST_AUTH_REQUIRED=false (activates when keys exist)"}
+            {hasUsableKey
+              ? "API key required on every ingest request"
+              : "Create a key to start accepting data"}
           </p>
         </div>
 

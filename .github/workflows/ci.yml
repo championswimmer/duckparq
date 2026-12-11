@@ -43,6 +43,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - uses: azure/setup-kubectl@v4
       - name: Validate Docker Compose configs
+        env:
+          # Compose requires an ingest token (duckparq always enforces ingest auth).
+          DUCKPARQ_INGEST_TOKEN: ci-validation-token
         run: |
           docker compose config --quiet
           docker compose --profile local-s3 -f docker-compose.yml -f deploy/compose/docker-compose.local-s3.yml config --quiet

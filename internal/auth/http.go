@@ -187,7 +187,7 @@ func (h *Handler) RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 
 // RequireIngestAuth protects ingest endpoints using Authorization: Bearer <token>,
 // X-API-Key: <token>, DD-API-KEY: <token>, dd-api-key query param, or {apiKey} path param
-// when ingest authentication is active.
+// Ingest authentication is always enforced; requests without a valid key get 401.
 func (h *Handler) RequireIngestAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token := extractIngestToken(r)
@@ -223,17 +223,9 @@ func (h *Handler) HandleListIngestKeys(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "failed to list ingest keys")
 		return
 	}
-	active, err := h.service.IsIngestAuthActive(r.Context())
-	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "failed to check ingest auth state")
-		return
-	}
-
 	writeJSON(w, http.StatusOK, map[string]any{
-		"keys":               keys,
-		"envKeyCount":        h.service.EnvIngestKeyCount(),
-		"ingestAuthRequired": h.service.IngestAuthRequired(),
-		"ingestAuthActive":   active,
+		"keys":        keys,
+		"envKeyCount": h.service.EnvIngestKeyCount(),
 	})
 }
 

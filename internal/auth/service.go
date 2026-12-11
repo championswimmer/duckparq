@@ -30,13 +30,12 @@ const (
 // Service coordinates single-admin onboarding, env-var bootstrapping, login, sessions,
 // and OTLP ingest API key management.
 type Service struct {
-	store                Store
-	sessionTTL           time.Duration
-	mu                   sync.RWMutex
-	envPasswordActive    bool
-	envIngestKeyDigests  [][]byte
-	ingestAuthRequired   bool
-	now                  func() time.Time
+	store               Store
+	sessionTTL          time.Duration
+	mu                  sync.RWMutex
+	envPasswordActive   bool
+	envIngestKeyDigests [][]byte
+	now                 func() time.Time
 }
 
 // NewService constructs an auth Service backed by store.
@@ -220,10 +219,12 @@ func (s *Service) Logout(ctx context.Context, rawToken string) error {
 	return s.store.DeleteSessionByTokenHash(ctx, hashToken(rawToken))
 }
 
-// ConfigureIngestAuth configures static environment ingest API keys and whether
-// authentication is strictly required even before any keys are created.
+// ConfigureIngestAuth configures static environment ingest API keys.
+// Ingest authentication is always enforced: a request is accepted only if it
+// carries a key matching an env key or a non-revoked SQLite key. There is no
+// open mode, so with zero keys configured every ingest request is rejected.
 // Only SHA-256 digests are retained in memory; raw tokens are discarded immediately.
-func (s *Service) ConfigureIngestAuth(envKeys []string, required bool) {
+func (s *Service) ConfigureIngestAuth(envKeys []string) {
 	seen := make(map[[sha256.Size]byte]struct{}, len(envKeys))
 	var digests [][]byte
 	for _, raw := range envKeys {
@@ -243,7 +244,6 @@ func (s *Service) ConfigureIngestAuth(envKeys []string, required bool) {
 
 	s.mu.Lock()
 	s.envIngestKeyDigests = digests
-	s.ingestAuthRequired = required
 	s.mu.Unlock()
 }
 
@@ -254,60 +254,27 @@ func (s *Service) EnvIngestKeyCount() int {
 	return len(s.envIngestKeyDigests)
 }
 
-// IngestAuthRequired reports whether DUCKPARQ_INGEST_AUTH_REQUIRED is enabled.
-func (s *Service) IngestAuthRequired() bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.ingestAuthRequired
-}
-
-// IsIngestAuthActive reports whether OTLP ingest endpoints require a valid API key.
-// It is active when DUCKPARQ_INGEST_AUTH_REQUIRED is true, when env keys exist,
-// or once any ingest key has been created in the auth store (even if later revoked).
-func (s *Service) IsIngestAuthActive(ctx context.Context) (bool, error) {
-	s.mu.RLock()
-	active := s.ingestAuthRequired || len(s.envIngestKeyDigests) > 0
-	s.mu.RUnlock()
-	if active {
-		return true, nil
-	}
-	return s.store.HasAnyIngestKey(ctx)
-}
-
 // VerifyIngestToken validates an OTLP ingest API key against environment-configured
 // keys and persisted SQLite ingest keys using SHA-256 digests and constant-time checks.
 func (s *Service) VerifyIngestToken(ctx context.Context, rawToken string) error {
+	// Fail closed: an empty token is never valid, whether or not any keys exist.
+	if rawToken == "" {
+		return ErrInvalidCredentials
+	}
+
 	s.mu.RLock()
-	required := s.ingestAuthRequired
 	envDigests := s.envIngestKeyDigests
 	s.mu.RUnlock()
 
-	if len(envDigests) > 0 {
-		if rawToken == "" {
-			return ErrInvalidCredentials
-		}
-		sum := sha256.Sum256([]byte(rawToken))
-		var matched int
-		for _, envDigest := range envDigests {
-			matched |= subtle.ConstantTimeCompare(sum[:], envDigest)
-		}
-		if matched == 1 {
-			return nil
-		}
-		return s.verifyStoredIngestKey(ctx, hex.EncodeToString(sum[:]))
+	sum := sha256.Sum256([]byte(rawToken))
+	var matched int
+	for _, envDigest := range envDigests {
+		matched |= subtle.ConstantTimeCompare(sum[:], envDigest)
 	}
-
-	hasDBKeys, err := s.store.HasAnyIngestKey(ctx)
-	if err != nil {
-		return err
-	}
-	if !required && !hasDBKeys {
+	if matched == 1 {
 		return nil
 	}
-	if rawToken == "" || !hasDBKeys {
-		return ErrInvalidCredentials
-	}
-	return s.verifyStoredIngestKey(ctx, hashToken(rawToken))
+	return s.verifyStoredIngestKey(ctx, hex.EncodeToString(sum[:]))
 }
 
 func (s *Service) verifyStoredIngestKey(ctx context.Context, tokenHash string) error {

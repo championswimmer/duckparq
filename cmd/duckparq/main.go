@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -130,7 +131,11 @@ func main() {
 	}()
 
 	authService := auth.NewService(authStore, cfg.SessionTTL)
-	authService.ConfigureIngestAuth(cfg.IngestAPIKeys, cfg.IngestAuthRequired)
+	authService.ConfigureIngestAuth(cfg.IngestAPIKeys)
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("DUCKPARQ_INGEST_AUTH_REQUIRED"))) {
+	case "false", "0", "no", "off":
+		log.Println("WARNING: DUCKPARQ_INGEST_AUTH_REQUIRED=false is no longer supported and is ignored; ingest authentication is always enforced")
+	}
 	bootstrapped, err := authService.BootstrapFromEnv(ctx, cfg.AdminPassword)
 	if err != nil {
 		log.Fatalf("error bootstrapping admin auth: %v", err)
@@ -147,14 +152,20 @@ func main() {
 		}
 	}
 
-	ingestAuthActive, err := authService.IsIngestAuthActive(ctx)
+	dbKeys, err := authService.ListIngestKeys(ctx)
 	if err != nil {
-		log.Fatalf("error checking ingest auth state: %v", err)
+		log.Fatalf("error listing ingest keys: %v", err)
 	}
-	if !ingestAuthActive {
-		log.Println("WARNING: OTLP ingest endpoints (/v1/{traces,metrics,logs}) are unauthenticated (no ingest keys configured and DUCKPARQ_INGEST_AUTH_REQUIRED=false). Suitable only for local dev or private networking; set DUCKPARQ_INGEST_TOKEN / DUCKPARQ_INGEST_API_KEYS, create a key via /api/v1/auth/ingest-keys, or set DUCKPARQ_INGEST_AUTH_REQUIRED=true before exposing ingest publicly.")
+	activeDBKeys := 0
+	for _, k := range dbKeys {
+		if k.RevokedAt == nil {
+			activeDBKeys++
+		}
+	}
+	if authService.EnvIngestKeyCount()+activeDBKeys == 0 {
+		log.Println("WARNING: no ingest API keys configured; all ingest requests (OTLP and Datadog) will be rejected with 401 until a key exists. Set DUCKPARQ_INGEST_TOKEN / DUCKPARQ_INGEST_API_KEYS or create a key in the web UI (Connect page).")
 	} else {
-		log.Printf("OTLP ingest authentication enabled (env_keys=%d, required=%v)", authService.EnvIngestKeyCount(), authService.IngestAuthRequired())
+		log.Printf("ingest authentication enforced (env_keys=%d, db_keys=%d)", authService.EnvIngestKeyCount(), activeDBKeys)
 	}
 
 	otlpHandler := ingest.NewOTLPHandler(buffer)

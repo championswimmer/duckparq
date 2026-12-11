@@ -18,7 +18,7 @@
 
 ### Secure-by-Default Ingest Auth
 
-The template sets `DUCKPARQ_INGEST_AUTH_REQUIRED=true` on `duckparq`, auto-provisions a shared `DUCKPARQ_INGEST_TOKEN`, and wires `otel-collector` to reference `ref(duckparq, "DUCKPARQ_INGEST_TOKEN")`. This keeps public `/v1/{traces,metrics,logs}` and Datadog HTTP intake locked down out of the box while ensuring `otel-collector` stays authenticated even as you create per-app database ingest keys in the **Connect** tab of the web UI.
+duckparq always enforces ingest authentication (there is no open mode and no `DUCKPARQ_INGEST_AUTH_REQUIRED` switch). The template auto-provisions a shared `DUCKPARQ_INGEST_TOKEN`, and wires `otel-collector` to reference `ref(duckparq, "DUCKPARQ_INGEST_TOKEN")`. This keeps public `/v1/{traces,metrics,logs}` and Datadog HTTP intake locked down out of the box while ensuring `otel-collector` stays authenticated even as you create per-app database ingest keys in the **Connect** tab of the web UI.
 
 ## Usage
 

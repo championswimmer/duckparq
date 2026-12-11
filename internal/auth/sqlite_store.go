@@ -344,14 +344,6 @@ func (s *SQLiteStore) RevokeIngestKey(ctx context.Context, id string, revokedAt 
 	return k, nil
 }
 
-func (s *SQLiteStore) HasAnyIngestKey(ctx context.Context) (bool, error) {
-	var exists bool
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ingest_keys)`).Scan(&exists); err != nil {
-		return false, err
-	}
-	return exists, nil
-}
-
 type rowScanner interface {
 	Scan(dest ...any) error
 }
