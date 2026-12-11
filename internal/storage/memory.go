@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -109,6 +111,9 @@ func (e *MemoryStubEngine) QuerySpans(_ context.Context, params QueryParams) ([]
 		if params.TraceID != "" && s.TraceID != params.TraceID {
 			continue
 		}
+		if params.Operation != "" && s.Name != params.Operation {
+			continue
+		}
 		if !withinTimeRange(s.StartTime, params.Start, params.End) {
 			continue
 		}
@@ -118,6 +123,200 @@ func (e *MemoryStubEngine) QuerySpans(_ context.Context, params QueryParams) ([]
 		}
 	}
 	return out, nil
+}
+
+func (e *MemoryStubEngine) QueryTraces(_ context.Context, params QueryParams) (TraceSearchResult, error) {
+	cursor, err := decodeTraceCursor(params.Cursor)
+	if err != nil {
+		return TraceSearchResult{}, err
+	}
+
+	e.mu.RLock()
+	allSpans := append([]ingest.Span(nil), e.spans...)
+	unique := deduplicateSpans(e.spans)
+	e.mu.RUnlock()
+
+	candidates := make(map[string]struct{})
+	for _, span := range allSpans {
+		if !params.MatchesService(span.ServiceName) {
+			continue
+		}
+		if params.TraceID != "" && span.TraceID != params.TraceID {
+			continue
+		}
+		if params.Operation != "" && span.Name != params.Operation {
+			continue
+		}
+		if withinTimeRange(span.StartTime, params.Start, params.End) {
+			candidates[span.TraceID] = struct{}{}
+		}
+	}
+
+	byTrace := make(map[string][]ingest.Span)
+	for _, span := range unique {
+		if _, ok := candidates[span.TraceID]; ok {
+			byTrace[span.TraceID] = append(byTrace[span.TraceID], span)
+		}
+	}
+
+	summaries := make([]TraceSummary, 0, len(byTrace))
+	for _, spans := range byTrace {
+		summaries = append(summaries, summarizeTrace(spans))
+	}
+	sort.Slice(summaries, func(i, j int) bool {
+		if !summaries[i].StartTime.Equal(summaries[j].StartTime) {
+			return summaries[i].StartTime.After(summaries[j].StartTime)
+		}
+		return summaries[i].TraceID < summaries[j].TraceID
+	})
+
+	filtered := summaries[:0]
+	for _, summary := range summaries {
+		if !cursor.StartTime.IsZero() &&
+			(summary.StartTime.After(cursor.StartTime) ||
+				(summary.StartTime.Equal(cursor.StartTime) && summary.TraceID <= cursor.TraceID)) {
+			continue
+		}
+		filtered = append(filtered, summary)
+	}
+
+	limit := normalizeLimit(params.Limit, 100)
+	result := TraceSearchResult{Traces: filtered}
+	if len(filtered) > limit {
+		result.Traces = filtered[:limit]
+		result.NextCursor = encodeTraceCursor(result.Traces[len(result.Traces)-1])
+	}
+	return result, nil
+}
+
+func (e *MemoryStubEngine) QueryTrace(_ context.Context, traceID string, limit int) (TraceDetailResult, error) {
+	e.mu.RLock()
+	unique := deduplicateSpans(e.spans)
+	e.mu.RUnlock()
+
+	limit = normalizeLimit(limit, 100)
+	spans := make([]ingest.Span, 0)
+	for _, span := range unique {
+		if span.TraceID == traceID {
+			spans = append(spans, span)
+		}
+	}
+	sort.Slice(spans, func(i, j int) bool {
+		return spanLess(spans[i], spans[j])
+	})
+
+	result := TraceDetailResult{TraceID: traceID, Spans: spans}
+	if len(spans) > limit {
+		result.Spans = spans[:limit]
+		result.Truncated = true
+	}
+	return result, nil
+}
+
+func deduplicateSpans(spans []ingest.Span) []ingest.Span {
+	unique := make(map[string]ingest.Span, len(spans))
+	for _, span := range spans {
+		key := span.TraceID + "\x00" + span.SpanID
+		existing, ok := unique[key]
+		if !ok || duplicateSpanLess(span, existing) {
+			unique[key] = span
+		}
+	}
+	out := make([]ingest.Span, 0, len(unique))
+	for _, span := range unique {
+		span.StartTime = span.StartTime.UTC()
+		span.EndTime = span.EndTime.UTC()
+		out = append(out, span)
+	}
+	return out
+}
+
+func duplicateSpanLess(left, right ingest.Span) bool {
+	lKey := []string{
+		left.StartTime.UTC().Format(time.RFC3339Nano),
+		left.EndTime.UTC().Format(time.RFC3339Nano),
+		left.ParentSpanID,
+		left.ServiceName,
+		left.Name,
+		left.Kind,
+		spanCanonicalKey(left),
+	}
+	rKey := []string{
+		right.StartTime.UTC().Format(time.RFC3339Nano),
+		right.EndTime.UTC().Format(time.RFC3339Nano),
+		right.ParentSpanID,
+		right.ServiceName,
+		right.Name,
+		right.Kind,
+		spanCanonicalKey(right),
+	}
+	for i := range lKey {
+		if lKey[i] != rKey[i] {
+			return lKey[i] < rKey[i]
+		}
+	}
+	return false
+}
+
+func summarizeTrace(spans []ingest.Span) TraceSummary {
+	services := make(map[string]struct{})
+	var summary TraceSummary
+	for i, span := range spans {
+		if i == 0 || span.StartTime.Before(summary.StartTime) {
+			summary.StartTime = span.StartTime
+		}
+		if i == 0 || span.EndTime.After(summary.EndTime) {
+			summary.EndTime = span.EndTime
+		}
+		services[span.ServiceName] = struct{}{}
+		if strings.EqualFold(span.StatusCode, "ERROR") {
+			summary.ErrorCount++
+		}
+	}
+	summary.TraceID = spans[0].TraceID
+	summary.ElapsedMs = float64(summary.EndTime.Sub(summary.StartTime)) / float64(time.Millisecond)
+	summary.SpanCount = len(spans)
+	summary.ServiceCount = len(services)
+
+	roots := make([]ingest.Span, 0)
+	for _, span := range spans {
+		if span.ParentSpanID == "" {
+			roots = append(roots, span)
+		}
+	}
+	representatives := roots
+	switch len(roots) {
+	case 0:
+		summary.RootCondition = TraceRootMissing
+		representatives = spans
+	case 1:
+		summary.RootCondition = TraceRootSingle
+	default:
+		summary.RootCondition = TraceRootMultiple
+	}
+	sort.Slice(representatives, func(i, j int) bool {
+		return spanLess(representatives[i], representatives[j])
+	})
+	root := representatives[0]
+	summary.RootSpanID = root.SpanID
+	summary.RootService = root.ServiceName
+	summary.RootOperation = root.Name
+	return summary
+}
+
+func spanLess(left, right ingest.Span) bool {
+	if !left.StartTime.Equal(right.StartTime) {
+		return left.StartTime.Before(right.StartTime)
+	}
+	if left.SpanID != right.SpanID {
+		return left.SpanID < right.SpanID
+	}
+	return spanCanonicalKey(left) < spanCanonicalKey(right)
+}
+
+func spanCanonicalKey(span ingest.Span) string {
+	raw, _ := json.Marshal(span)
+	return string(raw)
 }
 
 func (e *MemoryStubEngine) QueryMetrics(_ context.Context, params QueryParams) ([]ingest.MetricPoint, error) {

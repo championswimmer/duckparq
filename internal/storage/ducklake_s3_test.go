@@ -56,11 +56,11 @@ type mockS3Server struct {
 	putCalls    atomic.Int64
 	deleteCalls atomic.Int64
 
-	mu         sync.Mutex
-	objects    map[string]s3StoredObject
-	uploads    map[string]*mockS3MultipartUpload
-	uploadSeq  int
-	accessLog  []s3AccessEvent
+	mu        sync.Mutex
+	objects   map[string]s3StoredObject
+	uploads   map[string]*mockS3MultipartUpload
+	uploadSeq int
+	accessLog []s3AccessEvent
 }
 
 func newMockS3Server(t *testing.T, bucket string) *mockS3Server {
@@ -862,6 +862,12 @@ func TestDuckLakeS3SevenPlusDaysZeroListCallsAndPartitionPruning(t *testing.T) {
 	if err != nil || len(spans5) != 1 || spans5[0].ServiceName != "svc-day-05" {
 		t.Fatalf("QuerySpans(day5) = (%+v, %v), want 1 row for svc-day-05", spans5, err)
 	}
+	traces5, err := queryEngine.QueryTraces(ctx, pDay5)
+	if err != nil || len(traces5.Traces) != 1 ||
+		traces5.Traces[0].TraceID != "trace-05" ||
+		traces5.Traces[0].SpanCount != 1 {
+		t.Fatalf("QueryTraces(day5) = (%+v, %v), want grouped trace-05", traces5, err)
+	}
 	metrics5, err := queryEngine.QueryMetrics(ctx, pDay5)
 	if err != nil || len(metrics5) != 1 || metrics5[0].ServiceName != "svc-day-05" {
 		t.Fatalf("QueryMetrics(day5) = (%+v, %v), want 1 row for svc-day-05", metrics5, err)
@@ -885,6 +891,19 @@ func TestDuckLakeS3SevenPlusDaysZeroListCallsAndPartitionPruning(t *testing.T) {
 		if !strings.Contains(k, "/year=2026/month=12/day=5/") {
 			t.Fatalf("partition pruning violation: fetched non-Day-5 object %q (all fetched=%v)", k, fetchedSet)
 		}
+	}
+
+	// Exact-ID reads intentionally have no list-time predicates: the catalog
+	// still locates every retained object without S3 LIST calls.
+	s3.resetCounters()
+	detailStart := time.Now()
+	detail, err := queryEngine.QueryTrace(ctx, "trace-05", 10)
+	t.Logf("S3 exact trace lookup after reopen elapsed=%s", time.Since(detailStart))
+	if err != nil || detail.Truncated || len(detail.Spans) != 1 || detail.Spans[0].TraceID != "trace-05" {
+		t.Fatalf("QueryTrace(trace-05) = (%+v, %v)", detail, err)
+	}
+	if got := s3.listCalls.Load(); got != 0 {
+		t.Fatalf("exact trace query issued %d S3 LIST calls, want 0", got)
 	}
 }
 

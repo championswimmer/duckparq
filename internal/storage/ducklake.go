@@ -644,54 +644,247 @@ func (e *DuckLakeEngine) ServiceLastSeen(ctx context.Context, params QueryParams
 }
 
 func (e *DuckLakeEngine) QuerySpans(ctx context.Context, params QueryParams) ([]ingest.Span, error) {
-	return queryLakeRows(e, ctx, ingest.SignalTraces, params, func(rows *sql.Rows) (ingest.Span, error) {
-		var s ingest.Span
-		var rawAttrs string
-		var traceState, statusMsg, scopeName, scopeVersion, rawEvents, rawLinks sql.NullString
+	return queryLakeRows(e, ctx, ingest.SignalTraces, params, scanIngestSpan)
+}
+
+func (e *DuckLakeEngine) QueryTraces(ctx context.Context, params QueryParams) (TraceSearchResult, error) {
+	limit := normalizeLimit(params.Limit, 100)
+	query, args, err := traceSearchSQL(params, limit+1)
+	if err != nil {
+		return TraceSearchResult{}, err
+	}
+	if err := e.mu.lockContext(ctx); err != nil {
+		return TraceSearchResult{}, err
+	}
+	defer e.mu.Unlock()
+	if e.closed {
+		return TraceSearchResult{}, errEngineClosed
+	}
+
+	rows, err := e.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return TraceSearchResult{}, fmt.Errorf("query grouped traces: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	result := TraceSearchResult{Traces: make([]TraceSummary, 0, limit)}
+	for rows.Next() {
+		var summary TraceSummary
+		var spanCount, serviceCount, errorCount int64
 		if err := rows.Scan(
-			&s.TraceID,
-			&s.SpanID,
-			&s.ParentSpanID,
-			&s.ServiceName,
-			&s.Name,
-			&s.Kind,
-			&s.StartTime,
-			&s.EndTime,
-			&s.DurationMs,
-			&s.StatusCode,
-			&rawAttrs,
-			&traceState,
-			&statusMsg,
-			&scopeName,
-			&scopeVersion,
-			&rawEvents,
-			&rawLinks,
+			&summary.TraceID,
+			&summary.RootSpanID,
+			&summary.RootService,
+			&summary.RootOperation,
+			&summary.RootCondition,
+			&summary.StartTime,
+			&summary.EndTime,
+			&summary.ElapsedMs,
+			&spanCount,
+			&serviceCount,
+			&errorCount,
 		); err != nil {
-			return ingest.Span{}, err
+			return TraceSearchResult{}, fmt.Errorf("scan grouped trace: %w", err)
 		}
-		attrs, err := decodeAttributes(rawAttrs)
+		summary.StartTime = summary.StartTime.UTC()
+		summary.EndTime = summary.EndTime.UTC()
+		summary.SpanCount = int(spanCount)
+		summary.ServiceCount = int(serviceCount)
+		summary.ErrorCount = int(errorCount)
+		result.Traces = append(result.Traces, summary)
+	}
+	if err := rows.Err(); err != nil {
+		return TraceSearchResult{}, fmt.Errorf("iterate grouped traces: %w", err)
+	}
+	if len(result.Traces) > limit {
+		result.Traces = result.Traces[:limit]
+		result.NextCursor = encodeTraceCursor(result.Traces[len(result.Traces)-1])
+	}
+	return result, nil
+}
+
+func (e *DuckLakeEngine) QueryTrace(ctx context.Context, traceID string, limit int) (TraceDetailResult, error) {
+	limit = normalizeLimit(limit, 100)
+	query, args := traceDetailSQL(traceID, limit+1)
+
+	if err := e.mu.lockContext(ctx); err != nil {
+		return TraceDetailResult{}, err
+	}
+	defer e.mu.Unlock()
+	if e.closed {
+		return TraceDetailResult{}, errEngineClosed
+	}
+	rows, err := e.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return TraceDetailResult{}, fmt.Errorf("query exact trace %q: %w", traceID, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	result := TraceDetailResult{TraceID: traceID, Spans: make([]ingest.Span, 0, limit)}
+	for rows.Next() {
+		span, err := scanIngestSpan(rows)
 		if err != nil {
-			return ingest.Span{}, err
+			return TraceDetailResult{}, fmt.Errorf("scan exact trace %q: %w", traceID, err)
 		}
-		events, err := decodeSpanEvents(rawEvents.String)
-		if err != nil {
-			return ingest.Span{}, err
-		}
-		links, err := decodeSpanLinks(rawLinks.String)
-		if err != nil {
-			return ingest.Span{}, err
-		}
-		s.StartTime = s.StartTime.UTC()
-		s.EndTime = s.EndTime.UTC()
-		s.TraceState = traceState.String
-		s.StatusMessage = statusMsg.String
-		s.ScopeName = scopeName.String
-		s.ScopeVersion = scopeVersion.String
-		s.Attributes = attrs
-		s.Events = events
-		s.Links = links
-		return s, nil
-	})
+		result.Spans = append(result.Spans, span)
+	}
+	if err := rows.Err(); err != nil {
+		return TraceDetailResult{}, fmt.Errorf("iterate exact trace %q: %w", traceID, err)
+	}
+	if len(result.Spans) > limit {
+		result.Spans = result.Spans[:limit]
+		result.Truncated = true
+	}
+	return result, nil
+}
+
+func traceSearchSQL(params QueryParams, fetchLimit int) (string, []any, error) {
+	cursor, err := decodeTraceCursor(params.Cursor)
+	if err != nil {
+		return "", nil, err
+	}
+	spec := signalSpecs[ingest.SignalTraces]
+	conds, args := signalFilterClauses(ingest.SignalTraces, spec, params)
+	if len(conds) == 0 {
+		conds = []string{"TRUE"}
+	}
+
+	query := fmt.Sprintf(`WITH candidates AS MATERIALIZED (
+	SELECT DISTINCT trace_id
+	FROM lake.spans
+	WHERE %s
+), deduplicated AS MATERIALIZED (
+	SELECT * EXCLUDE (duplicate_rank)
+	FROM (
+		SELECT *,
+			row_number() OVER (
+				PARTITION BY trace_id, span_id
+				ORDER BY start_time, end_time, parent_span_id, service_name, name,
+					kind, duration_ms, status_code, attributes, trace_state,
+					status_message, scope_name, scope_version, events, links
+			) AS duplicate_rank
+		FROM lake.spans
+		WHERE trace_id IN (SELECT trace_id FROM candidates)
+	)
+	WHERE duplicate_rank = 1
+), aggregates AS (
+	SELECT trace_id,
+		min(start_time) AS trace_start,
+		max(end_time) AS trace_end,
+		date_diff('microsecond', min(start_time), max(end_time)) / 1000.0 AS elapsed_ms,
+		count(*) AS span_count,
+		count(DISTINCT service_name) AS service_count,
+		count(*) FILTER (WHERE upper(status_code) = 'ERROR') AS error_count,
+		count(*) FILTER (WHERE parent_span_id = '') AS root_count
+	FROM deduplicated
+	GROUP BY trace_id
+), representatives AS (
+	SELECT trace_id, span_id, service_name, name
+	FROM (
+		SELECT *,
+			row_number() OVER (
+				PARTITION BY trace_id
+				ORDER BY CASE WHEN parent_span_id = '' THEN 0 ELSE 1 END,
+					start_time, span_id, end_time, parent_span_id, service_name,
+					name, kind, duration_ms, status_code, attributes, trace_state,
+					status_message, scope_name, scope_version, events, links
+			) AS representative_rank
+		FROM deduplicated
+	)
+	WHERE representative_rank = 1
+)
+SELECT a.trace_id, r.span_id, r.service_name, r.name,
+	CASE a.root_count
+		WHEN 0 THEN 'missing'
+		WHEN 1 THEN 'single'
+		ELSE 'multiple'
+	END AS root_condition,
+	a.trace_start, a.trace_end, a.elapsed_ms,
+	a.span_count, a.service_count, a.error_count
+FROM aggregates a
+JOIN representatives r USING (trace_id)
+WHERE `, strings.Join(conds, " AND "))
+	if !cursor.StartTime.IsZero() {
+		query += `(a.trace_start < ? OR (a.trace_start = ? AND a.trace_id > ?)) AND `
+		args = append(args, cursor.StartTime, cursor.StartTime, cursor.TraceID)
+	}
+	query += `TRUE
+ORDER BY a.trace_start DESC, a.trace_id ASC
+LIMIT ?`
+	args = append(args, fetchLimit)
+	return query, args, nil
+}
+
+func traceDetailSQL(traceID string, fetchLimit int) (string, []any) {
+	query := fmt.Sprintf(`WITH deduplicated AS (
+	SELECT %s
+	FROM (
+		SELECT *,
+			row_number() OVER (
+				PARTITION BY trace_id, span_id
+				ORDER BY start_time, end_time, parent_span_id, service_name, name,
+					kind, duration_ms, status_code, attributes, trace_state,
+					status_message, scope_name, scope_version, events, links
+			) AS duplicate_rank
+		FROM lake.spans
+		WHERE trace_id = ?
+	)
+	WHERE duplicate_rank = 1
+)
+SELECT %s
+FROM deduplicated
+ORDER BY start_time ASC, span_id ASC, end_time, service_name, name
+LIMIT ?`, signalSpecs[ingest.SignalTraces].exportCols, signalSpecs[ingest.SignalTraces].exportCols)
+	return query, []any{traceID, fetchLimit}
+}
+
+func scanIngestSpan(rows *sql.Rows) (ingest.Span, error) {
+	var s ingest.Span
+	var rawAttrs string
+	var traceState, statusMsg, scopeName, scopeVersion, rawEvents, rawLinks sql.NullString
+	if err := rows.Scan(
+		&s.TraceID,
+		&s.SpanID,
+		&s.ParentSpanID,
+		&s.ServiceName,
+		&s.Name,
+		&s.Kind,
+		&s.StartTime,
+		&s.EndTime,
+		&s.DurationMs,
+		&s.StatusCode,
+		&rawAttrs,
+		&traceState,
+		&statusMsg,
+		&scopeName,
+		&scopeVersion,
+		&rawEvents,
+		&rawLinks,
+	); err != nil {
+		return ingest.Span{}, err
+	}
+	attrs, err := decodeAttributes(rawAttrs)
+	if err != nil {
+		return ingest.Span{}, err
+	}
+	events, err := decodeSpanEvents(rawEvents.String)
+	if err != nil {
+		return ingest.Span{}, err
+	}
+	links, err := decodeSpanLinks(rawLinks.String)
+	if err != nil {
+		return ingest.Span{}, err
+	}
+	s.StartTime = s.StartTime.UTC()
+	s.EndTime = s.EndTime.UTC()
+	s.TraceState = traceState.String
+	s.StatusMessage = statusMsg.String
+	s.ScopeName = scopeName.String
+	s.ScopeVersion = scopeVersion.String
+	s.Attributes = attrs
+	s.Events = events
+	s.Links = links
+	return s, nil
 }
 
 func (e *DuckLakeEngine) QueryMetrics(ctx context.Context, params QueryParams) ([]ingest.MetricPoint, error) {
