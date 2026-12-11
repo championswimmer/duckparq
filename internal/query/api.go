@@ -28,6 +28,7 @@ type API struct {
 	engine    storage.Engine
 	s3Enabled bool
 	stats     IngestStatsProvider
+	nowFunc   func() time.Time
 }
 
 // NewAPI creates a Query API backed by the storage Engine.
@@ -36,6 +37,7 @@ func NewAPI(engine storage.Engine, s3Enabled bool, registry *tags.Registry) *API
 		registry:  registry,
 		engine:    engine,
 		s3Enabled: s3Enabled,
+		nowFunc:   func() time.Time { return time.Now().UTC() },
 	}
 }
 
@@ -186,6 +188,8 @@ func parseParams(q url.Values) (storage.QueryParams, error) {
 		Start:      start,
 		End:        end,
 		TraceID:    strings.TrimSpace(q.Get("trace_id")),
+		Operation:  strings.TrimSpace(q.Get("operation")),
+		Cursor:     strings.TrimSpace(q.Get("cursor")),
 		MetricName: strings.TrimSpace(q.Get("metric_name")),
 		Severity:   strings.TrimSpace(q.Get("severity")),
 	}, nil

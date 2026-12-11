@@ -99,7 +99,7 @@ func TestServerPublicAndTOFUFlow(t *testing.T) {
 		}
 	}
 
-	protectedPaths := []string{"/api/v1/services", "/api/v1/traces", "/api/v1/metrics", "/api/v1/logs"}
+	protectedPaths := []string{"/api/v1/services", "/api/v1/traces", "/api/v1/traces/search", "/api/v1/metrics", "/api/v1/logs"}
 	for _, path := range protectedPaths {
 		pReq := httptest.NewRequest(http.MethodGet, path, nil)
 		pRec := httptest.NewRecorder()
@@ -190,6 +190,43 @@ func TestServerPublicAndTOFUFlow(t *testing.T) {
 	h.ServeHTTP(pRecAfterLogin, pReqAfterLogin)
 	if pRecAfterLogin.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/services after login = %d, want 200", pRecAfterLogin.Code)
+	}
+}
+
+func TestTraceRoutesRequireSessionNotIngestKey(t *testing.T) {
+	h, _ := newTestServer(t)
+	setupReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/setup", strings.NewReader(`{"password":"trace-route-password"}`))
+	setupRec := httptest.NewRecorder()
+	h.ServeHTTP(setupRec, setupReq)
+	if setupRec.Code != http.StatusCreated {
+		t.Fatalf("setup = %d: %s", setupRec.Code, setupRec.Body.String())
+	}
+	cookie := setupRec.Result().Cookies()[0]
+
+	paths := []struct {
+		path        string
+		sessionCode int
+	}{
+		{"/api/v1/traces", http.StatusOK},
+		{"/api/v1/traces/search", http.StatusOK},
+		{"/api/v1/traces/0000000000000000000000000000000a", http.StatusNotFound},
+	}
+	for _, tc := range paths {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		req.Header.Set("Authorization", "Bearer "+testIngestKey)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("GET %s with ingest key = %d, want 401: %s", tc.path, rec.Code, rec.Body.String())
+		}
+
+		req = httptest.NewRequest(http.MethodGet, tc.path, nil)
+		req.AddCookie(cookie)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != tc.sessionCode {
+			t.Fatalf("GET %s with session = %d, want %d: %s", tc.path, rec.Code, tc.sessionCode, rec.Body.String())
+		}
 	}
 }
 
