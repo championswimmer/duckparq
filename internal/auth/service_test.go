@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -156,6 +158,14 @@ func TestServiceIngestKeyAuthAndRotation(t *testing.T) {
 	svc.ConfigureIngestAuth([]string{"env-token-1", "env-token-2", "env-token-1", "  "})
 	if svc.EnvIngestKeyCount() != 2 {
 		t.Fatalf("EnvIngestKeyCount = %d, want 2", svc.EnvIngestKeyCount())
+	}
+	envKeys := svc.EnvIngestKeys()
+	if len(envKeys) != 2 {
+		t.Fatalf("EnvIngestKeys = %+v, want 2 entries", envKeys)
+	}
+	sum := sha256.Sum256([]byte("env-token-1"))
+	if want := hex.EncodeToString(sum[:])[:envKeyFingerprintLen]; envKeys[0].Fingerprint != want {
+		t.Fatalf("fingerprint = %q, want %q", envKeys[0].Fingerprint, want)
 	}
 	if err := svc.VerifyIngestToken(ctx, "env-token-1"); err != nil {
 		t.Fatalf("VerifyIngestToken env-token-1 = %v, want nil", err)

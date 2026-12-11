@@ -121,6 +121,7 @@ export function Connect() {
   }
 
   const keys = status?.keys ?? [];
+  const envKeys = status?.envKeys ?? [];
   const activeKeyCount = keys.filter((k) => !k.revokedAt).length;
   const hasUsableKey = activeKeyCount + (status?.envKeyCount ?? 0) > 0;
   const snippetToken =
@@ -444,9 +445,9 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
               <Loader2 className="h-4 w-4 animate-spin text-dp-accent" />
               <span>Loading ingest keys...</span>
             </div>
-          ) : keys.length === 0 ? (
+          ) : keys.length === 0 && envKeys.length === 0 ? (
             <div className="rounded-lg border border-dashed border-dp-default bg-dp-inset px-4 py-6 text-center text-xs text-dp-secondary">
-              No database ingest keys created yet. Create one above to authenticate external apps.
+              No ingest keys configured yet. Create one above to authenticate external apps.
             </div>
           ) : (
             <table className="w-full border-collapse text-left text-xs">
@@ -461,6 +462,36 @@ DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125`;
                 </tr>
               </thead>
               <tbody className="divide-y divide-dp-subtle">
+                {envKeys.map((item) => (
+                  <tr
+                    key={`env-${item.fingerprint}`}
+                    data-testid="env-ingest-key-row"
+                    className="text-dp-primary transition-colors hover:bg-dp-elevated/40"
+                  >
+                    <td className="py-3 pr-4 font-medium text-dp-primary">
+                      Environment variable
+                      <span className="ml-2 rounded-full border border-dp-default bg-dp-elevated px-2 py-0.5 font-mono text-[11px] font-medium text-dp-muted">
+                        env
+                      </span>
+                    </td>
+                    <td
+                      className="py-3 pr-4 font-mono tabular-nums text-dp-accent-ink"
+                      title="First 8 hex chars of the SHA-256 of the token"
+                    >
+                      sha256:{item.fingerprint}
+                    </td>
+                    <td className="py-3 pr-4">
+                      <span className="inline-flex items-center rounded-full border border-dp-ok-border bg-dp-ok-bg px-2 py-0.5 font-mono text-[11px] font-medium text-dp-ok-ink">
+                        Active
+                      </span>
+                    </td>
+                    <td className="py-3 pr-4 font-mono text-dp-muted">—</td>
+                    <td className="py-3 pr-4 font-mono text-dp-muted">—</td>
+                    <td className="py-3 text-right text-[11px] text-dp-muted">
+                      Remove from env to revoke
+                    </td>
+                  </tr>
+                ))}
                 {keys.map((item) => {
                   const isRevoked = Boolean(item.revokedAt);
                   const isConfirming = confirmRevokeId === item.id;
