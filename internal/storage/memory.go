@@ -365,6 +365,29 @@ func (e *MemoryStubEngine) QueryMetrics(_ context.Context, params QueryParams) (
 	return out, nil
 }
 
+func (e *MemoryStubEngine) DiscoverMetrics(ctx context.Context, params MetricDiscoveryParams) (MetricDiscoveryResult, error) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	points := make([]ingest.MetricPoint, 0)
+	taggedServices := make(map[string]struct{}, len(params.TaggedServices))
+	for _, service := range params.TaggedServices {
+		taggedServices[service] = struct{}{}
+	}
+	for _, point := range e.metrics {
+		if err := ctx.Err(); err != nil {
+			return MetricDiscoveryResult{}, err
+		}
+		if metricMatchesDiscovery(point, params, taggedServices) {
+			points = append(points, point)
+			if len(points) > maxQueryRows {
+				return MetricDiscoveryResult{}, ErrQueryRowLimit
+			}
+		}
+	}
+	return buildMetricDiscovery(ctx, points, params)
+}
+
 func (e *MemoryStubEngine) QueryLogs(_ context.Context, params QueryParams) ([]ingest.LogRecord, error) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()

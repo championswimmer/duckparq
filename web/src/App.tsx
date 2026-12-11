@@ -39,6 +39,11 @@ import {
   writeLogLocation,
   type LogLocation,
 } from "./lib/logs";
+import {
+  readMetricLocation,
+  writeMetricLocation,
+  type MetricLocation,
+} from "./lib/metrics";
 
 type Tab = "dashboards" | "traces" | "metrics" | "logs" | "services" | "connect";
 
@@ -68,6 +73,7 @@ export function App() {
   const [tagRevision, setTagRevision] = useState(0);
   const [traceLocation, setTraceLocation] = useState<TraceLocation>(readTraceLocation);
   const [logLocation, setLogLocation] = useState<LogLocation>(readLogLocation);
+  const [metricLocation, setMetricLocation] = useState<MetricLocation>(readMetricLocation);
   const refreshTags = () => setTagRevision((revision) => revision + 1);
   const { query, select, clear: clearTagQuery } = useTagQuery();
   const tagAxes = useTagAxes(Boolean(auth?.authenticated), tagRevision);
@@ -79,6 +85,7 @@ export function App() {
       setDashboardID(readDashboardID());
       setTraceLocation(readTraceLocation());
       setLogLocation(readLogLocation());
+      setMetricLocation(readMetricLocation());
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -95,6 +102,8 @@ export function App() {
     } else if (nextTab === "logs") {
       writeLogLocation(url.searchParams, DEFAULT_LOG_LOCATION);
       setLogLocation({ ...DEFAULT_LOG_LOCATION });
+    } else if (nextTab === "metrics") {
+      writeMetricLocation(url.searchParams, metricLocation);
     }
     window.history.pushState(null, "", url);
     setTab(nextTab);
@@ -129,6 +138,17 @@ export function App() {
 
   function openLogsFromTrace(traceID: string, spanID = "") {
     navigateLogs({ ...DEFAULT_LOG_LOCATION, traceID, spanID, range: "30d" });
+  }
+
+  function navigateMetric(nextLocation: MetricLocation) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", "metrics");
+    url.searchParams.delete("dashboard");
+    writeMetricLocation(url.searchParams, nextLocation);
+    window.history.pushState(null, "", url);
+    setTab("metrics");
+    setDashboardID(null);
+    setMetricLocation(nextLocation);
   }
 
   function selectServiceTag(axis: string, value: string) {
@@ -409,7 +429,14 @@ export function App() {
             onOpenLogs={openLogsFromTrace}
           />
         )}
-        {tab === "metrics" && <Metrics />}
+        {tab === "metrics" && (
+          <Metrics
+            location={metricLocation}
+            tagQuery={query}
+            onLocationChange={navigateMetric}
+            onConnect={() => navigate("connect")}
+          />
+        )}
         {tab === "logs" && (
           <Logs
             location={logLocation}

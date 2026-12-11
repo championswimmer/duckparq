@@ -109,6 +109,11 @@ Authenticated clients send a JSON query to `POST /api/v1/query`. For example, a 
 
 Metric rates sum the sample contributions and divide by elapsed seconds. Span and log rates count events per second. For a monotonic cumulative metric, both `sum` and `rate` use the increase since the previous sample from the same service, metric, scope, unit and attribute set. A reset contributes zero. The query looks back one additional range for a predecessor. Without one, the first sample establishes the baseline. Gauges and delta sums contribute their recorded values directly.
 
+The metric explorer additionally supports reset-aware `cumulative_increase`,
+`delta_total`, `gauge_level`, and `throughput` operations with exact type and
+unit selectors. Their counter identity, reset, duplicate, lookback, and result
+unit rules are documented in [Structured metric operations](metrics-api.md).
+
 | `shape` | Response |
 | --- | --- |
 | `timeseries` (default) | `{"timestamps":[...],"series":[{"name":"...","values":[...]}],"truncated":false}`. Shared Unix-second timestamps start at the range boundary. The server chooses a whole-second step for up to 100 buckets. Missing buckets are null. Series are ranked by total contribution across the range. |

@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,6 +92,48 @@ type LogSearchResult struct {
 	NextCursor string             `json:"next_cursor,omitempty"`
 }
 
+// MetricDiscoveryParams selects metric metadata over an explicit time range.
+// TaggedServices is nil when unrestricted and empty when the tag filter
+// resolved to no services.
+type MetricDiscoveryParams struct {
+	Name                   string
+	Prefix                 string
+	Service                string
+	TaggedServices         []string
+	MetricType             string
+	Unit                   *string
+	AggregationTemporality string
+	Monotonic              *bool
+	Start                  time.Time
+	End                    time.Time
+	Limit                  int
+	Cursor                 string
+}
+
+// MetricMetadata describes one incompatible stored metric shape.
+type MetricMetadata struct {
+	Kind                string              `json:"kind"`
+	Type                string              `json:"type"`
+	Name                string              `json:"name"`
+	Unit                string              `json:"unit"`
+	Temporality         string              `json:"temporality,omitempty"`
+	Monotonic           bool                `json:"monotonic"`
+	Services            []string            `json:"services"`
+	LastSeen            time.Time           `json:"last_seen"`
+	DimensionKeys       []string            `json:"dimension_keys"`
+	DimensionValues     map[string][]string `json:"dimension_values"`
+	ValidOperations     []string            `json:"valid_operations"`
+	Truncated           bool                `json:"truncated"`
+	ServicesTruncated   bool                `json:"services_truncated,omitempty"`
+	DimensionsTruncated bool                `json:"dimensions_truncated,omitempty"`
+}
+
+// MetricDiscoveryResult is a stable cursor page of metric metadata.
+type MetricDiscoveryResult struct {
+	Metrics    []MetricMetadata `json:"metrics"`
+	NextCursor string           `json:"next_cursor,omitempty"`
+}
+
 func (p QueryParams) MatchesService(name string) bool {
 	if p.Service != "" && name != p.Service {
 		return false
@@ -117,6 +161,7 @@ type Engine interface {
 	QueryTraces(ctx context.Context, params QueryParams) (TraceSearchResult, error)
 	QueryTrace(ctx context.Context, traceID string, limit int) (TraceDetailResult, error)
 	QueryMetrics(ctx context.Context, params QueryParams) ([]ingest.MetricPoint, error)
+	DiscoverMetrics(ctx context.Context, params MetricDiscoveryParams) (MetricDiscoveryResult, error)
 	QueryLogs(ctx context.Context, params QueryParams) ([]ingest.LogRecord, error)
 	SearchLogs(ctx context.Context, params QueryParams) (LogSearchResult, error)
 	Close() error
@@ -422,16 +467,91 @@ func encodeHistogram(h *ingest.HistogramData) (string, error) {
 	return string(b), nil
 }
 
-func decodeHistogram(raw string) (*ingest.HistogramData, error) {
+func decodeHistogram(raw, metricType string, attrs map[string]string) (*ingest.HistogramData, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
-		return nil, nil
+		if metricType != "summary" {
+			return nil, nil
+		}
+		return legacySummaryHistogram(attrs), nil
 	}
 	var h ingest.HistogramData
 	if err := json.Unmarshal([]byte(trimmed), &h); err != nil {
 		return nil, err
 	}
+	if h.Kind == "" {
+		h.Kind = inferHistogramKind(&h, metricType)
+	}
 	return &h, nil
+}
+
+func inferHistogramKind(h *ingest.HistogramData, metricType string) ingest.HistogramKind {
+	switch metricType {
+	case "exponential_histogram":
+		return ingest.HistogramKindOTLPExponential
+	case "summary":
+		return ingest.HistogramKindOTLPSummary
+	}
+	switch h.BucketMapping {
+	case "datadog.ddsketch":
+		return ingest.HistogramKindDatadogDDSketch
+	case "datadog.gkarray":
+		return ingest.HistogramKindDatadogGKArray
+	case "":
+	default:
+		if len(h.BucketKeys) > 0 || len(h.BucketValues) > 0 {
+			return ingest.HistogramKindRawBounded
+		}
+	}
+	if h.Positive != nil || h.Negative != nil {
+		return ingest.HistogramKindOTLPExponential
+	}
+	if h.ExplicitBounds != nil || h.BucketCounts != nil {
+		return ingest.HistogramKindOTLPExplicit
+	}
+	return ingest.HistogramKindLegacyTotals
+}
+
+func legacySummaryHistogram(attrs map[string]string) *ingest.HistogramData {
+	if attrs == nil {
+		return nil
+	}
+	rawCount, hasCount := attrs["summary.count"]
+	_, hasSum := attrs["summary.sum"]
+	quantiles := []ingest.QuantileValue{}
+	for key, rawValue := range attrs {
+		quantileText, ok := strings.CutPrefix(key, "summary.quantile.")
+		if !ok {
+			continue
+		}
+		quantile, err := strconv.ParseFloat(quantileText, 64)
+		if err != nil {
+			continue
+		}
+		value, err := strconv.ParseFloat(rawValue, 64)
+		if err != nil {
+			continue
+		}
+		quantiles = append(quantiles, ingest.QuantileValue{Quantile: quantile, Value: value})
+	}
+	if !hasCount && !hasSum && len(quantiles) == 0 {
+		return nil
+	}
+	h := &ingest.HistogramData{Kind: ingest.HistogramKindOTLPSummary, QuantileValues: quantiles}
+	if hasCount {
+		if count, err := strconv.ParseUint(rawCount, 10, 64); err == nil {
+			h.Count = count
+		}
+	}
+	if rawSum, ok := attrs["summary.sum"]; ok {
+		if sum, err := strconv.ParseFloat(rawSum, 64); err == nil {
+			h.Sum = &sum
+		}
+	}
+	sort.Slice(h.QuantileValues, func(i, j int) bool {
+		return h.QuantileValues[i].Quantile < h.QuantileValues[j].Quantile
+	})
+	return h
 }
 
 func normalizeLimit(limit, def int) int {

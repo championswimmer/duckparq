@@ -1,0 +1,453 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DEFAULT_METRIC_LOCATION,
+  buildMetricQuery,
+  frozenMetricShareURL,
+  readMetricLocation,
+  writeMetricLocation,
+  type MetricLocation,
+  type MetricMetadata,
+} from "../lib/metrics";
+import { Metrics } from "./Metrics";
+
+vi.mock("../components/TimeSeriesChart", () => ({
+  TimeSeriesChart: ({
+    title,
+    subtitle,
+    unit,
+    data,
+    series,
+  }: {
+    title: string;
+    subtitle: string;
+    unit: string;
+    data: Array<Array<number | null>>;
+    series: Array<{ label: string }>;
+  }) => (
+    <div data-testid="metric-chart" data-unit={unit} data-columns={data.length}>
+      <h3>{title}</h3>
+      <span>{subtitle}</span>
+      {series.map((item) => <span key={item.label}>{item.label}</span>)}
+      <span>{data.slice(1).flat().filter((value) => value == null).length} gaps</span>
+    </div>
+  ),
+}));
+
+const queue: MetricMetadata = {
+  kind: "gauge",
+  type: "gauge",
+  name: "queue.depth",
+  unit: "item",
+  temporality: "",
+  monotonic: false,
+  services: ["worker"],
+  last_seen: "2026-12-11T11:59:00.000Z",
+  dimension_keys: ["queue"],
+  dimension_values: { queue: ["critical", "default"] },
+  valid_operations: ["gauge_level"],
+};
+const requests: MetricMetadata = {
+  kind: "cumulative_counter",
+  type: "sum",
+  name: "http.server.requests",
+  unit: "request",
+  temporality: "CUMULATIVE",
+  monotonic: true,
+  services: ["api", "edge"],
+  last_seen: "2026-12-11T11:58:00.000Z",
+  dimension_keys: ["http.route", "http.method"],
+  dimension_values: {
+    "http.route": ["/checkout", "/health"],
+    "http.method": ["GET", "POST"],
+  },
+  valid_operations: ["cumulative_increase", "throughput"],
+};
+const latency: MetricMetadata = {
+  kind: "histogram",
+  type: "histogram",
+  name: "http.server.duration",
+  unit: "ms",
+  temporality: "DELTA",
+  monotonic: false,
+  services: ["api"],
+  last_seen: "2026-12-11T11:57:00.000Z",
+  dimension_keys: ["http.route"],
+  dimension_values: { "http.route": ["/checkout", "/health"] },
+  valid_operations: [
+    "observation_count",
+    "weighted_mean",
+    "histogram_p50",
+    "histogram_p95",
+    "histogram_p99",
+  ],
+};
+const oldHistogram: MetricMetadata = {
+  ...latency,
+  name: "legacy.duration",
+  valid_operations: ["observation_count", "weighted_mean"],
+  dimension_keys: [],
+  dimension_values: {},
+};
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const serviceResponse = (names = ["api", "edge", "worker"]) => ({
+  serviceDetails: names.map((name) => ({ name, lastSeen: null, tags: {} })),
+});
+
+const baseLocation: MetricLocation = {
+  ...DEFAULT_METRIC_LOCATION,
+  start: "2026-12-11T11:00:00.000Z",
+  end: "2026-12-11T12:00:00.000Z",
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.history.replaceState(null, "", "/?view=metrics");
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: vi.fn().mockResolvedValue(undefined) },
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/metrics/discover")) {
+        return Promise.resolve(jsonResponse({ metrics: [queue, requests, latency, oldHistogram] }));
+      }
+      if (url.includes("/api/v1/services")) return Promise.resolve(jsonResponse(serviceResponse()));
+      return Promise.resolve(
+        jsonResponse({
+          timestamps: [Date.parse(baseLocation.start) / 1000, Date.parse(baseLocation.end) / 1000],
+          series: [{ name: "api", values: [12, null] }],
+          truncated: false,
+          notices: [],
+        }),
+      );
+    }),
+  );
+});
+
+function Harness({
+  initial = baseLocation,
+  tagQuery = "",
+}: {
+  initial?: MetricLocation;
+  tagQuery?: string;
+}) {
+  const [location, setLocation] = useState(initial);
+  return (
+    <>
+      <output data-testid="metric-url">{new URLSearchParams(
+        writeMetricLocation(new URLSearchParams("view=metrics"), location),
+      ).toString()}</output>
+      <Metrics
+        location={location}
+        tagQuery={tagQuery}
+        onLocationChange={setLocation}
+        onConnect={vi.fn()}
+      />
+    </>
+  );
+}
+
+describe("metric URL and contract helpers", () => {
+  it("round-trips every selector and freezes the displayed UTC share window", () => {
+    const location: MetricLocation = {
+      ...baseLocation,
+      search: "http.",
+      metric: requests.name,
+      kind: requests.kind,
+      type: requests.type,
+      unit: requests.unit,
+      temporality: requests.temporality ?? "",
+      monotonic: "true",
+      service: "api",
+      operation: "throughput",
+      filters: [{ key: "http.route", value: "/checkout?a=b" }],
+      groupBy: "http.route",
+      range: "6h",
+    };
+    const params = new URLSearchParams("view=metrics&tag=environment:prod");
+    writeMetricLocation(params, location);
+
+    expect(readMetricLocation(params.toString())).toEqual(location);
+    expect(params.getAll("tag")).toEqual(["environment:prod"]);
+    expect(params.get("start")).toBe(location.start);
+    expect(params.get("end")).toBe(location.end);
+    const shared = new URL(frozenMetricShareURL("https://duckparq.test/?view=traces&trace_id=x", location));
+    expect(shared.searchParams.get("view")).toBe("metrics");
+    expect(shared.searchParams.get("metric")).toBe(requests.name);
+    expect(shared.searchParams.get("start")).toBe(location.start);
+    expect(shared.searchParams.get("trace_id")).toBe("x");
+  });
+
+  it("builds the current exact metric query and preserves repeated global tags", () => {
+    const spec = buildMetricQuery(
+      {
+        ...baseLocation,
+        metric: requests.name,
+        kind: requests.kind,
+        type: requests.type,
+        unit: requests.unit,
+        temporality: "CUMULATIVE",
+        monotonic: "true",
+        service: "api",
+        operation: "throughput",
+        groupBy: "http.route",
+        filters: [{ key: "http.method", value: "POST" }],
+      },
+      "tag=environment:prod&tag=region:eu",
+    );
+
+    expect(spec).toEqual(expect.objectContaining({
+      signal: "metrics",
+      name: requests.name,
+      operation: "throughput",
+      metric_type: "cumulative_counter",
+      unit: "request",
+      aggregation_temporality: "CUMULATIVE",
+      monotonic: true,
+      service: "api",
+      filters: [{ key: "http.method", eq: "POST" }],
+      group_by: "http.route",
+      tags: { environment: "prod", region: "eu" },
+      range: { start: baseLocation.start, end: baseLocation.end },
+    }));
+  });
+});
+
+describe("Metrics", () => {
+  it("finds by prefix, passes global tags, and picks operation defaults for each metric kind", async () => {
+    const user = userEvent.setup();
+    render(<Harness tagQuery="tag=environment:prod&tag=region:eu" />);
+    await screen.findByRole("button", { name: /queue\.depth/ });
+
+    await user.type(screen.getByLabelText("Metric name or prefix"), "http.");
+    await user.click(screen.getByRole("button", { name: "Find metrics" }));
+    await waitFor(() => {
+      const discovery = vi.mocked(fetch).mock.calls.find(
+        ([url]) => String(url).includes("/discover") && new URL(String(url), "http://test").searchParams.get("prefix") === "http.",
+      );
+      const parsed = new URL(String(discovery?.[0]), "http://test");
+      expect(parsed.searchParams.getAll("tag")).toEqual(["environment:prod", "region:eu"]);
+    });
+
+    await user.click(screen.getByRole("button", { name: /queue\.depth/ }));
+    expect((await screen.findByLabelText("Operation") as HTMLSelectElement).value).toBe("gauge_level");
+    await user.click(screen.getByRole("button", { name: /http\.server\.requests/ }));
+    expect((await screen.findByLabelText("Operation") as HTMLSelectElement).value).toBe("throughput");
+    await user.click(screen.getByRole("button", { name: /http\.server\.duration/ }));
+    expect((await screen.findByLabelText("Operation") as HTMLSelectElement).value).toBe("histogram_p95");
+    await user.click(screen.getByRole("button", { name: /legacy\.duration/ }));
+    expect((await screen.findByLabelText("Operation") as HTMLSelectElement).value).toBe("weighted_mean");
+  });
+
+  it("queries a route-grouped p95 with service and dimension selections", async () => {
+    const user = userEvent.setup();
+    render(<Harness tagQuery="tag=environment:prod" />);
+    await screen.findByRole("button", { name: /http\.server\.duration/ });
+    await user.selectOptions(screen.getByLabelText("Service"), "api");
+    await user.click(screen.getByRole("button", { name: /http\.server\.duration/ }));
+    await user.selectOptions(screen.getByLabelText("Group series by"), "http.route");
+    await user.click(screen.getByRole("button", { name: "Add filter" }));
+    await waitFor(() => {
+      const queryCall = vi.mocked(fetch).mock.calls.find(
+        ([url, init]) => String(url) === "/api/v1/query" && init?.body && JSON.parse(String(init.body)).group_by === "http.route",
+      );
+      expect(queryCall).toBeTruthy();
+      expect(JSON.parse(String((queryCall?.[1] as RequestInit).body))).toEqual(expect.objectContaining({
+        name: latency.name,
+        operation: "histogram_p95",
+        metric_type: "histogram",
+        unit: "ms",
+        aggregation_temporality: "DELTA",
+        monotonic: false,
+        tags: { environment: "prod" },
+        service: "api",
+        group_by: "http.route",
+      }));
+    });
+    expect(screen.getByTestId("metric-chart").getAttribute("data-unit")).toBe("ms");
+  });
+
+  it("reopens a shared exact metric and shares the frozen window again", async () => {
+    const shared = new URLSearchParams(
+      "view=metrics&metric=http.server.requests&metric_kind=cumulative_counter&metric_type=sum&unit=request&temporality=CUMULATIVE&monotonic=true&operation=throughput&service=api&range=1h&start=2026-12-11T11%3A00%3A00.000Z&end=2026-12-11T12%3A00%3A00.000Z",
+    );
+    render(<Harness initial={readMetricLocation(shared.toString())} />);
+
+    expect(await screen.findByRole("heading", { name: "Throughput" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    const copied = vi.mocked(navigator.clipboard.writeText).mock.calls[0][0];
+    const url = new URL(copied);
+    expect(url.searchParams.get("metric")).toBe(requests.name);
+    expect(url.searchParams.get("start")).toBe("2026-12-11T11:00:00.000Z");
+    expect(url.searchParams.get("end")).toBe("2026-12-11T12:00:00.000Z");
+  });
+
+  it("aborts obsolete discovery and query requests", async () => {
+    const pendingDiscovery: Array<{ signal?: AbortSignal | null }> = [];
+    let resolveQuery!: (response: Response) => void;
+    const pendingQuery = new Promise<Response>((resolve) => { resolveQuery = resolve; });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/metrics/discover")) {
+          pendingDiscovery.push({ signal: init?.signal });
+          return new Promise<Response>(() => {});
+        }
+        if (url.includes("/api/v1/services")) return Promise.resolve(jsonResponse(serviceResponse()));
+        return pendingQuery;
+      }),
+    );
+    const view = render(<Metrics location={baseLocation} tagQuery="" onLocationChange={vi.fn()} onConnect={vi.fn()} />);
+    view.rerender(
+      <Metrics
+        location={{ ...baseLocation, search: "http." }}
+        tagQuery=""
+        onLocationChange={vi.fn()}
+        onConnect={vi.fn()}
+      />,
+    );
+    expect(pendingDiscovery[0]?.signal?.aborted).toBe(true);
+
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      if (String(input).includes("/metrics/discover")) {
+        return Promise.resolve(jsonResponse({ metrics: [requests, latency] }));
+      }
+      if (String(input).includes("/api/v1/services")) return Promise.resolve(jsonResponse(serviceResponse()));
+      return pendingQuery;
+    });
+    view.rerender(
+      <Metrics
+        location={{ ...baseLocation, metric: requests.name, kind: requests.kind, type: requests.type, unit: requests.unit, temporality: requests.temporality ?? "", monotonic: "true", operation: "throughput" }}
+        tagQuery=""
+        onLocationChange={vi.fn()}
+        onConnect={vi.fn()}
+      />,
+    );
+    await screen.findByRole("heading", { name: "http.server.requests" });
+    const firstQuerySignal = vi.mocked(fetch).mock.calls.find(
+      ([url]) => String(url) === "/api/v1/query",
+    )?.[1]?.signal;
+    view.rerender(
+      <Metrics
+        location={{ ...baseLocation, metric: requests.name, kind: requests.kind, type: requests.type, unit: requests.unit, temporality: requests.temporality ?? "", monotonic: "true", operation: "cumulative_increase" }}
+        tagQuery=""
+        onLocationChange={vi.fn()}
+        onConnect={vi.fn()}
+      />,
+    );
+    expect(firstQuerySignal?.aborted).toBe(true);
+    await act(async () => resolveQuery(jsonResponse({ timestamps: [], series: [], truncated: false })));
+  });
+
+  it("distinguishes empty catalog, no range matches, and no tagged service", async () => {
+    vi.mocked(fetch).mockImplementation((input) => {
+      if (String(input).includes("/discover")) return Promise.resolve(jsonResponse({ metrics: [] }));
+      if (String(input).includes("/services")) return Promise.resolve(jsonResponse(serviceResponse([])));
+      return Promise.resolve(jsonResponse({ timestamps: [], series: [], truncated: false }));
+    });
+    const view = render(<Metrics location={baseLocation} tagQuery="" onLocationChange={vi.fn()} onConnect={vi.fn()} />);
+    expect(await screen.findByRole("heading", { name: "No metrics yet" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Connect a source" }));
+
+    view.rerender(
+      <Metrics
+        location={{ ...baseLocation, search: "missing" }}
+        tagQuery=""
+        onLocationChange={vi.fn()}
+        onConnect={vi.fn()}
+      />,
+    );
+    expect(await screen.findByRole("heading", { name: "No metrics match this range" })).toBeTruthy();
+
+    view.rerender(
+      <Metrics
+        location={baseLocation}
+        tagQuery="tag=environment:prod"
+        onLocationChange={vi.fn()}
+        onConnect={vi.fn()}
+      />,
+    );
+    expect(await screen.findByRole("heading", { name: "No services match these tags" })).toBeTruthy();
+  });
+
+  it("renders 422 and load failures with retry, then recovers from empty queries", async () => {
+    vi.mocked(fetch).mockImplementationOnce((input) =>
+      String(input).includes("/discover")
+        ? Promise.resolve(jsonResponse({ metrics: [queue] }))
+        : Promise.resolve(jsonResponse(serviceResponse())),
+    );
+    vi.mocked(fetch).mockImplementation((input) => {
+      if (String(input).includes("/discover")) return Promise.resolve(jsonResponse({ metrics: [queue] }));
+      if (String(input).includes("/services")) return Promise.resolve(jsonResponse(serviceResponse()));
+      return Promise.resolve(jsonResponse({ error: "query exceeds 100000 matching rows" }, 422));
+    });
+    const selected = {
+      ...baseLocation,
+      metric: queue.name,
+      kind: queue.kind,
+      type: queue.type,
+      unit: queue.unit,
+      monotonic: "false" as const,
+      operation: "gauge_level" as const,
+    };
+    const view = render(<Metrics location={selected} tagQuery="" onLocationChange={vi.fn()} onConnect={vi.fn()} />);
+    expect(await screen.findByRole("heading", { name: "Query is too broad" })).toBeTruthy();
+
+    vi.mocked(fetch).mockImplementation((input) => {
+      if (String(input).includes("/discover")) return Promise.resolve(jsonResponse({ metrics: [queue] }));
+      if (String(input).includes("/services")) return Promise.resolve(jsonResponse(serviceResponse()));
+      return Promise.resolve(jsonResponse({ error: "backend unavailable" }, 503));
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("heading", { name: "Metric series could not be loaded" })).toBeTruthy();
+
+    vi.mocked(fetch).mockImplementation((input) => {
+      if (String(input).includes("/discover")) return Promise.resolve(jsonResponse({ error: "backend unavailable" }, 503));
+      if (String(input).includes("/services")) return Promise.resolve(jsonResponse(serviceResponse()));
+      return Promise.resolve(jsonResponse({ timestamps: [], series: [], truncated: false }));
+    });
+    view.rerender(<Metrics location={baseLocation} tagQuery="" onLocationChange={vi.fn()} onConnect={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByRole("heading", { name: "Metrics could not be loaded" })).toBeTruthy();
+  });
+
+  it("uses theme-safe responsive layout and exposes gap and zero point values accessibly", async () => {
+    render(<Harness initial={{
+      ...baseLocation,
+      metric: requests.name,
+      kind: requests.kind,
+      type: requests.type,
+      unit: requests.unit,
+      temporality: requests.temporality ?? "",
+      monotonic: "true",
+      operation: "throughput",
+      service: "api",
+    }} />);
+    expect(await screen.findByTestId("metric-chart")).toBeTruthy();
+    const chart = screen.getByTestId("metric-chart");
+    expect(chart.getAttribute("data-unit")).toBe("request/s");
+    expect(chart.textContent).toContain("1 gaps");
+    const layout = screen.getByRole("heading", { name: "Metrics Explorer" }).closest("section");
+    expect(layout?.className).toContain("min-w-0");
+    expect(layout?.innerHTML).toContain("border-dp-subtle");
+    expect(layout?.innerHTML).toContain("text-dp-secondary");
+
+    await userEvent.click(screen.getByText("Accessible point values"));
+    const table = screen.getByRole("table");
+    expect(within(table).getByText("No point")).toBeTruthy();
+    expect(within(table).getByText("api (request/s)")).toBeTruthy();
+  });
+});

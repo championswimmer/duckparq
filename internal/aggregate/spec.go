@@ -22,15 +22,24 @@ type Filter struct {
 }
 
 type Spec struct {
-	Signal  string            `json:"signal"`
-	Name    string            `json:"name,omitempty"`
-	Filters []Filter          `json:"filters,omitempty"`
-	Agg     string            `json:"agg"`
-	Field   string            `json:"field,omitempty"`
-	GroupBy string            `json:"group_by,omitempty"`
-	Tags    map[string]string `json:"tags,omitempty"`
-	Range   json.RawMessage   `json:"range"`
-	Shape   string            `json:"shape,omitempty"`
+	Signal                 string            `json:"signal"`
+	Name                   string            `json:"name,omitempty"`
+	Service                string            `json:"service,omitempty"`
+	Filters                []Filter          `json:"filters,omitempty"`
+	Agg                    string            `json:"agg,omitempty"`
+	Operation              string            `json:"operation,omitempty"`
+	MetricType             string            `json:"metric_type,omitempty"`
+	Type                   string            `json:"type,omitempty"`
+	Unit                   *string           `json:"unit,omitempty"`
+	MetricUnit             *string           `json:"metric_unit,omitempty"`
+	AggregationTemporality string            `json:"aggregation_temporality,omitempty"`
+	Temporality            string            `json:"temporality,omitempty"`
+	Monotonic              *bool             `json:"monotonic,omitempty"`
+	Field                  string            `json:"field,omitempty"`
+	GroupBy                string            `json:"group_by,omitempty"`
+	Tags                   map[string]string `json:"tags,omitempty"`
+	Range                  json.RawMessage   `json:"range"`
+	Shape                  string            `json:"shape,omitempty"`
 }
 
 type Plan struct {
@@ -39,6 +48,7 @@ type Plan struct {
 	Step        time.Duration
 	Services    []string          // nil means unrestricted
 	GroupValues map[string]string // exact service -> tag value
+	MetricKind  string            // canonical selector: gauge, rate, delta_counter, cumulative_counter
 }
 
 var (
@@ -64,17 +74,114 @@ func (s Spec) Plan(now time.Time) (Plan, error) {
 		return p, err
 	}
 	switch s.Agg {
-	case "count", "rate":
-	case "sum", "avg", "min", "max":
-		if s.Signal == "logs" {
-			return p, errors.New("logs support count and rate")
+	case "gauge_level", "delta_total", "cumulative_increase", "throughput":
+		if s.Operation != "" {
+			return p, errors.New("operation and agg are mutually exclusive")
 		}
-	case "p50", "p95", "p99":
-		if s.Signal != "spans" {
-			return p, errors.New("percentiles require spans")
+		s.Operation, s.Agg = s.Agg, ""
+	}
+	metricType, err := CanonicalMetricType(s.MetricType, s.Type)
+	if err != nil {
+		return p, err
+	}
+	temporality, err := CanonicalTemporality(s.AggregationTemporality, s.Temporality)
+	if err != nil {
+		return p, err
+	}
+	unit, err := CanonicalUnit(s.Unit, s.MetricUnit)
+	if err != nil {
+		return p, err
+	}
+	switch s.Operation {
+	case "":
+		switch s.Agg {
+		case "count", "rate":
+		case "sum", "avg", "min", "max":
+			if s.Signal == "logs" {
+				return p, errors.New("logs support count and rate")
+			}
+		case "p50", "p95", "p99":
+			if s.Signal != "spans" {
+				return p, errors.New("percentiles require spans")
+			}
+		default:
+			return p, errors.New("invalid aggregation")
+		}
+	case "gauge_level", "delta_total", "cumulative_increase", "throughput":
+		if s.Signal != "metrics" {
+			return p, errors.New("metric operations require the metrics signal")
+		}
+		if s.Agg != "" {
+			return p, errors.New("operation and agg are mutually exclusive")
+		}
+		if s.Name == "" || metricType == "" || unit == nil {
+			return p, errors.New("metric operations require name, metric_type and unit")
+		}
+		if s.Field != "" {
+			return p, errors.New("metric operations infer their field")
+		}
+		switch s.Operation {
+		case "gauge_level":
+			if metricType != "gauge" {
+				return p, errors.New("gauge_level requires metric_type gauge")
+			}
+			s.Agg = "avg"
+		case "delta_total":
+			metricType, temporality, err = normalizeCounterSelector(metricType, temporality, s.Monotonic, "delta_counter", "DELTA")
+			if err != nil {
+				return p, err
+			}
+			s.Agg = "sum"
+		case "cumulative_increase":
+			metricType, temporality, err = normalizeCounterSelector(metricType, temporality, s.Monotonic, "cumulative_counter", "CUMULATIVE")
+			if err != nil {
+				return p, err
+			}
+			s.Agg = "sum"
+		case "throughput":
+			if metricType == "rate" {
+				metricType = "gauge"
+			} else {
+				metricType, temporality, err = normalizeCounterSelector(metricType, temporality, s.Monotonic, "", "")
+				if err != nil {
+					return p, err
+				}
+			}
+			s.Agg = "rate"
+		}
+	case "observation_count", "weighted_mean", "histogram_p50", "histogram_p95", "histogram_p99":
+		if s.Signal != "metrics" {
+			return p, errors.New("metric operations require the metrics signal")
+		}
+		if s.Agg != "" {
+			return p, errors.New("operation and agg are mutually exclusive")
+		}
+		if s.Name == "" || metricType == "" || unit == nil {
+			return p, errors.New("metric operations require name, metric_type and unit")
+		}
+		if s.Field != "" {
+			return p, errors.New("metric operations infer their field")
+		}
+		switch metricType {
+		case "histogram", "exponential_histogram":
+			if temporality != "DELTA" && temporality != "CUMULATIVE" {
+				return p, errors.New("distribution operations require DELTA or CUMULATIVE temporality")
+			}
+		case "summary":
+			if temporality != "" {
+				return p, errors.New("summary operations do not accept temporality")
+			}
+		default:
+			return p, errors.New("distribution operation requires histogram, exponential_histogram or summary")
 		}
 	default:
-		return p, errors.New("invalid aggregation")
+		return p, errors.New("invalid metric operation")
+	}
+	if s.Signal != "metrics" && (metricType != "" || unit != nil || temporality != "" || s.Monotonic != nil) {
+		return p, errors.New("metric selectors require the metrics signal")
+	}
+	if s.Signal != "metrics" && s.Service != "" {
+		return p, errors.New("service selector requires the metrics signal")
 	}
 	if s.Field != "" && !(s.Signal == "metrics" && s.Field == "value" || s.Signal == "spans" && s.Field == "duration_ms") {
 		return p, errors.New("invalid field for signal")
@@ -120,7 +227,107 @@ func (s Spec) Plan(now time.Time) (Plan, error) {
 	}
 	// Use whole-second steps and at most 100 buckets, anchored at start.
 	step := ((end.Sub(start)-1)/(100*time.Second) + 1) * time.Second
-	return Plan{Spec: s, Start: start, End: end, Step: step}, nil
+	s.MetricType = metricType
+	s.Type = ""
+	s.Unit = unit
+	s.MetricUnit = nil
+	s.AggregationTemporality = temporality
+	s.Temporality = ""
+	return Plan{Spec: s, Start: start, End: end, Step: step, MetricKind: metricKind(metricType, temporality, s.Operation)}, nil
+}
+
+func CanonicalMetricType(metricType, typeAlias string) (string, error) {
+	if metricType != "" && typeAlias != "" && !strings.EqualFold(metricType, typeAlias) {
+		return "", errors.New("metric_type and type disagree")
+	}
+	if metricType == "" {
+		metricType = typeAlias
+	}
+	switch strings.ToLower(metricType) {
+	case "", "gauge", "sum", "histogram", "exponential_histogram", "summary", "rate", "delta_counter", "cumulative_counter":
+		return strings.ToLower(metricType), nil
+	default:
+		return "", errors.New("invalid metric_type")
+	}
+}
+
+func CanonicalTemporality(primary, alias string) (string, error) {
+	if primary != "" && alias != "" && !strings.EqualFold(primary, alias) {
+		return "", errors.New("aggregation_temporality and temporality disagree")
+	}
+	value := primary
+	if value == "" {
+		value = alias
+	}
+	switch strings.ToUpper(value) {
+	case "":
+		return "", nil
+	case "DELTA", "CUMULATIVE":
+		return strings.ToUpper(value), nil
+	default:
+		return "", errors.New("temporality must be DELTA or CUMULATIVE")
+	}
+}
+
+func CanonicalUnit(primary, alias *string) (*string, error) {
+	if primary != nil && alias != nil && *primary != *alias {
+		return nil, errors.New("unit and metric_unit disagree")
+	}
+	if primary != nil {
+		return primary, nil
+	}
+	return alias, nil
+}
+
+func normalizeCounterSelector(metricType, temporality string, monotonic *bool, requiredKind, requiredTemporality string) (string, string, error) {
+	switch metricType {
+	case "delta_counter":
+		if temporality != "" && temporality != "DELTA" {
+			return "", "", errors.New("delta_counter requires DELTA temporality")
+		}
+		metricType, temporality = "sum", "DELTA"
+	case "cumulative_counter":
+		if temporality != "" && temporality != "CUMULATIVE" {
+			return "", "", errors.New("cumulative_counter requires CUMULATIVE temporality")
+		}
+		metricType, temporality = "sum", "CUMULATIVE"
+	case "sum":
+	default:
+		return "", "", errors.New("counter operation requires a sum metric")
+	}
+	if monotonic != nil && !*monotonic {
+		return "", "", errors.New("counter operation requires monotonic events")
+	}
+	if requiredKind == "delta_counter" && temporality == "" {
+		temporality = "DELTA"
+	}
+	if requiredKind == "cumulative_counter" && temporality == "" {
+		temporality = "CUMULATIVE"
+	}
+	if requiredKind != "" && metricType == "sum" && temporality == "" {
+		return "", "", errors.New("counter operation requires " + requiredKind)
+	}
+	if requiredTemporality != "" && temporality != requiredTemporality {
+		return "", "", errors.New("counter operation requires " + requiredTemporality + " temporality")
+	}
+	// Throughput of a raw sum must still be a selector for exactly one temporal kind.
+	if requiredKind == "" && temporality == "" {
+		return "", "", errors.New("throughput sum requires aggregation_temporality")
+	}
+	return metricType, temporality, nil
+}
+
+func metricKind(metricType, temporality, operation string) string {
+	switch {
+	case operation == "throughput" && metricType == "gauge":
+		return "rate"
+	case metricType == "sum" && temporality == "DELTA":
+		return "delta_counter"
+	case metricType == "sum" && temporality == "CUMULATIVE":
+		return "cumulative_counter"
+	default:
+		return metricType
+	}
 }
 
 // ValidName and ValidAttributeKey also restrict dropdowns to usable choices.

@@ -617,6 +617,9 @@ func TestHandleMetrics(t *testing.T) {
 			if h1.Type != "histogram" || h1.Value != 10.0 {
 				t.Fatalf("unexpected histogram point 1: %+v", h1)
 			}
+			if h1.Histogram == nil || h1.Histogram.Kind != HistogramKindOTLPExplicit {
+				t.Fatalf("histogram kind not retained: %+v", h1.Histogram)
+			}
 			if h1.Attributes["histogram.count"] != "3" || h1.Attributes["histogram.sum"] != "30" ||
 				h1.Attributes["histogram.min"] != "5" || h1.Attributes["histogram.max"] != "15" ||
 				h1.Attributes["route"] != "/pay" {
@@ -635,6 +638,9 @@ func TestHandleMetrics(t *testing.T) {
 			if eh.Type != "exponential_histogram" || eh.Value != 15.0 || eh.Attributes["histogram.count"] != "2" {
 				t.Fatalf("unexpected exponential histogram: %+v", eh)
 			}
+			if eh.Histogram == nil || eh.Histogram.Kind != HistogramKindOTLPExponential {
+				t.Fatalf("exponential histogram kind not retained: %+v", eh.Histogram)
+			}
 
 			sumPoint := flusher.metrics[5]
 			if sumPoint.Type != "summary" || sumPoint.Value != 2.0 ||
@@ -642,6 +648,10 @@ func TestHandleMetrics(t *testing.T) {
 				sumPoint.Attributes["summary.sum"] != "8" ||
 				sumPoint.Attributes["summary.quantile.0.99"] != "3.5" {
 				t.Fatalf("unexpected summary point: %+v", sumPoint)
+			}
+			if sumPoint.Histogram == nil || sumPoint.Histogram.Kind != HistogramKindOTLPSummary ||
+				!reflect.DeepEqual(sumPoint.Histogram.QuantileValues, []QuantileValue{{Quantile: 0.99, Value: 3.5}}) {
+				t.Fatalf("summary distribution not retained: %+v", sumPoint.Histogram)
 			}
 		})
 	}
