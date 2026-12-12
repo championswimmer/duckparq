@@ -110,6 +110,20 @@ func metricKindForPoint(point ingest.MetricPoint) string {
 	}
 }
 
+// metricNameMatchesSearch reports whether every lowercased token is a substring of name (case-insensitive).
+func metricNameMatchesSearch(name string, tokens []string) bool {
+	if len(tokens) == 0 {
+		return true
+	}
+	lowered := strings.ToLower(name)
+	for _, token := range tokens {
+		if !strings.Contains(lowered, token) {
+			return false
+		}
+	}
+	return true
+}
+
 func metricMatchesDiscovery(point ingest.MetricPoint, params MetricDiscoveryParams, taggedServices map[string]struct{}) bool {
 	if point.Timestamp.Before(params.Start) || !point.Timestamp.Before(params.End) {
 		return false
@@ -131,6 +145,9 @@ func metricMatchesDiscovery(point ingest.MetricPoint, params MetricDiscoveryPara
 		return false
 	}
 	if params.Prefix != "" && !strings.HasPrefix(point.Name, params.Prefix) {
+		return false
+	}
+	if !metricNameMatchesSearch(point.Name, params.Search) {
 		return false
 	}
 	if params.MetricType != "" {

@@ -94,10 +94,14 @@ type LogSearchResult struct {
 
 // MetricDiscoveryParams selects metric metadata over an explicit time range.
 // TaggedServices is nil when unrestricted and empty when the tag filter
-// resolved to no services.
+// resolved to no services. Search holds already-normalized (trimmed,
+// lowercased, deduplicated) tokens; a metric name matches when every token is a
+// case-insensitive substring of it. It composes (AND) with Name and Prefix and
+// does not affect the lexicographic ordering or cursor.
 type MetricDiscoveryParams struct {
 	Name                   string
 	Prefix                 string
+	Search                 []string
 	Service                string
 	TaggedServices         []string
 	MetricType             string

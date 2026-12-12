@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/championswimmer/duckparq/internal/aggregate"
 	"github.com/championswimmer/duckparq/internal/ingest"
 )
 
@@ -203,5 +204,164 @@ func TestDuckLakeMetricDiscoveryAppliesBoundedSelectors(t *testing.T) {
 	if len(result.Metrics) != 1 || result.Metrics[0].Name != "http.requests" ||
 		!slices.Equal(result.Metrics[0].Services, []string{"api"}) {
 		t.Fatalf("DuckLake discovery = %+v", result)
+	}
+}
+
+func TestMetricNameMatchesSearch(t *testing.T) {
+	names := []string{"http.server.request", "http.client.request.duration", "rpc.server.duration"}
+	for _, tc := range []struct {
+		query string
+		want  [3]bool
+	}{
+		{"http request", [3]bool{true, true, false}},
+		{"http req", [3]bool{true, true, false}},
+		{"request http", [3]bool{true, true, false}},
+		{"server", [3]bool{true, false, true}},
+		{"server.req", [3]bool{true, false, false}},
+		{"http.request", [3]bool{false, false, false}},
+		{"duration server", [3]bool{false, false, true}},
+		{"", [3]bool{true, true, true}},
+	} {
+		tokens, err := aggregate.SearchTokens(tc.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, name := range names {
+			if got := metricNameMatchesSearch(name, tokens); got != tc.want[i] {
+				t.Errorf("metricNameMatchesSearch(%q, %q) = %v, want %v", name, tc.query, got, tc.want[i])
+			}
+		}
+	}
+	if !metricNameMatchesSearch("HTTP.Server.Request", []string{"http", "request"}) {
+		t.Error("match must be case-insensitive on the name")
+	}
+}
+
+func TestMetricDiscoverySearchComposesAndPaginates(t *testing.T) {
+	engine := NewMemoryStubEngine()
+	now := time.Date(2026, 12, 11, 6, 0, 0, 0, time.UTC)
+	var points []ingest.MetricPoint
+	for i := 0; i < 5; i++ {
+		points = append(points,
+			ingest.MetricPoint{Name: fmt.Sprintf("http.server.request.%d", i), ServiceName: "api", Type: "gauge", Timestamp: now},
+			ingest.MetricPoint{Name: fmt.Sprintf("grpc.request.http.%d", i), ServiceName: "worker", Type: "gauge", Timestamp: now},
+		)
+	}
+	points = append(points,
+		ingest.MetricPoint{Name: "rpc.server.duration", ServiceName: "api", Type: "gauge", Timestamp: now},
+		ingest.MetricPoint{Name: "http.client.request", ServiceName: "api", Type: "gauge", Timestamp: now.Add(-time.Hour)},
+	)
+	if err := engine.FlushBatch(t.Context(), ingest.Batch{Metrics: points}); err != nil {
+		t.Fatal(err)
+	}
+	base := MetricDiscoveryParams{Start: now.Add(-time.Minute), End: now.Add(time.Minute), Search: []string{"http", "request"}}
+	names := func(r MetricDiscoveryResult) []string {
+		out := make([]string, 0, len(r.Metrics))
+		for _, m := range r.Metrics {
+			out = append(out, m.Name)
+		}
+		return out
+	}
+	all, err := buildMetricDiscovery(t.Context(), points, base)
+	if err != nil || len(all.Metrics) != 10 {
+		t.Fatalf("search = %v, %v", names(all), err)
+	}
+
+	withPrefix := base
+	withPrefix.Prefix = "http."
+	got, err := buildMetricDiscovery(t.Context(), points, withPrefix)
+	if err != nil || len(got.Metrics) != 5 || got.Metrics[0].Name != "http.server.request.0" {
+		t.Fatalf("search+prefix = %v, %v", names(got), err)
+	}
+	withService := base
+	withService.Service = "worker"
+	got, err = buildMetricDiscovery(t.Context(), points, withService)
+	if err != nil || len(got.Metrics) != 5 || got.Metrics[0].Name != "grpc.request.http.0" {
+		t.Fatalf("search+service = %v, %v", names(got), err)
+	}
+
+	paged := base
+	paged.Limit = 4
+	var seen []string
+	for pages := 0; ; pages++ {
+		if pages > 5 {
+			t.Fatal("pagination did not terminate")
+		}
+		page, err := buildMetricDiscovery(t.Context(), points, paged)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen = append(seen, names(page)...)
+		if page.NextCursor == "" {
+			break
+		}
+		paged.Cursor = page.NextCursor
+	}
+	if want := names(all); !slices.Equal(seen, want) || !slices.IsSorted(seen) {
+		t.Fatalf("paged = %v, want %v (lexicographic)", seen, want)
+	}
+
+	engineResult, err := engine.DiscoverMetrics(t.Context(), base)
+	if err != nil || !slices.Equal(names(engineResult), names(all)) {
+		t.Fatalf("memory engine = %v, %v", names(engineResult), err)
+	}
+}
+
+func TestMetricDiscoveryWhereSearchPushdown(t *testing.T) {
+	where, args := metricDiscoveryWhere(MetricDiscoveryParams{
+		Start: time.Unix(0, 0), End: time.Unix(60, 0), Search: []string{"http", "100%_"},
+	})
+	if got := slices.Index(where, "strpos(lower(name), ?) > 0"); got < 0 {
+		t.Fatalf("where = %q, want strpos conditions", where)
+	}
+	if len(where) != 4 || len(args) != 4 || args[2] != "http" || args[3] != "100%_" {
+		t.Fatalf("where = %q args = %v", where, args)
+	}
+}
+
+func TestDuckLakeMetricDiscoverySearchMatchesMemoryEngine(t *testing.T) {
+	dir := t.TempDir()
+	lake, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath: filepath.Join(dir, "catalog.ducklake"),
+		DataPath:    filepath.Join(dir, "data"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lake.Close() })
+	memory := NewMemoryStubEngine()
+	now := time.Date(2026, 12, 11, 6, 0, 0, 0, time.UTC)
+	batch := ingest.Batch{Metrics: []ingest.MetricPoint{
+		{Name: "http.server.request", ServiceName: "api", Type: "gauge", Timestamp: now},
+		{Name: "HTTP.Client.Request.Duration", ServiceName: "api", Type: "gauge", Timestamp: now},
+		{Name: "rpc.server.duration", ServiceName: "api", Type: "gauge", Timestamp: now},
+		{Name: "a_b%c", ServiceName: "api", Type: "gauge", Timestamp: now},
+		{Name: "axbyc", ServiceName: "api", Type: "gauge", Timestamp: now},
+	}}
+	for _, engine := range []Engine{lake, memory} {
+		if err := engine.FlushBatch(t.Context(), batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, search := range [][]string{{"http", "request"}, {"request", "http"}, {"server"}, {"server.req"}, {"http.request"}, {"_b%"}, {"%"}, {"_"}} {
+		params := MetricDiscoveryParams{Start: now.Add(-time.Second), End: now.Add(time.Minute), Search: search}
+		got, err := lake.DiscoverMetrics(t.Context(), params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := memory.DiscoverMetrics(t.Context(), params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gotNames, wantNames []string
+		for _, m := range got.Metrics {
+			gotNames = append(gotNames, m.Name)
+		}
+		for _, m := range want.Metrics {
+			wantNames = append(wantNames, m.Name)
+		}
+		if !slices.Equal(gotNames, wantNames) {
+			t.Errorf("search %q: ducklake %v != memory %v", search, gotNames, wantNames)
+		}
 	}
 }
