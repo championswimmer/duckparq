@@ -76,6 +76,42 @@ describe("service lookup coalescing", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("evicts forced refresh cache and does not resurrect it after navigation aborts", async () => {
+    const resolvers: Array<(value: Response) => void> = [];
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => { resolvers.push(resolve); }));
+    vi.stubGlobal("fetch", fetchMock);
+    const firstController = new AbortController();
+    const firstVisit = fetchServices(new URLSearchParams(), firstController.signal);
+    resolvers.shift()!(response([{ name: "old" }]));
+    await expect(firstVisit).resolves.toEqual([{ name: "old" }]);
+
+    const refreshController = new AbortController();
+    const forcedRefresh = fetchServices(new URLSearchParams(), refreshController.signal, { force: true });
+    refreshController.abort();
+    await expect(forcedRefresh).rejects.toMatchObject({ name: "AbortError" });
+    resolvers.shift()!(response([{ name: "stale-refresh" }]));
+
+    const returnController = new AbortController();
+    const returnVisit = fetchServices(new URLSearchParams(), returnController.signal);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    resolvers.shift()!(response([{ name: "fresh" }]));
+    await expect(returnVisit).resolves.toEqual([{ name: "fresh" }]);
+  });
+
+  it("lets an active in-flight lookup take precedence over a forced refresh", async () => {
+    let resolve!: (value: Response) => void;
+    const fetchMock = vi.fn(() => new Promise<Response>((next) => { resolve = next; }));
+    vi.stubGlobal("fetch", fetchMock);
+    const active = fetchServices(new URLSearchParams());
+    const forced = fetchServices(new URLSearchParams(), undefined, { force: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    resolve(response([{ name: "active" }]));
+    await expect(Promise.all([active, forced])).resolves.toEqual([
+      [{ name: "active" }],
+      [{ name: "active" }],
+    ]);
+  });
+
   it("keeps bounded lookups distinct from all-time and retries errors", async () => {
     const fetchMock = vi.fn()
       .mockRejectedValueOnce(new Error("offline"))

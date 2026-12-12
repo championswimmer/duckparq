@@ -414,6 +414,32 @@ describe("Metrics", () => {
     expect(await screen.findByRole("heading", { name: "No services match these tags" })).toBeTruthy();
   });
 
+  it("preserves the primary empty state while service diagnostics are pending or fail", async () => {
+    let rejectServices!: (error: Error) => void;
+    vi.mocked(fetch).mockImplementation((input) => {
+      if (String(input).includes("/discover")) return Promise.resolve(jsonResponse({ metrics: [] }));
+      if (String(input).includes("/services")) {
+        return new Promise<Response>((_resolve, reject) => { rejectServices = reject; });
+      }
+      return Promise.reject(new Error(`unexpected fetch ${input}`));
+    });
+
+    render(
+      <Metrics
+        location={baseLocation}
+        tagQuery="tag=environment:prod"
+        onLocationChange={vi.fn()}
+        onConnect={vi.fn()}
+      />,
+    );
+    expect(await screen.findByRole("heading", { name: "No metrics match this range" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "No services match these tags" })).toBeNull();
+
+    await act(async () => rejectServices(new Error("registry unavailable")));
+    expect(screen.getByRole("heading", { name: "No metrics match this range" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "No services match these tags" })).toBeNull();
+  });
+
   it("renders 422 and load failures with retry, then recovers from empty queries", async () => {
     vi.mocked(fetch).mockImplementationOnce((input) =>
       String(input).includes("/discover")

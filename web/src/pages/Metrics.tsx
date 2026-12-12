@@ -42,11 +42,18 @@ interface Props {
   onConnect: () => void;
 }
 
+interface ServiceDiagnostic {
+  query: string;
+  status: "pending" | "success" | "error";
+  services: ServiceDetail[];
+}
+
 export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Props) {
   const [search, setSearch] = useState(location.search);
   const [metrics, setMetrics] = useState<MetricMetadata[]>([]);
-  const [serviceState, setServiceState] = useState<{ query: string; services: ServiceDetail[] }>({
+  const [serviceState, setServiceState] = useState<ServiceDiagnostic>({
     query: tagQuery,
+    status: "pending",
     services: [],
   });
   const [result, setResult] = useState<MetricTimeseriesResponse | null>(null);
@@ -60,7 +67,12 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
   const querySeq = useRef(0);
   const serviceSeq = useRef(0);
   const previousServiceRequest = useRef<{ query: string; revision: number } | null>(null);
-  const services = serviceState.query === tagQuery ? serviceState.services : [];
+  const currentServiceState = serviceState.query === tagQuery
+    ? serviceState
+    : { query: tagQuery, status: "pending" as const, services: [] };
+  const services = currentServiceState.services;
+  const confirmedNoServices =
+    currentServiceState.status === "success" && services.length === 0;
   const discoveryKey = [
     location.search,
     location.service,
@@ -104,19 +116,25 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
     const force =
       previousServiceRequest.current?.query === tagQuery &&
       previousServiceRequest.current.revision !== revision;
-    if (previousServiceRequest.current?.query !== tagQuery) {
-      setServiceState({ query: tagQuery, services: [] });
-    }
+    setServiceState((current) =>
+      current.query === tagQuery && force
+        ? { ...current, status: "pending" }
+        : { query: tagQuery, status: "pending", services: [] },
+    );
     previousServiceRequest.current = { query: tagQuery, revision };
     fetchServices(new URLSearchParams(tagQuery), controller.signal, { force })
       .then((nextServices) => {
         if (!controller.signal.aborted && sequence === serviceSeq.current) {
-          setServiceState({ query: tagQuery, services: nextServices });
+          setServiceState({ query: tagQuery, status: "success", services: nextServices });
         }
       })
       .catch(() => {
         if (!controller.signal.aborted && sequence === serviceSeq.current) {
-          setServiceState({ query: tagQuery, services: [] });
+          setServiceState((current) => ({
+            query: tagQuery,
+            status: "error",
+            services: current.query === tagQuery ? current.services : [],
+          }));
         }
       });
     return () => controller.abort();
@@ -311,7 +329,7 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
               Discovering metrics…
             </div>
           ) : metrics.length === 0 ? (
-            hasTags && services.length === 0 ? (
+            hasTags && confirmedNoServices ? (
               <CompactState
                 title="No services match these tags"
                 description="Change the global tag filters or tag an existing service."

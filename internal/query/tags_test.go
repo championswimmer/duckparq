@@ -181,4 +181,21 @@ func TestAtomicServiceTagEdit(t *testing.T) {
 	if snapshot["future"]["project"] != "one" || len(snapshot["future"]) != 1 {
 		t.Fatalf("atomic edit did not preserve other axes: %v", snapshot)
 	}
+
+	rec = httptest.NewRecorder()
+	api.HandleReplaceTags(
+		rec,
+		httptest.NewRequest(http.MethodPut, "/api/v1/service-tags", strings.NewReader(`{"service":"future","axis":"role"}`)),
+	)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("omitted atomic value => %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	api.HandleReplaceTags(
+		rec,
+		httptest.NewRequest(http.MethodPut, "/api/v1/service-tags", strings.NewReader(`{"service":"future","axis":"role","value":12}`)),
+	)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("non-string atomic value => %d, want 400: %s", rec.Code, rec.Body.String())
+	}
 }

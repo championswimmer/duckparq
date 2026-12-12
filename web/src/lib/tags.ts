@@ -113,6 +113,9 @@ export function fetchServices(
 ) {
   if (signal?.aborted) return Promise.reject(abortError());
   const key = serviceLookupKey(query);
+  const activeRequest = serviceRequests.get(key);
+  if (force) serviceCache.delete(key);
+  if (activeRequest) return subscribeToServiceRequest(activeRequest, signal);
   if (!force && serviceCache.has(key)) {
     const epoch = serviceRequestEpoch;
     const services = serviceCache.get(key)!;
@@ -123,8 +126,7 @@ export function fetchServices(
       });
     });
   }
-  const request = serviceRequests.get(key) ?? startServiceRequest(key);
-  return subscribeToServiceRequest(request, signal);
+  return subscribeToServiceRequest(startServiceRequest(key), signal);
 }
 
 export function invalidateServiceLookups() {
