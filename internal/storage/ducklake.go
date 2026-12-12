@@ -20,6 +20,8 @@ import (
 	"github.com/championswimmer/duckparq/internal/ingest"
 )
 
+var errDuckLakeCommitUncertain = errors.New("ducklake commit outcome uncertain")
+
 const (
 	defaultSnapshotExpireAge     = 24 * time.Hour
 	DefaultDuckDBReadConcurrency = 2
@@ -87,6 +89,7 @@ type DuckLakeEngine struct {
 	serviceIndexHook        func() error
 	serviceIndexRebuildHook func(context.Context) error
 	serviceIndexScanHook    func() error
+	transactionCommit       func(context.Context, *sql.Conn) error
 }
 
 // InstallDuckDBExtensions installs and verifies the httpfs and ducklake extensions
@@ -580,6 +583,10 @@ func (e *DuckLakeEngine) FlushBatch(ctx context.Context, batch ingest.Batch) (re
 	})
 	if err == nil {
 		e.publishServiceIndexCommit(indexCommit)
+	} else if errors.Is(err, errDuckLakeCommitUncertain) {
+		if invalidateErr := e.invalidateServiceIndexLocked(context.WithoutCancel(ctx)); invalidateErr != nil {
+			return errors.Join(err, fmt.Errorf("invalidate service index after uncertain commit: %w", invalidateErr))
+		}
 	}
 	return err
 }
@@ -631,6 +638,10 @@ func (e *DuckLakeEngine) insertWithConn(ctx context.Context, batch ingest.Batch,
 	})
 	if err == nil {
 		e.publishServiceIndexCommit(indexCommit)
+	} else if errors.Is(err, errDuckLakeCommitUncertain) {
+		if invalidateErr := e.invalidateServiceIndexLocked(context.WithoutCancel(ctx)); invalidateErr != nil {
+			return errors.Join(err, fmt.Errorf("invalidate service index after uncertain commit: %w", invalidateErr))
+		}
 	}
 	return err
 }
@@ -691,14 +702,21 @@ func (e *DuckLakeEngine) runTransaction(ctx context.Context, conn *sql.Conn, fn 
 		return errors.Join(err, rollbackErr)
 	}
 
-	_, err := conn.ExecContext(ctx, "COMMIT TRANSACTION")
+	commit := e.transactionCommit
+	if commit == nil {
+		commit = func(ctx context.Context, conn *sql.Conn) error {
+			_, err := conn.ExecContext(ctx, "COMMIT TRANSACTION")
+			return err
+		}
+	}
+	err := commit(ctx, conn)
 	if err == nil {
 		return nil
 	}
 	// A commit error leaves its outcome uncertain. Never put that physical
 	// connection back in the pool; close it to force DuckDB-side rollback.
 	discardDuckDBConn(conn)
-	return fmt.Errorf("commit ducklake batch: %w", contextOrError(ctx, err))
+	return fmt.Errorf("commit ducklake batch: %w: %w", errDuckLakeCommitUncertain, contextOrError(ctx, err))
 }
 
 func rollbackDuckDBTransaction(ctx context.Context, conn *sql.Conn) error {

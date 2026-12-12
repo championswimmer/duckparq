@@ -2,10 +2,12 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,6 +207,9 @@ func TestServiceIndexRollbackStaleRebuildAndEmptyTags(t *testing.T) {
 	if got := engine.Diagnostics().ServiceIndex.Generation; got != generation {
 		t.Fatalf("generation advanced after rollback: %d -> %d", generation, got)
 	}
+	if diag := engine.Diagnostics().ServiceIndex; !diag.Valid {
+		t.Fatalf("rollback invalidated valid index: %+v", diag)
+	}
 	rows, err := engine.QueryLogs(t.Context(), QueryParams{Service: "rolled-back"})
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("rolled-back telemetry = %v, %v", rows, err)
@@ -256,6 +261,84 @@ func TestServiceIndexRollbackStaleRebuildAndEmptyTags(t *testing.T) {
 	seen, err = reopened.ServiceLastSeen(t.Context(), QueryParams{})
 	if err != nil || len(seen) != 1 {
 		t.Fatalf("rebuilt index = %v, %v", seen, err)
+	}
+}
+
+func TestServiceIndexUncertainCommitInvalidatesAndRebuilds(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		insert func(*DuckLakeEngine, time.Time) error
+	}{
+		{
+			name: "flush_batch",
+			insert: func(engine *DuckLakeEngine, ts time.Time) error {
+				return engine.FlushBatch(t.Context(), ingest.Batch{Logs: []ingest.LogRecord{{
+					Timestamp: ts, ServiceName: "uncertain-flush", Body: "persisted",
+				}}})
+			},
+		},
+		{
+			name: "direct_insert",
+			insert: func(engine *DuckLakeEngine, ts time.Time) error {
+				return engine.InsertLogs(t.Context(), []ingest.LogRecord{{
+					Timestamp: ts, ServiceName: "uncertain-insert", Body: "persisted",
+				}})
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			engine, catalog := newLocalServiceIndexEngine(t, 0)
+			ts := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+			engine.transactionCommit = func(ctx context.Context, conn *sql.Conn) error {
+				engine.transactionCommit = nil
+				if _, err := conn.ExecContext(ctx, "COMMIT TRANSACTION"); err != nil {
+					return err
+				}
+				return errors.New("forced post-commit uncertainty")
+			}
+
+			err := tc.insert(engine, ts)
+			if err == nil || !strings.Contains(err.Error(), "outcome uncertain") {
+				t.Fatalf("uncertain commit error = %v", err)
+			}
+			diag := engine.Diagnostics().ServiceIndex
+			if diag.Valid {
+				t.Fatalf("index remained valid after uncertain commit: %+v", diag)
+			}
+
+			seen, err := engine.ServiceLastSeen(t.Context(), QueryParams{})
+			if err != nil || len(seen) != 1 {
+				t.Fatalf("exact fallback after uncertain commit = %v, %v", seen, err)
+			}
+			service := "uncertain-insert"
+			if tc.name == "flush_batch" {
+				service = "uncertain-flush"
+			}
+			_, persisted := seen[service]
+			if !persisted {
+				t.Fatalf("persisted uncertain service missing: %v", seen)
+			}
+			waitForServiceIndex(t, engine)
+			indexed, err := engine.ServiceLastSeen(t.Context(), QueryParams{})
+			if err != nil || !mapsEqualTimes(indexed, seen) {
+				t.Fatalf("rebuilt index differs from fallback: indexed=%v fallback=%v err=%v", indexed, seen, err)
+			}
+			if err := engine.Close(); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := NewDuckLakeEngine(DuckLakeOptions{
+				CatalogPath: catalog,
+				DataPath:    filepath.Join(filepath.Dir(catalog), "data"),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = reopened.Close() })
+			after, err := reopened.ServiceLastSeen(t.Context(), QueryParams{})
+			if err != nil || !mapsEqualTimes(after, seen) {
+				t.Fatalf("reopened rebuilt index = %v, %v; want %v", after, err, seen)
+			}
+		})
 	}
 }
 
