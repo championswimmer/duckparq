@@ -574,6 +574,42 @@ func TestCloseWaitsForMaintenanceBackupUpload(t *testing.T) {
 	}
 }
 
+func TestFailedCatalogReattachDiscardsConnection(t *testing.T) {
+	dir := t.TempDir()
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        filepath.Join(dir, "catalog.ducklake"),
+		DataPath:           filepath.Join(dir, "data"),
+		MaxConcurrentReads: 1,
+		CatalogBackupStore: newMemObjectStore(),
+		CatalogBackupKey:   "catalog.ducklake",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	reattachCalled := 0
+	engine.reattachCatalog = func(context.Context, *sql.Conn, string) error {
+		reattachCalled++
+		return context.DeadlineExceeded
+	}
+
+	_, err = engine.RunMaintenance(t.Context(), time.Now())
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("RunMaintenance error = %v, want reattach deadline", err)
+	}
+	if reattachCalled != 1 {
+		t.Fatalf("reattach calls = %d, want 1", reattachCalled)
+	}
+
+	// The failed connection had successfully detached lake. A pooled reuse
+	// would fail here; success proves replacement ran per-connection setup.
+	engine.reattachCatalog = nil
+	if _, err := engine.ServiceLastSeen(t.Context(), QueryParams{}); err != nil {
+		t.Fatalf("read after discarded detached connection: %v", err)
+	}
+}
+
 func BenchmarkDuckLakeConcurrentReadCapacity(b *testing.B) {
 	for _, readers := range []int{1, 2, 4} {
 		b.Run(fmt.Sprintf("readers-%d", readers), func(b *testing.B) {

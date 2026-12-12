@@ -75,6 +75,7 @@ type DuckLakeEngine struct {
 	nextLogSequence    uint64
 	diagnostics        engineDiagnosticState
 	appenderClose      func(context.Context, *duckdb.Appender) error
+	reattachCatalog    func(context.Context, *sql.Conn, string) error
 }
 
 // InstallDuckDBExtensions installs and verifies the httpfs and ducklake extensions
@@ -1576,6 +1577,8 @@ func countQueryRows(ctx context.Context, conn *sql.Conn, querySQL string) (int64
 
 func (e *DuckLakeEngine) snapshotCatalog(ctx context.Context, conn *sql.Conn) (string, error) {
 	if _, err := conn.ExecContext(ctx, "DETACH lake"); err != nil {
+		// DETACH may have completed before the driver reported an error.
+		discardDuckDBConn(conn)
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return "", ctxErr
 		}
@@ -1584,18 +1587,27 @@ func (e *DuckLakeEngine) snapshotCatalog(ctx context.Context, conn *sql.Conn) (s
 
 	tmpPath, copyErr := copyFileToTempContext(ctx, e.catalogPath)
 	reattachCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), QueryTimeout)
-	_, attachErr := conn.ExecContext(reattachCtx, e.attachSQL)
+	reattach := e.reattachCatalog
+	if reattach == nil {
+		reattach = func(ctx context.Context, conn *sql.Conn, query string) error {
+			_, err := conn.ExecContext(ctx, query)
+			return err
+		}
+	}
+	attachErr := reattach(reattachCtx, conn, e.attachSQL)
 	cancel()
 	if copyErr != nil {
 		if tmpPath != "" {
 			_ = os.Remove(tmpPath)
 		}
 		if attachErr != nil {
+			discardDuckDBConn(conn)
 			return "", fmt.Errorf("copy catalog for backup (%v); re-attach failed (%w)", copyErr, attachErr)
 		}
 		return "", fmt.Errorf("copy catalog for backup: %w", copyErr)
 	}
 	if attachErr != nil {
+		discardDuckDBConn(conn)
 		_ = os.Remove(tmpPath)
 		return "", fmt.Errorf("re-attach ducklake catalog after backup snapshot: %w", attachErr)
 	}
