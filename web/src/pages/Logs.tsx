@@ -16,13 +16,16 @@ import {
   fetchLogSearch,
   hasLogFilters,
   logLocationError,
+  logTimeRange,
+  withLogTimeRange,
   writeLogLocation,
   type LogLocation,
   type LogRecord,
   type LogSearchResponse,
 } from "../lib/logs";
 import { setAppRoute } from "../lib/navigation";
-import type { TraceRange } from "../lib/traces";
+import type { TimeRangeValue } from "../lib/timeRange";
+import { TimeRangePicker } from "../components/TimeRangePicker";
 
 const fieldClass = "dp-input";
 const secondaryButton = "dp-btn-secondary";
@@ -131,6 +134,22 @@ export function Logs({
     onLocationChange({ ...draft, cursor: "" });
   }
 
+  function changeTimeRange(value: TimeRangeValue) {
+    // Commit with the current filter drafts and start again from page one.
+    const next = { ...withLogTimeRange(draft, value), cursor: "" };
+    const message = logLocationError(next);
+    if (message) {
+      setFilterError(message);
+      return;
+    }
+    setFilterError("");
+    if (sameLocation(next, location)) {
+      setRevision((current) => current + 1);
+      return;
+    }
+    onLocationChange(next);
+  }
+
   async function share() {
     if (!result) return;
     const url = new URL(window.location.href);
@@ -190,66 +209,56 @@ export function Logs({
         </div>
       </div>
 
-      <form onSubmit={submit} aria-label="Log filters" className="dp-toolbar">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
-          <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-2">
-            Time range
-            <select
-              className={fieldClass}
-              value={draft.range}
-              onChange={(event) => setDraft((current) => ({ ...current, range: event.target.value as TraceRange, start: "", end: "" }))}
-            >
-              <option value="15m">Last 15 min</option>
-              <option value="1h">Last hour</option>
-              <option value="6h">Last 6 hours</option>
-              <option value="24h">Last 24 hours</option>
-              <option value="7d">Last 7 days</option>
-              <option value="30d">Last 30 days</option>
-            </select>
-          </label>
-          <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-3">
-            Message contains
-            <input className={fieldClass} value={draft.q} onChange={(event) => setDraft((current) => ({ ...current, q: event.target.value }))} placeholder="payment failed" />
-          </label>
-          <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-2">
-            Service
-            <input className={fieldClass} value={draft.service} onChange={(event) => setDraft((current) => ({ ...current, service: event.target.value }))} placeholder="checkout" />
-          </label>
-          <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-2">
-            Severity
-            <select className={fieldClass} value={draft.severity} onChange={(event) => setDraft((current) => ({ ...current, severity: event.target.value }))}>
-              <option value="">Any</option>
-              <option value="TRACE">Trace</option>
-              <option value="DEBUG">Debug</option>
-              <option value="INFO">Info</option>
-              <option value="WARN">Warn</option>
-              <option value="ERROR">Error</option>
-              <option value="FATAL">Fatal</option>
-            </select>
-          </label>
-          <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-2">
-            Event name
-            <input className={fieldClass} value={draft.eventName} onChange={(event) => setDraft((current) => ({ ...current, eventName: event.target.value }))} placeholder="exception" />
-          </label>
-          <button type="submit" className="dp-btn-primary self-end py-2 lg:col-span-1">
-            <Search className="h-4 w-4" />
-            <span className="sr-only">Apply filters</span>
-          </button>
+      <div className="dp-toolbar">
+        <div className="mb-3 border-b border-dp-subtle pb-3">
+          <TimeRangePicker
+            value={logTimeRange(location)}
+            effectiveStart={result?.start || undefined}
+            effectiveEnd={result?.end || undefined}
+            onChange={changeTimeRange}
+          />
         </div>
-        <div className="mt-3 grid gap-3 border-t border-dp-subtle pt-3 sm:grid-cols-2 lg:grid-cols-4">
-          <FilterInput label="Attribute key" value={draft.attributeKey} onChange={(attributeKey) => setDraft((current) => ({ ...current, attributeKey }))} placeholder="http.route" mono />
-          <FilterInput label="Attribute value" value={draft.attributeValue} onChange={(attributeValue) => setDraft((current) => ({ ...current, attributeValue }))} placeholder="/checkout" />
-          <FilterInput label="Trace ID" value={draft.traceID} onChange={(traceID) => setDraft((current) => ({ ...current, traceID }))} placeholder="32 hex characters" mono />
-          <FilterInput label="Span ID" value={draft.spanID} onChange={(spanID) => setDraft((current) => ({ ...current, spanID }))} placeholder="16 hex characters" mono />
-        </div>
+        <form onSubmit={submit} aria-label="Log filters">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
+            <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-4">
+              Message contains
+              <input className={fieldClass} value={draft.q} onChange={(event) => setDraft((current) => ({ ...current, q: event.target.value }))} placeholder="payment failed" />
+            </label>
+            <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-2">
+              Service
+              <input className={fieldClass} value={draft.service} onChange={(event) => setDraft((current) => ({ ...current, service: event.target.value }))} placeholder="checkout" />
+            </label>
+            <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-2">
+              Severity
+              <select className={fieldClass} value={draft.severity} onChange={(event) => setDraft((current) => ({ ...current, severity: event.target.value }))}>
+                <option value="">Any</option>
+                <option value="TRACE">Trace</option>
+                <option value="DEBUG">Debug</option>
+                <option value="INFO">Info</option>
+                <option value="WARN">Warn</option>
+                <option value="ERROR">Error</option>
+                <option value="FATAL">Fatal</option>
+              </select>
+            </label>
+            <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-3">
+              Event name
+              <input className={fieldClass} value={draft.eventName} onChange={(event) => setDraft((current) => ({ ...current, eventName: event.target.value }))} placeholder="exception" />
+            </label>
+            <button type="submit" className="dp-btn-primary self-end py-2 lg:col-span-1">
+              <Search className="h-4 w-4" />
+              <span className="sr-only">Apply filters</span>
+            </button>
+          </div>
+          <div className="mt-3 grid gap-3 border-t border-dp-subtle pt-3 sm:grid-cols-2 lg:grid-cols-4">
+            <FilterInput label="Attribute key" value={draft.attributeKey} onChange={(attributeKey) => setDraft((current) => ({ ...current, attributeKey }))} placeholder="http.route" mono />
+            <FilterInput label="Attribute value" value={draft.attributeValue} onChange={(attributeValue) => setDraft((current) => ({ ...current, attributeValue }))} placeholder="/checkout" />
+            <FilterInput label="Trace ID" value={draft.traceID} onChange={(traceID) => setDraft((current) => ({ ...current, traceID }))} placeholder="32 hex characters" mono />
+            <FilterInput label="Span ID" value={draft.spanID} onChange={(spanID) => setDraft((current) => ({ ...current, spanID }))} placeholder="16 hex characters" mono />
+          </div>
+        </form>
         {filterError && <p role="alert" className="mt-2 text-xs text-dp-err-ink">{filterError}</p>}
-      </form>
+      </div>
 
-      {location.start && location.end && (
-        <p className="font-mono text-[10px] tabular-nums text-dp-muted">
-          Fixed window: {location.start} → {location.end} (UTC)
-        </p>
-      )}
       <p className="text-[11px] text-dp-muted">
         Follow checks every 5 seconds. Newly ingested records appear after the configured buffer flush (default 1 minute).
       </p>
@@ -454,6 +463,10 @@ function StatePanel({ title, description, action, onAction, tone = "default" }: 
       <button type="button" className={`${secondaryButton} mt-4`} onClick={onAction}>{action}</button>
     </div>
   );
+}
+
+function sameLocation(a: LogLocation, b: LogLocation) {
+  return (Object.keys(a) as Array<keyof LogLocation>).every((key) => a[key] === b[key]);
 }
 
 function singleLine(value: string) {

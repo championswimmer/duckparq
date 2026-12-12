@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -197,5 +197,101 @@ describe("Logs", () => {
       count: 1, start: "", end: "",
     })));
     await waitFor(() => expect(screen.queryByText("stale")).toBeNull());
+  });
+
+  it("switches from a continuation page to a preset with current filter drafts", async () => {
+    const onLocationChange = vi.fn();
+    const continuation = {
+      ...DEFAULT_LOG_LOCATION,
+      start: "2026-12-11T11:00:00Z",
+      end: "2026-12-11T12:00:00Z",
+      service: "checkout",
+      cursor: "opaque-page-two",
+    };
+    render(<Logs {...props} location={continuation} tagQuery="tag=env:prod&tag=region:eu" onLocationChange={onLocationChange} />);
+    await screen.findByText(/0 events/);
+    expect(screen.getByRole("button", { name: /Custom/ }).getAttribute("aria-pressed")).toBe("true");
+
+    await userEvent.type(screen.getByLabelText("Message contains"), "timeout");
+    await userEvent.click(screen.getByRole("button", { name: "1w (Last 7 days)" }));
+    expect(onLocationChange).toHaveBeenCalledOnce();
+    expect(onLocationChange).toHaveBeenCalledWith({
+      ...continuation,
+      range: "7d",
+      start: "",
+      end: "",
+      cursor: "",
+      q: "timeout",
+    });
+  });
+
+  it("applies a custom range once and issues no request on cancel or invalid input", async () => {
+    const search = vi.fn().mockImplementation(async () => jsonResponse({
+      logs: [], count: 0, start: "2026-12-10T12:00:00Z", end: "2026-12-11T12:00:00Z",
+    }));
+    vi.stubGlobal("fetch", search);
+    const onLocationChange = vi.fn();
+    render(<Logs {...props} onLocationChange={onLocationChange} />);
+    await screen.findByText(/0 events/);
+    expect(search).toHaveBeenCalledTimes(1);
+
+    const custom = screen.getByRole("button", { name: /Custom/ });
+    await userEvent.click(custom);
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-12-09T00:00:00" } });
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(await screen.findByText("End must be after start.")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(onLocationChange).not.toHaveBeenCalled();
+
+    await userEvent.click(custom);
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-12-10T23:30:00" } });
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-12-11T00:30:00" } });
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onLocationChange).toHaveBeenCalledOnce();
+    expect(onLocationChange).toHaveBeenCalledWith(expect.objectContaining({
+      start: "2026-12-10T23:30:00.000Z",
+      end: "2026-12-11T00:30:00.000Z",
+      cursor: "",
+    }));
+  });
+
+  it("advances relative windows on refresh and keeps fixed bounds fixed", async () => {
+    const search = vi.fn().mockImplementation(async () => jsonResponse({ logs: [], count: 0, start: "", end: "" }));
+    vi.stubGlobal("fetch", search);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-11T12:00:00Z"));
+    const view = render(<Logs {...props} location={{ ...DEFAULT_LOG_LOCATION, range: "48h" }} />);
+    await screen.findByText(/0 events/);
+    clock.mockReturnValue(Date.parse("2026-12-11T12:05:00Z"));
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+    const bounds = (call: number) => {
+      const url = new URL(search.mock.calls[call][0] as string, "http://duckparq.test");
+      return [url.searchParams.get("start"), url.searchParams.get("end")];
+    };
+    expect(bounds(0)).toEqual(["2026-12-09T12:00:00.000Z", "2026-12-11T12:00:00.000Z"]);
+    expect(bounds(1)).toEqual(["2026-12-09T12:05:00.000Z", "2026-12-11T12:05:00.000Z"]);
+
+    const fixed = { ...DEFAULT_LOG_LOCATION, start: "2026-12-10T23:30:00Z", end: "2026-12-11T00:30:00Z" };
+    view.rerender(<Logs {...props} location={fixed} />);
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(3));
+    await screen.findByText(/0 events/);
+    clock.mockReturnValue(Date.parse("2026-12-11T12:10:00Z"));
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(4));
+    expect(bounds(2)).toEqual([fixed.start, fixed.end]);
+    expect(bounds(3)).toEqual([fixed.start, fixed.end]);
+    clock.mockRestore();
+  });
+
+  it("refreshes instead of navigating when the active preset is selected again", async () => {
+    const search = vi.fn().mockImplementation(async () => jsonResponse({ logs: [], count: 0, start: "", end: "" }));
+    vi.stubGlobal("fetch", search);
+    const onLocationChange = vi.fn();
+    render(<Logs {...props} onLocationChange={onLocationChange} />);
+    await screen.findByText(/0 events/);
+    await userEvent.click(screen.getByRole("button", { name: "1d (Last 24 hours)" }));
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+    expect(onLocationChange).not.toHaveBeenCalled();
   });
 });

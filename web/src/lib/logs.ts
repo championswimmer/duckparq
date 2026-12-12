@@ -1,4 +1,12 @@
-import { type TraceRange, normalizeTraceID } from "./traces";
+import { normalizeTraceID } from "./traces";
+import {
+  DEFAULT_TIME_RANGE_PRESET,
+  MAX_CUSTOM_RANGE_MS,
+  isTimeRangePreset,
+  resolvePresetWindow,
+  type TimeRangePreset,
+  type TimeRangeValue,
+} from "./timeRange";
 
 export interface LogRecord {
   id: string;
@@ -25,7 +33,7 @@ export interface LogSearchResponse {
 }
 
 export interface LogLocation {
-  range: TraceRange;
+  range: TimeRangePreset;
   start: string;
   end: string;
   service: string;
@@ -40,7 +48,7 @@ export interface LogLocation {
 }
 
 export const DEFAULT_LOG_LOCATION: LogLocation = {
-  range: "24h",
+  range: DEFAULT_TIME_RANGE_PRESET,
   start: "",
   end: "",
   service: "",
@@ -52,15 +60,6 @@ export const DEFAULT_LOG_LOCATION: LogLocation = {
   traceID: "",
   spanID: "",
   cursor: "",
-};
-
-const RANGE_MS: Record<TraceRange, number> = {
-  "15m": 15 * 60_000,
-  "1h": 60 * 60_000,
-  "6h": 6 * 60 * 60_000,
-  "24h": 24 * 60 * 60_000,
-  "7d": 7 * 24 * 60 * 60_000,
-  "30d": 30 * 24 * 60 * 60_000,
 };
 
 const LOG_URL_KEYS = [
@@ -80,9 +79,9 @@ const LOG_URL_KEYS = [
 
 export function readLogLocation(search: string = window.location.search): LogLocation {
   const params = new URLSearchParams(search);
-  const range = params.get("range") as TraceRange;
+  const range = params.get("range");
   return {
-    range: Object.hasOwn(RANGE_MS, range) ? range : "24h",
+    range: isTimeRangePreset(range) ? range : DEFAULT_TIME_RANGE_PRESET,
     start: params.get("start") ?? "",
     end: params.get("end") ?? "",
     service: params.get("service")?.trim() ?? "",
@@ -138,6 +137,9 @@ export function logLocationError(location: LogLocation): string {
   if (location.start && location.end && Date.parse(location.end) < Date.parse(location.start)) {
     return "End time cannot be before start time.";
   }
+  if (location.start && location.end && Date.parse(location.end) - Date.parse(location.start) > MAX_CUSTOM_RANGE_MS) {
+    return "Time range cannot exceed 30 days.";
+  }
   return "";
 }
 
@@ -147,8 +149,11 @@ export function buildLogSearchURL(
   now = Date.now(),
 ): string {
   const params = new URLSearchParams(tagQuery);
-  const start = location.start || new Date(now - RANGE_MS[location.range]).toISOString();
-  const end = location.end || new Date(now).toISOString();
+  // A complete start/end pair wins over `range`; otherwise resolve the preset
+  // from a single `now` so both bounds come from the same instant.
+  const relative = resolvePresetWindow(location.range, now);
+  const start = location.start || relative.start;
+  const end = location.end || relative.end;
   params.set("start", start);
   params.set("end", end);
   const values: Array<[string, string]> = [
@@ -167,6 +172,20 @@ export function buildLogSearchURL(
   }
   params.set("limit", "100");
   return `/api/v1/logs/search?${params}`;
+}
+
+/** The picker value for a location: fixed when both bounds are present. */
+export function logTimeRange(location: LogLocation): TimeRangeValue {
+  return location.start && location.end
+    ? { kind: "fixed", start: location.start, end: location.end }
+    : { kind: "relative", preset: location.range };
+}
+
+/** Applies a picker selection, clearing fixed bounds for presets. */
+export function withLogTimeRange(location: LogLocation, value: TimeRangeValue): LogLocation {
+  return value.kind === "fixed"
+    ? { ...location, range: DEFAULT_TIME_RANGE_PRESET, start: value.start, end: value.end }
+    : { ...location, range: value.preset, start: "", end: "" };
 }
 
 export function hasLogFilters(location: LogLocation, tagQuery: string): boolean {
