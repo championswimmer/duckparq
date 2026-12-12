@@ -1,15 +1,26 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { fetchServices, replaceTags, type ServiceDetail, type TagAxes } from "../lib/tags";
 
 const control = "dp-input py-1.5";
 const button = "dp-btn-secondary py-1.5";
 
 // Guidance only: these never reach the registry until a tag using them is saved.
-const STARTER_AXES: Record<string, string[]> = {
+const STARTER_VALUES: Record<string, string[]> = {
   project: ["onepixel"],
   role: ["api", "worker"],
   lang: ["go", "python"],
 };
+const STARTER_AXES = Object.keys(STARTER_VALUES);
+const tagPart = /^[a-z0-9-]+$/;
 
 interface Editor {
   service?: ServiceDetail;
@@ -83,30 +94,226 @@ export function Services({ axes, query, revision, refresh }: {
   );
 }
 
+function normalizeChoices(axes: TagAxes) {
+  const values = new Map<string, string[]>();
+  for (const [rawAxis, rawValues] of Object.entries(axes)) {
+    const axis = rawAxis.trim().toLowerCase();
+    if (!axis) continue;
+    const merged = values.get(axis) ?? [];
+    for (const rawValue of rawValues) {
+      const value = rawValue.trim().toLowerCase();
+      if (value && !merged.includes(value)) merged.push(value);
+    }
+    values.set(axis, merged);
+  }
+  return values;
+}
+
+function validateTag(draft: string) {
+  const parts = draft.split(":");
+  if (parts.length !== 2) {
+    return { error: "Enter a tag as axis:value with exactly one colon." };
+  }
+  const axis = parts[0].trim().toLowerCase();
+  const value = parts[1].trim().toLowerCase();
+  if (!axis || axis.length > 24 || !tagPart.test(axis)) {
+    return { error: "Axis must be 1–24 letters, digits, or hyphens." };
+  }
+  if (!value || value.length > 32 || !tagPart.test(value)) {
+    return { error: "Value must be 1–32 letters, digits, or hyphens." };
+  }
+  return { axis, value, error: "" };
+}
+
+function TagInput({ draft, setDraft, axes, lockedAxis, autoFocus, invalid, describedBy }: {
+  draft: string;
+  setDraft: (draft: string) => void;
+  axes: TagAxes;
+  lockedAxis?: string;
+  autoFocus?: boolean;
+  invalid?: boolean;
+  describedBy?: string;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
+  const nextCaret = useRef<number | null>(null);
+  const listboxId = useId();
+  const [focused, setFocused] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const [active, setActive] = useState<number | null>(null);
+  const choices = useMemo(() => normalizeChoices(axes), [axes]);
+  const colon = draft.indexOf(":");
+  const axisMode = colon < 0;
+  const axis = (axisMode ? draft : draft.slice(0, colon)).trim().toLowerCase();
+  const valuePrefix = axisMode ? "" : draft.slice(colon + 1).trim().toLowerCase();
+  const allOptions = axisMode
+    ? [...new Set([...STARTER_AXES, ...choices.keys()])]
+    : choices.get(axis) ?? [];
+  const prefix = axisMode ? axis : valuePrefix;
+  const options = allOptions
+    .filter((option) => option.startsWith(prefix))
+    .sort((a, b) => Number(b === prefix) - Number(a === prefix));
+  const hasCompletion = prefix.length > 0
+    && !dismissed
+    && active !== null
+    && options[active] !== undefined
+    && (axisMode || options[active] !== prefix);
+  const completeValue = !axisMode && !!prefix && options[0] === prefix;
+  const expanded = focused && !dismissed && options.length > 0 && !completeValue;
+  const activeOption = expanded && active !== null ? options[active] : undefined;
+
+  useLayoutEffect(() => {
+    if (nextCaret.current === null || !input.current) return;
+    input.current.setSelectionRange(nextCaret.current, nextCaret.current);
+    nextCaret.current = null;
+  }, [draft]);
+
+  useEffect(() => {
+    setActive(prefix && options.length ? 0 : null);
+  }, [axis, prefix, options.join("\u0000")]);
+
+  function accept(option: string) {
+    const next = axisMode ? `${option}:` : `${axis}:${option}`;
+    nextCaret.current = next.length;
+    setDraft(next);
+    setDismissed(!axisMode);
+    setActive(null);
+    input.current?.focus();
+  }
+
+  function update(next: string) {
+    if (!lockedAxis) {
+      setDraft(next);
+      return;
+    }
+    const prefixAxis = lockedAxis.toLowerCase().trim();
+    const prefixLength = `${prefixAxis}:`.length;
+    const nextColon = next.indexOf(":");
+    const value = nextColon >= 0 ? next.slice(nextColon + 1) : next;
+    const lockedDraft = `${prefixAxis}:${value}`;
+    nextCaret.current = Math.max(prefixLength, nextCaret.current ?? lockedDraft.length);
+    setDraft(lockedDraft);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (composing.current || event.nativeEvent.isComposing) {
+      if (event.key === "Enter") event.preventDefault();
+      return;
+    }
+    if (event.key === "Escape") {
+      if (expanded) event.preventDefault();
+      setDismissed(true);
+      setActive(null);
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!options.length) return;
+      event.preventDefault();
+      setDismissed(false);
+      setActive((current) => {
+        if (current === null) return event.key === "ArrowDown" ? 0 : options.length - 1;
+        return (current + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+      });
+      return;
+    }
+    if ((event.key === "Tab" && !event.shiftKey || event.key === "Enter") && hasCompletion) {
+      event.preventDefault();
+      accept(activeOption!);
+    }
+  }
+
+  return (
+    <div className="relative min-w-0">
+      <input
+        ref={input}
+        autoFocus={autoFocus}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={expanded}
+        aria-controls={expanded ? listboxId : undefined}
+        aria-activedescendant={activeOption ? `${listboxId}-${active}` : undefined}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        autoComplete="off"
+        spellCheck={false}
+        value={draft}
+        onChange={(event) => {
+          setDismissed(false);
+          update(event.target.value);
+        }}
+        onFocus={() => {
+          setFocused(true);
+          setDismissed(false);
+          if (lockedAxis) {
+            const start = lockedAxis.length + 1;
+            input.current?.setSelectionRange(start, draft.length);
+          }
+        }}
+        onBlur={() => {
+          setFocused(false);
+          setActive(null);
+        }}
+        onKeyDown={handleKeyDown}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={() => { composing.current = false; }}
+        placeholder="axis:value"
+        className={`${control} font-mono`}
+      />
+      {expanded && (
+        <ul id={listboxId} role="listbox" aria-label="Tag suggestions"
+          className="absolute z-30 mt-1 max-h-48 w-full min-w-40 overflow-y-auto rounded border border-dp-default bg-dp-surface p-1 shadow-dp-card">
+          {options.map((option, index) => (
+            <li
+              id={`${listboxId}-${index}`}
+              key={option}
+              role="option"
+              aria-selected={index === active}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                accept(option);
+              }}
+              className={`cursor-default rounded px-2.5 py-1.5 font-mono text-xs ${
+                index === active ? "bg-dp-mist-soft text-dp-heading" : "text-dp-primary"
+              }`}
+            >
+              {option}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function TagEditor({ editor, axes, saved, cancel }: {
   editor: Editor; axes: TagAxes; saved: () => void; cancel: () => void;
 }) {
   const [name, setName] = useState(editor.service?.name ?? "");
-  const [axis, setAxis] = useState(editor.axis ?? "");
-  const [value, setValue] = useState(editor.service?.tags[editor.axis ?? ""] ?? "");
+  const [draft, setDraft] = useState(
+    editor.axis ? `${editor.axis}:${editor.service?.tags[editor.axis] ?? ""}` : "",
+  );
   const [error, setError] = useState("");
+  const [validation, setValidation] = useState("");
   const [busy, setBusy] = useState(false);
-  const valueInput = useRef<HTMLInputElement>(null);
-  const normalizedAxis = axis.trim().toLowerCase();
-  const suggestions = Object.hasOwn(axes, normalizedAxis) ? axes[normalizedAxis] : [];
-  const examples = Object.hasOwn(STARTER_AXES, normalizedAxis) ? STARTER_AXES[normalizedAxis] : [];
-  const axisChoices = [...new Set([...Object.keys(STARTER_AXES), ...Object.keys(axes).map((a) => a.trim().toLowerCase())])];
-  function pickAxis(next: string) {
-    setAxis(next);
-    valueInput.current?.focus();
-  }
+  const errorId = useId();
+  const draftAxis = draft.split(":", 1)[0].trim().toLowerCase();
+  const examples = STARTER_VALUES[draftAxis] ?? [];
+
   async function save(remove: boolean) {
+    const parsed = validateTag(draft);
+    if (!remove && parsed.error) {
+      setValidation(parsed.error);
+      setError("");
+      return;
+    }
+    setValidation("");
     setBusy(true);
     setError("");
     try {
       // The name field can target an existing service hidden by the header filter.
       const [service] = await fetchServices(new URLSearchParams({ service: name }));
-      const tags = { ...service?.tags, [normalizedAxis]: value };
+      const tags = { ...service?.tags };
+      if (!remove) tags[parsed.axis!] = parsed.value!;
       if (remove && editor.axis) delete tags[editor.axis];
       await replaceTags(name, tags);
       saved();
@@ -121,42 +328,34 @@ function TagEditor({ editor, axes, saved, cancel }: {
     void save(false);
   }
   return (
-    <form onSubmit={submit} className="dp-inspector p-4">
+    <form onSubmit={submit} className="dp-inspector overflow-visible p-4">
       <fieldset disabled={busy} className="flex flex-wrap items-end gap-3">
         <legend className="mb-3 text-sm font-semibold">{editor.axis ? "Edit tag" : "Add tag"}</legend>
         <label className="grid gap-1 text-xs">Service name
-          <input required readOnly={!!editor.service} value={name} onChange={(e) => setName(e.target.value)} className={control} />
+          <input autoFocus={!editor.service} required readOnly={!!editor.service} value={name}
+            onChange={(e) => setName(e.target.value)} className={control} />
         </label>
-        <label className="grid gap-1 text-xs">Axis
-          <input required readOnly={!!editor.axis} value={axis} list="tag-axes" onChange={(e) => setAxis(e.target.value)} placeholder="project, or your own" className={control} />
-          <datalist id="tag-axes">{axisChoices.map((a) => <option key={a} value={a} />)}</datalist>
+        <label className="grid min-w-48 flex-1 gap-1 text-xs sm:max-w-sm">Tag
+          <TagInput draft={draft} axes={axes} lockedAxis={editor.axis} autoFocus={!!editor.service}
+            invalid={!!validation} describedBy={validation || error ? errorId : undefined}
+            setDraft={(next) => {
+              setDraft(next);
+              setValidation("");
+              setError("");
+            }} />
         </label>
-        <label className="grid gap-1 text-xs">Value
-          <input ref={valueInput} required value={value} list="tag-values" onChange={(e) => setValue(e.target.value)}
-            placeholder={examples[0] ?? "value"} className={control} />
-          <datalist id="tag-values">{suggestions.map((v) => <option key={v} value={v} />)}</datalist>
-        </label>
-        {!editor.axis && (
-          <div className="basis-full space-y-1.5 text-xs">
-            <div role="group" aria-label="Suggested axes" className="flex flex-wrap items-center gap-2">
-              <span className="text-dp-secondary">Suggested axes:</span>
-              {Object.keys(STARTER_AXES).map((a) => (
-                <button key={a} type="button" aria-pressed={normalizedAxis === a} onClick={() => pickAxis(a)}
-                  className={`${button} font-mono text-xs ${normalizedAxis === a ? "border-dp-focus bg-dp-mist-soft text-dp-mist-ink" : ""}`}>{a}</button>
-              ))}
-            </div>
-            <p className="text-dp-secondary">
-              {examples.length
-                ? <>Examples: {examples.map((v) => `${normalizedAxis}:${v}`).join(", ")}. Hints only; type your own value.</>
-                : "Pick a suggestion or type any axis of your own, such as team:platform."}
-            </p>
-          </div>
-        )}
+        {!editor.axis && <p className="basis-full text-xs text-dp-secondary">
+          {examples.length
+            ? `Examples: ${examples.map((value) => `${draftAxis}:${value}`).join(", ")}. Hints only; type any value.`
+            : "Choose or type an axis, then a value separated by one colon."}
+        </p>}
         <button className="dp-btn-primary px-3 text-xs">Save tag</button>
         {editor.axis && <button type="button" className={button} onClick={() => void save(true)}>Remove tag</button>}
         <button type="button" className={button} onClick={cancel}>Cancel</button>
       </fieldset>
-      {error && <p role="alert" className="mt-3 text-sm text-dp-err-ink">{error}</p>}
+      {(validation || error) && <p id={errorId} role="alert" className="mt-3 text-sm text-dp-err-ink">
+        {validation || error}
+      </p>}
     </form>
   );
 }
