@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -168,6 +170,75 @@ func TestMockS3ServiceDiscovery300ObjectFixture(t *testing.T) {
 	t.Logf("300-object reopened final-minute counters: %+v", final)
 	if final.GET != 3 || final.UniqueGET != 3 || final.GETBytes == 0 || final.LIST != 0 {
 		t.Fatalf("unexpected reopened counters: %+v", final)
+	}
+}
+
+func TestMockS3InvalidIndexConcurrentDiscoveryScans300ObjectsOnce(t *testing.T) {
+	fixture := newServiceDiscoveryFixture(t, "coalesced-rebuild", 0)
+	if err := os.Remove(fixture.catalogPath + ".service-index.json"); err != nil {
+		t.Fatal(err)
+	}
+	engine := fixture.open(t)
+	t.Cleanup(func() { _ = engine.Close() })
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var scans atomic.Int64
+	engine.serviceDiscoveryHook = func(ctx context.Context) error {
+		if scans.Add(1) == 1 {
+			close(started)
+		}
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	fixture.s3.resetCounters()
+	results := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			seen, err := engine.ServiceLastSeen(t.Context(), QueryParams{})
+			if err == nil && len(seen) != 2 {
+				err = fmt.Errorf("services = %v", seen)
+			}
+			results <- err
+		}()
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("initiating exact fallback did not start")
+	}
+	time.Sleep(20 * time.Millisecond)
+	if got := scans.Load(); got != 1 {
+		t.Fatalf("concurrent full scans = %d, want 1", got)
+	}
+	diag := engine.Diagnostics().ServiceIndex
+	if !diag.Rebuilding || diag.Rebuilds != 0 {
+		t.Fatalf("index before owner publication = %+v", diag)
+	}
+	close(release)
+	for i := 0; i < 2; i++ {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	diag = engine.Diagnostics().ServiceIndex
+	if !diag.Valid || diag.Rebuilds != 1 || diag.RebuildErrs != 0 {
+		t.Fatalf("coalesced rebuild diagnostics = %+v", diag)
+	}
+	counters := fixture.s3.counters()
+	if counters.GET != fixtureObjects || counters.UniqueGET != fixtureObjects || counters.LIST != 0 {
+		t.Fatalf("duplicate coalesced S3 scan: %+v", counters)
+	}
+	if got := scans.Load(); got != 1 {
+		t.Fatalf("completed full scans = %d, want 1", got)
+	}
+	seen, err := engine.ServiceLastSeen(t.Context(), QueryParams{Service: "service-a"})
+	if err != nil || len(seen) != 1 || seen["service-a"].IsZero() {
+		t.Fatalf("exact indexed filter = %v, %v", seen, err)
 	}
 }
 

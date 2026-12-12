@@ -89,6 +89,7 @@ type DuckLakeEngine struct {
 	serviceIndexHook        func() error
 	serviceIndexRebuildHook func(context.Context) error
 	serviceIndexScanHook    func() error
+	serviceDiscoveryHook    func(context.Context) error
 	transactionCommit       func(context.Context, *sql.Conn) error
 }
 
@@ -311,7 +312,6 @@ func NewDuckLakeEngine(opts DuckLakeOptions) (*DuckLakeEngine, error) {
 		_ = engine.Close()
 		return nil, err
 	}
-	engine.startServiceIndexRebuild()
 	return engine, nil
 }
 
@@ -927,20 +927,65 @@ func (e *DuckLakeEngine) ServiceLastSeen(ctx context.Context, params QueryParams
 		e.diagnostics.finished("service_discovery", time.Since(started), retErr)
 		release()
 	}()
+	unfiltered := startRebuild && params.Service == "" && params.TaggedServices == nil
+	ownsRebuild := false
 	if startRebuild {
-		e.startServiceIndexRebuild()
+		if unfiltered {
+			var done <-chan struct{}
+			ownsRebuild, done = e.claimServiceIndexRebuild()
+			if !ownsRebuild && done != nil {
+				select {
+				case <-done:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				if snapshot, _, valid := e.serviceIndex.snapshot(); valid {
+					result := make(map[string]time.Time, len(snapshot))
+					for service, lastSeen := range snapshot {
+						if params.MatchesService(service) {
+							result[service] = lastSeen
+						}
+					}
+					return result, nil
+				}
+			} else if !ownsRebuild {
+				if snapshot, _, valid := e.serviceIndex.snapshot(); valid {
+					result := make(map[string]time.Time, len(snapshot))
+					for service, lastSeen := range snapshot {
+						if params.MatchesService(service) {
+							result[service] = lastSeen
+						}
+					}
+					return result, nil
+				}
+			}
+		} else {
+			e.startServiceIndexRebuild()
+		}
 	}
 
 	seen, err = e.serviceLastSeenExact(ctx, params)
-	if err == nil && startRebuild && params.Service == "" && params.TaggedServices == nil {
-		// Use the initiating exact fallback as the rebuild scan. The read lease
-		// keeps writes and maintenance out until the snapshot is durable.
-		_ = e.publishExactServiceIndexRebuild(ctx, seen)
+	if ownsRebuild {
+		rebuildErr := err
+		if rebuildErr == nil {
+			// Use the initiating exact fallback as the sole full rebuild scan.
+			rebuildErr = e.publishExactServiceIndexRebuild(ctx, seen)
+		}
+		e.finishServiceIndexRebuild()
+		e.recordServiceIndexRebuild(rebuildErr)
+		if rebuildErr != nil {
+			e.startServiceIndexRebuild()
+		}
 	}
 	return seen, err
 }
 
 func (e *DuckLakeEngine) serviceLastSeenExact(ctx context.Context, params QueryParams) (map[string]time.Time, error) {
+	if e.serviceDiscoveryHook != nil {
+		if err := e.serviceDiscoveryHook(ctx); err != nil {
+			return nil, err
+		}
+	}
 	var parts []string
 	var args []any
 	for _, sig := range allSignals {

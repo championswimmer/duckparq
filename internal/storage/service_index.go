@@ -59,6 +59,7 @@ type serviceLastSeenIndex struct {
 	rebuildGroup sync.WaitGroup
 	startMu      sync.Mutex
 	rebuilding   bool
+	rebuildDone  chan struct{}
 	fileBytes    atomic.Int64
 	snapshotHits atomic.Uint64
 	fallbacks    atomic.Uint64
@@ -426,24 +427,12 @@ func (e *DuckLakeEngine) serviceMaximaExact(ctx context.Context, q interface {
 }
 
 func (e *DuckLakeEngine) startServiceIndexRebuild() {
-	e.serviceIndex.startMu.Lock()
-	if e.serviceIndex.rebuilding {
-		e.serviceIndex.startMu.Unlock()
+	owner, _ := e.claimServiceIndexRebuild()
+	if !owner {
 		return
 	}
-	e.serviceIndex.rebuilding = true
-	e.serviceIndex.rebuildGroup.Add(1)
+
 	ctx := e.serviceIndex.rebuildCtx
-	e.serviceIndex.startMu.Unlock()
-
-	e.serviceIndex.mu.RLock()
-	valid := e.serviceIndex.valid
-	e.serviceIndex.mu.RUnlock()
-	if valid {
-		e.finishServiceIndexRebuild()
-		return
-	}
-
 	go func() {
 		defer e.finishServiceIndexRebuild()
 		lease, err := e.acquireOperation(ctx, "service_index_rebuild")
@@ -461,9 +450,34 @@ func (e *DuckLakeEngine) startServiceIndexRebuild() {
 	}()
 }
 
+func (e *DuckLakeEngine) claimServiceIndexRebuild() (bool, <-chan struct{}) {
+	e.serviceIndex.startMu.Lock()
+	e.serviceIndex.mu.RLock()
+	valid := e.serviceIndex.valid
+	e.serviceIndex.mu.RUnlock()
+	if valid {
+		e.serviceIndex.startMu.Unlock()
+		return false, nil
+	}
+	if e.serviceIndex.rebuilding {
+		done := e.serviceIndex.rebuildDone
+		e.serviceIndex.startMu.Unlock()
+		return false, done
+	}
+	e.serviceIndex.rebuilding = true
+	e.serviceIndex.rebuildDone = make(chan struct{})
+	e.serviceIndex.rebuildGroup.Add(1)
+	done := e.serviceIndex.rebuildDone
+	e.serviceIndex.startMu.Unlock()
+	return true, done
+}
+
 func (e *DuckLakeEngine) finishServiceIndexRebuild() {
 	e.serviceIndex.startMu.Lock()
 	e.serviceIndex.rebuilding = false
+	done := e.serviceIndex.rebuildDone
+	e.serviceIndex.rebuildDone = nil
+	close(done)
 	e.serviceIndex.startMu.Unlock()
 	e.serviceIndex.rebuildGroup.Done()
 }

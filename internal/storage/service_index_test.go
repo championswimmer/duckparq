@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -375,8 +376,15 @@ func TestServiceIndexRebuildReadLeaseCoexistsWithExactFallback(t *testing.T) {
 			return ctx.Err()
 		}
 	}
+	var rebuildScans atomic.Int64
 	engine.serviceIndexScanHook = func() error {
-		return errors.New("rebuild attempted a duplicate scan")
+		rebuildScans.Add(1)
+		return nil
+	}
+	var discoveryScans atomic.Int64
+	engine.serviceDiscoveryHook = func(context.Context) error {
+		discoveryScans.Add(1)
+		return nil
 	}
 	result := make(chan struct {
 		seen map[string]time.Time
@@ -418,20 +426,30 @@ func TestServiceIndexRebuildReadLeaseCoexistsWithExactFallback(t *testing.T) {
 			err  error
 		}{seen, err}
 	}()
+	time.Sleep(20 * time.Millisecond)
+	if got := rebuildScans.Load(); got != 0 {
+		t.Fatalf("background scan started before release: %d", got)
+	}
+	if got := discoveryScans.Load(); got != 1 {
+		t.Fatalf("filtered exact scans = %d, want 1", got)
+	}
+	close(releaseRebuild)
 	select {
 	case got := <-allResult:
 		if got.err != nil || len(got.seen) != 2 ||
 			!got.seen["fallback"].Equal(now) || !got.seen["other"].Equal(now) {
-			t.Fatalf("unfiltered exact fallback while rebuild blocked = %v, %v", got.seen, got.err)
+			t.Fatalf("coalesced unfiltered result = %v, %v", got.seen, got.err)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("unfiltered exact fallback waited for blocked rebuild")
+		t.Fatal("coalesced unfiltered request did not finish")
 	}
-	close(releaseRebuild)
 	waitForServiceIndex(t, engine)
 	diag := engine.Diagnostics().ServiceIndex
 	if diag.Rebuilds != 1 || diag.RebuildErrs != 0 || diag.Fallbacks != 2 {
 		t.Fatalf("fallback/rebuild coalescing = %+v", diag)
+	}
+	if rebuildScans.Load() != 1 || discoveryScans.Load() != 1 {
+		t.Fatalf("duplicate scans: rebuild=%d discovery=%d", rebuildScans.Load(), discoveryScans.Load())
 	}
 }
 
