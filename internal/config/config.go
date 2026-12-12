@@ -26,6 +26,10 @@ type Config struct {
 	BufferMaxRecords      int
 	CORSAllowedOrigins    []string
 	Retention             time.Duration
+	CompactionInterval    time.Duration
+	CompactionMinFiles    int
+	CompactionMaxFileSize int64
+	CompactionMaxFiles    int
 	S3                    S3Config
 }
 
@@ -98,6 +102,10 @@ func LoadFromEnv() Config {
 		BufferMaxRecords:      envInt("DUCKPARQ_BUFFER_MAX_RECORDS", 100000),
 		CORSAllowedOrigins:    loadCORSAllowedOrigins(),
 		Retention:             envNonNegativeDuration("DUCKPARQ_RETENTION", 720*time.Hour),
+		CompactionInterval:    envNonNegativeDuration("DUCKPARQ_COMPACTION_INTERVAL", 6*time.Hour),
+		CompactionMinFiles:    envPositiveInt("DUCKPARQ_COMPACTION_MIN_FILES", 8),
+		CompactionMaxFileSize: envPositiveInt64("DUCKPARQ_COMPACTION_MAX_FILE_SIZE", 4096),
+		CompactionMaxFiles:    envPositiveInt("DUCKPARQ_COMPACTION_MAX_FILES", 64),
 		S3: S3Config{
 			Endpoint:        firstEnv("DUCKPARQ_S3_ENDPOINT", "AWS_ENDPOINT_URL", "ENDPOINT"),
 			Bucket:          firstEnv("DUCKPARQ_S3_BUCKET", "AWS_S3_BUCKET", "BUCKET"),
@@ -133,6 +141,26 @@ func envDuration(key string, def time.Duration) time.Duration {
 		}
 	}
 	return def
+}
+
+func envPositiveInt(key string, def int) int {
+	value := envInt(key, def)
+	if value <= 0 {
+		return def
+	}
+	return value
+}
+
+func envPositiveInt64(key string, def int64) int64 {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return def
+	}
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || value <= 0 {
+		return def
+	}
+	return value
 }
 
 func envNonNegativeDuration(key string, def time.Duration) time.Duration {

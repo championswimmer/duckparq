@@ -26,20 +26,26 @@ const (
 	defaultSnapshotExpireAge     = 24 * time.Hour
 	DefaultDuckDBReadConcurrency = 2
 	maxDuckDBReadConcurrency     = 8
+	defaultCompactionMinFiles    = 8
+	defaultCompactionMaxFileSize = 4096
+	defaultCompactionMaxFiles    = 64
 )
 
 // DuckLakeOptions configures a DuckLakeEngine backed by a local DuckLake catalog
 // and day-partitioned Parquet data files on local disk or S3-compatible storage.
 type DuckLakeOptions struct {
-	CatalogPath        string
-	DataPath           string
-	S3                 config.S3Config
-	ExtensionDir       string
-	Retention          time.Duration
-	SnapshotExpireAge  time.Duration
-	CatalogBackupStore ObjectStore
-	CatalogBackupKey   string
-	NowFunc            func() time.Time
+	CatalogPath           string
+	DataPath              string
+	S3                    config.S3Config
+	ExtensionDir          string
+	Retention             time.Duration
+	SnapshotExpireAge     time.Duration
+	CatalogBackupStore    ObjectStore
+	CatalogBackupKey      string
+	NowFunc               func() time.Time
+	CompactionMinFiles    int
+	CompactionMaxFileSize int64
+	CompactionMaxFiles    int
 	// MaxConcurrentReads bounds simultaneous DuckDB reads. Non-positive values
 	// use DefaultDuckDBReadConcurrency and values above the hard cap are clamped.
 	MaxConcurrentReads int
@@ -56,6 +62,24 @@ type MaintenanceReport struct {
 	FilesCleaned     int64
 	CatalogBackedUp  bool
 	CatalogBackupKey string
+}
+
+type CompactionReport struct {
+	TablesChecked   int
+	TablesCompacted int
+	FilesConsidered int64
+	BytesConsidered int64
+	FilesMerged     int64
+	FilesCreated    int64
+	BytesMerged     int64
+	BytesCreated    int64
+	Elapsed         time.Duration
+	AdmissionWait   time.Duration
+}
+
+type duckLakeFile struct {
+	path string
+	size int64
 }
 
 // DuckLakeEngine implements Engine and periodic lakehouse
@@ -81,6 +105,9 @@ type DuckLakeEngine struct {
 	catalogBackupStore      ObjectStore
 	catalogBackupKey        string
 	nowFunc                 func() time.Time
+	compactionMinFiles      int
+	compactionMaxFileSize   int64
+	compactionMaxFiles      int
 	nextLogSequence         uint64
 	diagnostics             engineDiagnosticState
 	appenderClose           func(context.Context, *duckdb.Appender) error
@@ -276,27 +303,42 @@ func NewDuckLakeEngine(opts DuckLakeOptions) (*DuckLakeEngine, error) {
 	if nowFunc == nil {
 		nowFunc = func() time.Time { return time.Now().UTC() }
 	}
+	compactionMinFiles := opts.CompactionMinFiles
+	if compactionMinFiles <= 0 {
+		compactionMinFiles = defaultCompactionMinFiles
+	}
+	compactionMaxFileSize := opts.CompactionMaxFileSize
+	if compactionMaxFileSize <= 0 {
+		compactionMaxFileSize = defaultCompactionMaxFileSize
+	}
+	compactionMaxFiles := opts.CompactionMaxFiles
+	if compactionMaxFiles <= 0 {
+		compactionMaxFiles = defaultCompactionMaxFiles
+	}
 
 	engine := &DuckLakeEngine{
-		admission:          newLakeAdmission(readConcurrency),
-		db:                 db,
-		connector:          connector,
-		openPool:           openDuckDBPool,
-		connectionSetup:    connectionSetup,
-		maxOpenConnections: readConcurrency,
-		catalogPath:        actualCatalogPath,
-		dataPath:           dataPath,
-		tempDataDir:        tempDataDir,
-		tempCatalogDir:     tempCatalogDir,
-		isMemory:           isMemory,
-		attachSQL:          attachSQL,
-		s3Ready:            s3Ready,
-		retention:          retention,
-		snapshotExpireAge:  snapshotExpireAge,
-		catalogBackupStore: opts.CatalogBackupStore,
-		catalogBackupKey:   backupKey,
-		nowFunc:            nowFunc,
-		diagnostics:        newEngineDiagnosticState(),
+		admission:             newLakeAdmission(readConcurrency),
+		db:                    db,
+		connector:             connector,
+		openPool:              openDuckDBPool,
+		connectionSetup:       connectionSetup,
+		maxOpenConnections:    readConcurrency,
+		catalogPath:           actualCatalogPath,
+		dataPath:              dataPath,
+		tempDataDir:           tempDataDir,
+		tempCatalogDir:        tempCatalogDir,
+		isMemory:              isMemory,
+		attachSQL:             attachSQL,
+		s3Ready:               s3Ready,
+		retention:             retention,
+		snapshotExpireAge:     snapshotExpireAge,
+		catalogBackupStore:    opts.CatalogBackupStore,
+		catalogBackupKey:      backupKey,
+		nowFunc:               nowFunc,
+		compactionMinFiles:    compactionMinFiles,
+		compactionMaxFileSize: compactionMaxFileSize,
+		compactionMaxFiles:    compactionMaxFiles,
+		diagnostics:           newEngineDiagnosticState(),
 	}
 
 	hadTelemetry, err := engine.telemetryTablesPresent(ctx)
@@ -1655,6 +1697,131 @@ func queryLakeRows[T any](
 	return out, nil
 }
 
+// RunCompaction merges small DuckLake data files without retention pruning,
+// snapshot expiration, cleanup, or catalog backup.
+func (e *DuckLakeEngine) RunCompaction(ctx context.Context) (report CompactionReport, retErr error) {
+	totalStart := time.Now()
+	lease, err := e.acquireOperationForCompaction(ctx)
+	if err != nil {
+		return report, err
+	}
+	report.AdmissionWait = time.Since(totalStart)
+	defer func() {
+		lease.finish(retErr)
+		if retErr == nil {
+			e.diagnostics.recordSuccess("compaction")
+		}
+		report.Elapsed = time.Since(totalStart)
+	}()
+
+	conn, err := e.databaseMust().Conn(ctx)
+	if err != nil {
+		return report, fmt.Errorf("acquire duckdb conn for compaction: %w", contextOrError(ctx, err))
+	}
+	defer func() { _ = conn.Close() }()
+
+	for _, sig := range allSignals {
+		spec := signalSpecs[sig]
+		report.TablesChecked++
+
+		before, err := e.listDuckLakeFiles(ctx, conn, spec.table)
+		if err != nil {
+			return report, fmt.Errorf("list lake.%s files for compaction: %w", spec.table, err)
+		}
+		var candidateFiles, candidateBytes int64
+		for _, file := range before {
+			if file.size < e.compactionMaxFileSize {
+				candidateFiles++
+				candidateBytes += file.size
+			}
+		}
+		report.FilesConsidered += candidateFiles
+		report.BytesConsidered += candidateBytes
+		if candidateFiles < int64(e.compactionMinFiles) {
+			continue
+		}
+
+		callSQL := fmt.Sprintf(
+			"CALL ducklake_merge_adjacent_files('lake', '%s', max_file_size => %d, max_compacted_files => %d)",
+			spec.table, e.compactionMaxFileSize, e.compactionMaxFiles,
+		)
+		merged, err := e.callFileMaintenanceProc(ctx, conn, callSQL)
+		if err != nil {
+			return report, fmt.Errorf("ducklake compact lake.%s: %w", spec.table, err)
+		}
+		if merged.processed == 0 {
+			continue
+		}
+
+		after, err := e.listDuckLakeFiles(ctx, conn, spec.table)
+		if err != nil {
+			return report, fmt.Errorf("list lake.%s files after compaction: %w", spec.table, err)
+		}
+		removedBytes, createdBytes := changedDuckLakeFileBytes(before, after)
+		report.TablesCompacted++
+		report.FilesMerged += merged.processed
+		report.FilesCreated += merged.created
+		report.BytesMerged += removedBytes
+		report.BytesCreated += createdBytes
+	}
+	return report, nil
+}
+
+func (e *DuckLakeEngine) acquireOperationForCompaction(ctx context.Context) (*operationLease, error) {
+	lease, err := e.acquireOperation(ctx, "compaction")
+	if err != nil {
+		return nil, err
+	}
+	return lease, nil
+}
+
+func (e *DuckLakeEngine) listDuckLakeFiles(ctx context.Context, conn *sql.Conn, table string) ([]duckLakeFile, error) {
+	querySQL := fmt.Sprintf(
+		"SELECT DISTINCT data_file, data_file_size_bytes FROM ducklake_list_files('lake', '%s') WHERE delete_file IS NULL",
+		table,
+	)
+	rows, err := conn.QueryContext(ctx, querySQL)
+	if err != nil {
+		return nil, contextOrError(ctx, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	files := make([]duckLakeFile, 0)
+	for rows.Next() {
+		var file duckLakeFile
+		if err := rows.Scan(&file.path, &file.size); err != nil {
+			return nil, contextOrError(ctx, err)
+		}
+		files = append(files, file)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, contextOrError(ctx, err)
+	}
+	return files, nil
+}
+
+func changedDuckLakeFileBytes(before, after []duckLakeFile) (removed, created int64) {
+	beforeByPath := make(map[string]int64, len(before))
+	afterByPath := make(map[string]int64, len(after))
+	for _, file := range before {
+		beforeByPath[file.path] = file.size
+	}
+	for _, file := range after {
+		afterByPath[file.path] = file.size
+	}
+	for path, size := range beforeByPath {
+		if _, ok := afterByPath[path]; !ok {
+			removed += size
+		}
+	}
+	for path, size := range afterByPath {
+		if _, ok := beforeByPath[path]; !ok {
+			created += size
+		}
+	}
+	return removed, created
+}
+
 // RunMaintenance executes retention pruning, delete-file rewrites, small-file
 // compaction, snapshot expiration, physical file cleanup, and optional catalog backup.
 func (e *DuckLakeEngine) RunMaintenance(ctx context.Context, now time.Time) (MaintenanceReport, error) {
@@ -1742,13 +1909,13 @@ func (e *DuckLakeEngine) runMaintenanceExclusive(ctx context.Context, nowUTC tim
 	if err != nil {
 		return report, "", fmt.Errorf("ducklake rewrite data files: %w", err)
 	}
-	report.FilesRewritten = rewritten
+	report.FilesRewritten = rewritten.processed
 
 	merged, err := e.callFileMaintenanceProc(ctx, conn, "CALL ducklake_merge_adjacent_files('lake')")
 	if err != nil {
 		return report, "", fmt.Errorf("ducklake merge adjacent files: %w", err)
 	}
-	report.FilesMerged = merged
+	report.FilesMerged = merged.processed
 
 	expireCutoff := nowUTC.Add(-e.snapshotExpireAge).Truncate(time.Microsecond)
 	expireSQL := fmt.Sprintf("CALL ducklake_expire_snapshots('lake', older_than => %s)", formatTimestampLiteral(expireCutoff))
@@ -1780,29 +1947,35 @@ func (e *DuckLakeEngine) runMaintenanceExclusive(ctx context.Context, nowUTC tim
 	return report, backupTmpPath, nil
 }
 
-func (e *DuckLakeEngine) callFileMaintenanceProc(ctx context.Context, conn *sql.Conn, callSQL string) (int64, error) {
+type fileMaintenanceResult struct {
+	processed int64
+	created   int64
+}
+
+func (e *DuckLakeEngine) callFileMaintenanceProc(ctx context.Context, conn *sql.Conn, callSQL string) (fileMaintenanceResult, error) {
 	rows, err := conn.QueryContext(ctx, callSQL)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return 0, ctxErr
+			return fileMaintenanceResult{}, ctxErr
 		}
-		return 0, err
+		return fileMaintenanceResult{}, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	var totalProcessed int64
+	var total fileMaintenanceResult
 	for rows.Next() {
 		var schemaName, tableName string
 		var processed, created int64
 		if err := rows.Scan(&schemaName, &tableName, &processed, &created); err != nil {
-			return 0, contextOrError(ctx, err)
+			return fileMaintenanceResult{}, contextOrError(ctx, err)
 		}
-		totalProcessed += processed
+		total.processed += processed
+		total.created += created
 	}
 	if err := rows.Err(); err != nil {
-		return 0, contextOrError(ctx, err)
+		return fileMaintenanceResult{}, contextOrError(ctx, err)
 	}
-	return totalProcessed, nil
+	return total, nil
 }
 
 func countQueryRows(ctx context.Context, conn *sql.Conn, querySQL string) (int64, error) {

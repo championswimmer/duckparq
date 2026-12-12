@@ -139,6 +139,10 @@ See [docs/mcp.md](docs/mcp.md) for Codex and agy setup, the stdio proxy (`duckpa
 | `DUCKPARQ_FLUSH_INTERVAL` | `1m` | In-memory buffer flush cadence to DuckLake |
 | `DUCKPARQ_FLUSH_MAX_BATCH` | `5000` | Max records buffered before immediate flush |
 | `DUCKPARQ_RETENTION` | `720h` (`30d`) | Retention window for daily DuckLake maintenance (`0` disables retention pruning) |
+| `DUCKPARQ_COMPACTION_INTERVAL` | `6h` | UTC-aligned merge-only DuckLake compaction cadence (`0` disables; use `12h` for lower write amplification) |
+| `DUCKPARQ_COMPACTION_MIN_FILES` | `8` | Minimum small files in a table before a compaction pass is attempted |
+| `DUCKPARQ_COMPACTION_MAX_FILE_SIZE` | `4096` | Largest input file considered small enough to compact, in bytes |
+| `DUCKPARQ_COMPACTION_MAX_FILES` | `64` | Maximum candidate file groups considered per table during one bounded pass |
 | `DUCKPARQ_S3_ENDPOINT` | `""` | S3-compatible endpoint (Tigris, R2, MinIO) |
 | `DUCKPARQ_S3_BUCKET` | `""` | Target bucket name |
 | `DUCKPARQ_S3_REGION` | `auto` | S3 region |

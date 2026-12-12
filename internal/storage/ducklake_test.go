@@ -88,6 +88,78 @@ func TestNextDailyMaintenanceTime(t *testing.T) {
 	}
 }
 
+func TestNextCompactionTime(t *testing.T) {
+	now := time.Date(2026, 3, 15, 6, 0, 0, 0, time.UTC)
+	if got, want := NextCompactionTime(now, 6*time.Hour), time.Date(2026, 3, 15, 12, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Fatalf("NextCompactionTime(exact) = %v, want %v", got, want)
+	}
+	late := time.Date(2026, 3, 15, 23, 59, 0, 0, time.UTC)
+	if got, want := NextCompactionTime(late, 6*time.Hour), time.Date(2026, 3, 16, 6, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Fatalf("NextCompactionTime(late) = %v, want %v", got, want)
+	}
+}
+
+func TestDuckLakeRunCompactionThresholdAndReport(t *testing.T) {
+	ctx := t.Context()
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:           filepath.Join(t.TempDir(), "catalog.ducklake"),
+		DataPath:              filepath.Join(t.TempDir(), "data"),
+		CompactionMinFiles:    4,
+		CompactionMaxFileSize: 1 << 20,
+		CompactionMaxFiles:    8,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	ts := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	for i := range 3 {
+		if err := engine.InsertMetrics(ctx, []ingest.MetricPoint{{
+			Name: "requests", ServiceName: "api", Type: "gauge",
+			Timestamp: ts.Add(time.Duration(i) * time.Minute), Value: float64(i),
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err := engine.RunCompaction(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.FilesMerged != 0 || report.FilesConsidered != 3 {
+		t.Fatalf("below-threshold report = %+v", report)
+	}
+
+	for i := 3; i < 8; i++ {
+		if err := engine.InsertMetrics(ctx, []ingest.MetricPoint{{
+			Name: "requests", ServiceName: "api", Type: "gauge",
+			Timestamp: ts.Add(time.Duration(i) * time.Minute), Value: float64(i),
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err = engine.RunCompaction(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.TablesChecked != 3 || report.TablesCompacted != 1 ||
+		report.FilesMerged == 0 || report.FilesCreated == 0 ||
+		report.BytesMerged == 0 || report.BytesCreated == 0 {
+		t.Fatalf("compaction report = %+v", report)
+	}
+	metrics, err := engine.QueryMetrics(ctx, QueryParams{Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(metrics) != 8 {
+		t.Fatalf("metrics after compaction = %d, want 8", len(metrics))
+	}
+	operation := engine.Diagnostics().Operations["compaction"]
+	if operation.Acquisitions != 2 || operation.Errors != 0 || operation.LastSuccessAt == nil {
+		t.Fatalf("compaction diagnostics = %+v", operation)
+	}
+}
+
 func TestBuildS3SecretSQL(t *testing.T) {
 	sqlStr, err := BuildS3SecretSQL(config.S3Config{
 		Endpoint:        "http://127.0.0.1:9000/",

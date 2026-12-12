@@ -245,6 +245,68 @@ func TestFlushWaitsForReadAndWriterHasPriority(t *testing.T) {
 	}
 }
 
+func TestCompactionBlocksConcurrentIngest(t *testing.T) {
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        ":memory:",
+		MaxConcurrentReads: 1,
+		CompactionMinFiles: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	for i := range 4 {
+		if err := engine.InsertMetrics(t.Context(), []ingest.MetricPoint{{
+			Name: "requests", ServiceName: "api", Type: "gauge",
+			Timestamp: time.Now().UTC().Add(time.Duration(i) * time.Second), Value: float64(i),
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	paused, err := engine.admission.acquireRead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	compactionDone := make(chan error, 1)
+	go func() {
+		_, err := engine.RunCompaction(t.Context())
+		compactionDone <- err
+	}()
+	waitForAdmission(t, engine.admission, func() bool {
+		return engine.admission.waitingExclusives == 1
+	})
+
+	ingestDone := make(chan error, 1)
+	go func() {
+		ingestDone <- engine.InsertLogs(t.Context(), []ingest.LogRecord{{
+			Timestamp: time.Now().UTC(), ServiceName: "api", Body: "after-compaction",
+		}})
+	}()
+	waitForAdmission(t, engine.admission, func() bool {
+		return engine.admission.waitingWriters == 1
+	})
+	select {
+	case err := <-compactionDone:
+		t.Fatalf("compaction completed while read was active: %v", err)
+	default:
+	}
+	select {
+	case err := <-ingestDone:
+		t.Fatalf("ingest completed while compaction was queued: %v", err)
+	default:
+	}
+
+	paused()
+	if err := <-compactionDone; err != nil {
+		t.Fatalf("RunCompaction: %v", err)
+	}
+	if err := <-ingestDone; err != nil {
+		t.Fatalf("InsertLogs: %v", err)
+	}
+}
+
 func TestCanceledAppenderFinalizationKeepsAdmissionUntilDrain(t *testing.T) {
 	engine, err := NewDuckLakeEngine(DuckLakeOptions{
 		CatalogPath:        ":memory:",

@@ -26,6 +26,10 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	t.Setenv("DUCKPARQ_BUFFER_MAX_RECORDS", "")
 	t.Setenv("DUCKPARQ_CORS_ALLOWED_ORIGINS", "")
 	t.Setenv("DUCKPARQ_RETENTION", "")
+	t.Setenv("DUCKPARQ_COMPACTION_INTERVAL", "")
+	t.Setenv("DUCKPARQ_COMPACTION_MIN_FILES", "")
+	t.Setenv("DUCKPARQ_COMPACTION_MAX_FILE_SIZE", "")
+	t.Setenv("DUCKPARQ_COMPACTION_MAX_FILES", "")
 
 	cfg := LoadFromEnv()
 	if cfg.HTTPAddr != ":8080" {
@@ -67,8 +71,34 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	if cfg.Retention != 720*time.Hour {
 		t.Fatalf("expected 720h retention, got %v", cfg.Retention)
 	}
+	if cfg.CompactionInterval != 6*time.Hour ||
+		cfg.CompactionMinFiles != 8 ||
+		cfg.CompactionMaxFileSize != 4096 ||
+		cfg.CompactionMaxFiles != 64 {
+		t.Fatalf("unexpected compaction defaults: %+v", cfg)
+	}
 	if cfg.S3.Region != "auto" {
 		t.Fatalf("expected default region auto, got %q", cfg.S3.Region)
+	}
+}
+
+func TestLoadFromEnvCompaction(t *testing.T) {
+	t.Setenv("DUCKPARQ_COMPACTION_INTERVAL", "12h")
+	t.Setenv("DUCKPARQ_COMPACTION_MIN_FILES", "16")
+	t.Setenv("DUCKPARQ_COMPACTION_MAX_FILE_SIZE", "4096")
+	t.Setenv("DUCKPARQ_COMPACTION_MAX_FILES", "32")
+	cfg := LoadFromEnv()
+	if cfg.CompactionInterval != 12*time.Hour ||
+		cfg.CompactionMinFiles != 16 ||
+		cfg.CompactionMaxFileSize != 4096 ||
+		cfg.CompactionMaxFiles != 32 {
+		t.Fatalf("custom compaction config = %+v", cfg)
+	}
+
+	t.Setenv("DUCKPARQ_COMPACTION_INTERVAL", "0")
+	cfg = LoadFromEnv()
+	if cfg.CompactionInterval != 0 {
+		t.Fatalf("disabled compaction interval = %v, want 0", cfg.CompactionInterval)
 	}
 }
 
