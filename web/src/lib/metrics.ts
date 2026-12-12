@@ -100,6 +100,9 @@ export const DEFAULT_METRIC_LOCATION: MetricLocation = {
 };
 
 export const METRIC_URL_KEYS = [
+  "metric_q",
+  // Legacy key from share links written before fuzzy search; read as a search
+  // and cleared whenever the URL is rewritten.
   "metric_prefix",
   "metric",
   "metric_kind",
@@ -144,7 +147,7 @@ export function readMetricLocation(
     .filter((filter): filter is MetricDimensionFilter => filter !== null)
     .slice(0, 3);
   return {
-    search: params.get("metric_prefix")?.trim() ?? "",
+    search: params.get("metric_q")?.trim() || params.get("metric_prefix")?.trim() || "",
     metric: params.get("metric")?.trim() ?? "",
     kind: (params.get("metric_kind") as MetricKind) || "",
     type: params.get("metric_type") ?? "",
@@ -163,7 +166,7 @@ export function readMetricLocation(
 
 export function writeMetricLocation(params: URLSearchParams, location: MetricLocation) {
   for (const key of METRIC_URL_KEYS) params.delete(key);
-  if (location.search.trim()) params.set("metric_prefix", location.search.trim());
+  if (location.search.trim()) params.set("metric_q", location.search.trim());
   if (location.metric) {
     params.set("metric", location.metric);
     params.set("metric_kind", location.kind);
@@ -251,7 +254,7 @@ export function buildMetricDiscoveryURL(
   const params = new URLSearchParams(tagQuery);
   params.set("start", location.start);
   params.set("end", location.end);
-  if (location.search.trim()) params.set("prefix", location.search.trim());
+  if (location.search.trim()) params.set("q", location.search.trim());
   if (location.service) params.set("service", location.service);
   params.set("limit", "100");
   if (cursor) params.set("cursor", cursor);

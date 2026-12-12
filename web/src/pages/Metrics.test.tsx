@@ -257,16 +257,16 @@ describe("metric URL and contract helpers", () => {
 });
 
 describe("Metrics", () => {
-  it("finds by prefix, passes global tags, and picks operation defaults for each metric kind", async () => {
+  it("finds by search, passes global tags, and picks operation defaults for each metric kind", async () => {
     const user = userEvent.setup();
     render(<Harness tagQuery="tag=environment:prod&tag=region:eu" />);
     await screen.findByRole("button", { name: /queue\.depth/ });
 
-    await user.type(screen.getByLabelText("Metric name or prefix"), "http.");
+    await user.type(screen.getByLabelText("Search metrics"), "http.");
     await user.click(screen.getByRole("button", { name: "Find metrics" }));
     await waitFor(() => {
       const discovery = vi.mocked(fetch).mock.calls.find(
-        ([url]) => String(url).includes("/discover") && new URL(String(url), "http://test").searchParams.get("prefix") === "http.",
+        ([url]) => String(url).includes("/discover") && new URL(String(url), "http://test").searchParams.get("q") === "http.",
       );
       const parsed = new URL(String(discovery?.[0]), "http://test");
       expect(parsed.searchParams.getAll("tag")).toEqual(["environment:prod", "region:eu"]);
@@ -280,6 +280,71 @@ describe("Metrics", () => {
     expect((await screen.findByLabelText("Operation") as HTMLSelectElement).value).toBe("histogram_p95");
     await user.click(screen.getByRole("button", { name: /legacy\.duration/ }));
     expect((await screen.findByLabelText("Operation") as HTMLSelectElement).value).toBe("weighted_mean");
+  });
+
+  it("searches as you type with a debounce, ranks matches, and highlights words", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await screen.findByRole("button", { name: /queue\.depth/ });
+    const discoveryQueries = () => vi.mocked(fetch).mock.calls
+      .filter(([url]) => String(url).includes("/metrics/discover"))
+      .map(([url]) => new URL(String(url), "http://test").searchParams.get("q"));
+    expect(discoveryQueries()).toEqual([null]);
+
+    const input = screen.getByLabelText("Search metrics");
+    expect(input.getAttribute("placeholder")).toBe("http request");
+    await user.type(input, "server http");
+    // Typing alone, without Enter, applies the search once the debounce settles.
+    await waitFor(() => expect(discoveryQueries()).toContain("server http"), { timeout: 2000 });
+    expect(discoveryQueries().filter((q) => q !== null && q !== "server http")).toEqual([]);
+    expect(screen.getByTestId("metric-url").textContent).toContain("metric_q=server+http");
+
+    const list = await screen.findByLabelText("Discovered metrics");
+    const marks = Array.from(list.querySelectorAll("mark")).map((mark) => mark.textContent);
+    expect(marks).toContain("http");
+    expect(marks).toContain("server");
+    // Mocked response order is queue, requests, latency; ranking puts the
+    // name that starts with a token and is shorter first.
+    const order = within(list).getAllByRole("button").map((button) => button.textContent ?? "");
+    expect(order[0]).toMatch(/^http\.server\.duration/);
+    expect(order[1]).toMatch(/^http\.server\.requests/);
+    expect(screen.getByText(/metric shapes/).getAttribute("aria-live")).toBe("polite");
+  });
+
+  it("does not wipe the selected metric when the debounced search is unchanged", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(await screen.findByRole("button", { name: /queue\.depth/ }));
+    await screen.findByLabelText("Operation");
+    const input = screen.getByLabelText("Search metrics");
+    await user.type(input, "  ");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(screen.getByTestId("metric-url").textContent).toContain("metric=queue.depth");
+    expect(screen.getByLabelText("Operation")).toBeTruthy();
+  });
+
+  it("applies an Enter submit immediately and cancels the pending debounce", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await screen.findByRole("button", { name: /queue\.depth/ });
+    const input = screen.getByLabelText("Search metrics");
+    await user.type(input, "queue{Enter}");
+    expect(screen.getByTestId("metric-url").textContent).toContain("metric_q=queue");
+    const before = vi.mocked(fetch).mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const discoveries = vi.mocked(fetch).mock.calls.slice(before)
+      .filter(([url]) => String(url).includes("/metrics/discover"));
+    expect(discoveries).toHaveLength(0);
+  });
+
+  it("keeps a trailing space typed between words", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await screen.findByRole("button", { name: /queue\.depth/ });
+    const input = screen.getByLabelText("Search metrics") as HTMLInputElement;
+    await user.type(input, "http ");
+    await waitFor(() => expect(screen.getByTestId("metric-url").textContent).toContain("metric_q=http"));
+    expect(input.value).toBe("http ");
   });
 
   it("queries a route-grouped p95 with service and dimension selections", async () => {

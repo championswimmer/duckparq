@@ -403,3 +403,40 @@ func (p *Plan) Resolve(reg tags.Snapshot) error {
 	}
 	return nil
 }
+
+// Metric name search limits shared by the REST parser and its tests.
+const (
+	MaxSearchBytes  = 512
+	MaxSearchTokens = 8
+)
+
+// SearchTokens normalizes a fuzzy metric-name search string: it is trimmed,
+// lowercased and split on runs of Unicode whitespace, and empty and duplicate
+// tokens are dropped (first occurrence wins, order is preserved). A metric name
+// matches when every token is a case-insensitive substring of it. Tokens are
+// deliberately not split on punctuation. Empty input yields no tokens.
+func SearchTokens(raw string) ([]string, error) {
+	if len(raw) > MaxSearchBytes {
+		return nil, fmt.Errorf("search too long: at most %d bytes", MaxSearchBytes)
+	}
+	fields := strings.Fields(strings.ToLower(raw))
+	tokens := make([]string, 0, len(fields))
+	seen := make(map[string]struct{}, len(fields))
+	for _, field := range fields {
+		if _, dup := seen[field]; dup {
+			continue
+		}
+		seen[field] = struct{}{}
+		if !ValidName(field) {
+			return nil, errors.New("invalid search")
+		}
+		tokens = append(tokens, field)
+	}
+	if len(tokens) > MaxSearchTokens {
+		return nil, fmt.Errorf("too many search words: at most %d", MaxSearchTokens)
+	}
+	if len(tokens) == 0 {
+		return nil, nil
+	}
+	return tokens, nil
+}

@@ -239,6 +239,7 @@ type discoverMetricsInput struct {
 	End         Instant  `json:"end,omitempty" jsonschema:"Window end in UTC: RFC3339 or Unix seconds. Defaults to now."`
 	Name        string   `json:"name,omitempty" jsonschema:"Exact metric name. Mutually exclusive with prefix."`
 	Prefix      string   `json:"prefix,omitempty" jsonschema:"Metric name prefix, for example http. or system.cpu."`
+	Search      string   `json:"search,omitempty" jsonschema:"Fuzzy name search: whitespace-separated words, each must appear (case-insensitive) somewhere in the metric name, e.g. 'http request' matches http.server.request. Combines with prefix."`
 	Service     string   `json:"service,omitempty" jsonschema:"Exact service name (see list_services)."`
 	Tags        []string `json:"tags,omitempty" jsonschema:"Global service-tag filters, each 'axis:value'; several are ANDed."`
 	MetricType  string   `json:"metric_type,omitempty" jsonschema:"Filter by metric kind: gauge, rate, sum, delta_counter, cumulative_counter, histogram, exponential_histogram or summary."`
@@ -393,6 +394,7 @@ var toolDiscover = toolDef[discoverMetricsInput]{
 		}
 		setIf(q, "name", in.Name)
 		setIf(q, "prefix", in.Prefix)
+		setIf(q, "q", in.Search)
 		setIf(q, "service", in.Service)
 		addTags(q, in.Tags)
 		setIf(q, "metric_type", in.MetricType)

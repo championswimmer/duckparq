@@ -99,6 +99,19 @@ func parseMetricDiscoveryParams(q url.Values) (storage.MetricDiscoveryParams, er
 		return storage.MetricDiscoveryParams{}, errors.New("name and prefix are mutually exclusive")
 	}
 
+	search := q.Get("q")
+	searchAlias := q.Get("search")
+	if q.Has("q") && q.Has("search") && search != searchAlias {
+		return storage.MetricDiscoveryParams{}, errors.New("q and search disagree")
+	}
+	if !q.Has("q") {
+		search = searchAlias
+	}
+	tokens, err := aggregate.SearchTokens(search)
+	if err != nil {
+		return storage.MetricDiscoveryParams{}, err
+	}
+
 	metricType, err := aggregate.CanonicalMetricType(q.Get("metric_type"), q.Get("type"))
 	if err != nil {
 		return storage.MetricDiscoveryParams{}, err
@@ -129,6 +142,7 @@ func parseMetricDiscoveryParams(q url.Values) (storage.MetricDiscoveryParams, er
 	return storage.MetricDiscoveryParams{
 		Name:                   name,
 		Prefix:                 prefix,
+		Search:                 tokens,
 		Service:                q.Get("service"),
 		MetricType:             metricType,
 		Unit:                   unit,

@@ -1302,6 +1302,10 @@ func metricDiscoveryWhere(params MetricDiscoveryParams) ([]string, []any) {
 		conditions = append(conditions, "starts_with(name, ?)")
 		args = append(args, params.Prefix)
 	}
+	for _, token := range params.Search {
+		conditions = append(conditions, "strpos(lower(name), ?) > 0")
+		args = append(args, strings.ToLower(token))
+	}
 	switch params.MetricType {
 	case "gauge":
 		conditions = append(conditions, "type = 'gauge'", `coalesce(json_extract_string(attributes, '$."dd.metric_type"'), '') <> 'rate'`)

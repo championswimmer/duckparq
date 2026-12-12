@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,5 +151,84 @@ func TestMetricDiscoveryAPIMapsCancellationAndRowLimit(t *testing.T) {
 				t.Fatalf("status = %d, want %d: %s", rec.Code, test.status, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestParseMetricDiscoveryParamsSearch(t *testing.T) {
+	window := "start=2026-12-11T05:00:00Z&end=2026-12-11T06:00:00Z"
+	parse := func(extra string) (storage.MetricDiscoveryParams, error) {
+		values, err := url.ParseQuery(window + extra)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return parseMetricDiscoveryParams(values)
+	}
+	for _, tc := range []struct {
+		name    string
+		extra   string
+		want    []string
+		wantErr string
+	}{
+		{name: "absent"},
+		{name: "empty", extra: "&q="},
+		{name: "whitespace only", extra: "&q=%20%20"},
+		{name: "q", extra: "&q=HTTP%20%20Request%20http", want: []string{"http", "request"}},
+		{name: "plus encoded", extra: "&q=http+request", want: []string{"http", "request"}},
+		{name: "search alias", extra: "&search=http%20request", want: []string{"http", "request"}},
+		{name: "agree", extra: "&q=http&search=http", want: []string{"http"}},
+		{name: "q empty alias set", extra: "&q=&search=http", wantErr: "q and search disagree"},
+		{name: "disagree", extra: "&q=http&search=rpc", wantErr: "q and search disagree"},
+		{name: "invalid token", extra: "&q=http%20bad%24", wantErr: "invalid search"},
+		{name: "too many", extra: "&q=a+b+c+d+e+f+g+h+i", wantErr: "too many search words"},
+		{name: "too long", extra: "&q=" + strings.Repeat("a", 513), wantErr: "search too long"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			params, err := parse(tc.extra)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(params.Search, tc.want) {
+				t.Fatalf("Search = %q, want %q", params.Search, tc.want)
+			}
+		})
+	}
+	params, err := parse("&q=request&prefix=http.")
+	if err != nil || params.Prefix != "http." || !slices.Equal(params.Search, []string{"request"}) {
+		t.Fatalf("q must compose with prefix: %+v, %v", params, err)
+	}
+	if _, err := parse("&q=request&name=http.server.request"); err != nil {
+		t.Fatalf("q must compose with name: %v", err)
+	}
+	if _, err := parse("&q=request&name=a&prefix=b"); err == nil {
+		t.Fatal("name and prefix must stay mutually exclusive")
+	}
+}
+
+func TestMetricDiscoveryAPISearchEndpoint(t *testing.T) {
+	engine := storage.NewMemoryStubEngine()
+	now := time.Date(2026, 12, 11, 6, 0, 0, 0, time.UTC)
+	if err := engine.FlushBatch(t.Context(), ingest.Batch{Metrics: []ingest.MetricPoint{
+		{Name: "http.server.request", ServiceName: "api", Type: "gauge", Timestamp: now},
+		{Name: "rpc.server.duration", ServiceName: "api", Type: "gauge", Timestamp: now},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	api := NewAPI(engine, false, testRegistry(t))
+	base := "/api/v1/metrics/discover?start=" + url.QueryEscape(now.Add(-time.Second).Format(time.RFC3339)) +
+		"&end=" + url.QueryEscape(now.Add(time.Minute).Format(time.RFC3339))
+	rec := doQuery(t, api.HandleMetricDiscovery, base+"&q=SERVER%20http")
+	var result storage.MetricDiscoveryResult
+	mustUnmarshal(t, rec.Body.Bytes(), &result)
+	if rec.Code != http.StatusOK || len(result.Metrics) != 1 || result.Metrics[0].Name != "http.server.request" {
+		t.Fatalf("search = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := doQuery(t, api.HandleMetricDiscovery, base+"&q=bad%24"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid search = %d", rec.Code)
 	}
 }

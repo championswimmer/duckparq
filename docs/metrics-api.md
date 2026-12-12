@@ -6,7 +6,7 @@
 the metric explorer. It requires an explicit absolute time range:
 
 ```http
-GET /api/v1/metrics/discover?start=2026-12-11T05:00:00Z&end=2026-12-11T06:00:00Z&prefix=http.&service=orders&tag=environment:prod&metric_type=cumulative_counter&unit=request
+GET /api/v1/metrics/discover?start=2026-12-11T05:00:00Z&end=2026-12-11T06:00:00Z&q=http%20request&service=orders&tag=environment:prod&metric_type=cumulative_counter&unit=request
 Authorization: Bearer <session-token>
 ```
 
@@ -21,6 +21,7 @@ Selectors use the same metric field names as `POST /api/v1/query`:
 | --- | --- |
 | `name` | Exact metric name; mutually exclusive with `prefix`. |
 | `prefix` | Name prefix. `name_prefix` is accepted as an alias. |
+| `q` | Fuzzy word search over metric names (see below). `search` is accepted as an alias. |
 | `service` | Exact service name. |
 | `tag` | Repeatable global service tag filter in `axis:value` form. Multiple axes are ANDed. |
 | `metric_type` | `gauge`, `rate`, `sum`, `delta_counter`, `cumulative_counter`, `histogram`, `exponential_histogram`, or `summary`. `type` is accepted as an alias. |
@@ -29,6 +30,32 @@ Selectors use the same metric field names as `POST /api/v1/query`:
 | `monotonic` | Exact `true` or `false`. |
 | `limit` | Page size from 1 through 100 (default 100). |
 | `cursor` | Opaque `next_cursor` value from the previous page. |
+
+### Fuzzy search
+
+`q` takes loose, whitespace-separated words, in the style of Datadog and
+SigNoz. The raw string is trimmed, lowercased and split on runs of Unicode
+whitespace; empty and duplicate words are dropped. A metric name matches when
+**every** word is a case-insensitive **substring** of the name, in any order.
+Words are not split on `.`, `_`, `-`, `/` or `:`, so `server.req` is matched
+literally. An empty or whitespace-only `q` applies no filter.
+
+| `q` | `http.server.request` | `http.client.request.duration` | `rpc.server.duration` |
+| --- | --- | --- | --- |
+| `http request` | match | match | no |
+| `HTTP Req` | match | match | no |
+| `request http` | match | match | no |
+| `server` | match | no | match |
+| `server.req` | match | no | no |
+| `http.request` | no | no | no |
+
+Each word must use the metric-name character set, there may be at most 8
+distinct words, and `q` is at most 512 bytes; otherwise the endpoint returns
+400. `q` is ANDed with every other selector, including `prefix` and `name`
+(`name` and `prefix` stay mutually exclusive). If both `q` and `search` are
+present they must agree. Matching is pushed into the DuckLake query, so it
+narrows the scanned rows before the row limit applies. Results keep the stable
+lexicographic order and cursor; relevance ranking is left to clients.
 
 A request for repeated global tags such as
 `tag=environment:prod&tag=region:us-east` resolves services before querying

@@ -343,6 +343,14 @@ func TestE2EMCPDiscoverLogsTraceAndMetricsAgreeWithAPI(t *testing.T) {
 				t.Fatalf("discovery missing metric or unit: %s", env.Data)
 			}
 
+			// 2b. fuzzy word search through MCP matches the REST call.
+			env = c.ok(t, "discover_metrics", with(map[string]any{"search": "DEPTH queue"}))
+			sameJSON(t, "discover_metrics search", decodeData(t, env),
+				h.directJSON(t, "GET", "/api/v1/metrics/discover?"+q("&q=DEPTH%20queue"), nil))
+			if !strings.Contains(string(env.Data), "checkout.queue.depth") {
+				t.Fatalf("search discovery missing metric: %s", env.Data)
+			}
+
 			// 3. filter logs by service and time; find the error linked to the trace.
 			env = c.ok(t, "search_logs", with(map[string]any{"service": "checkout", "severity": "ERROR"}))
 			sameJSON(t, "search_logs", decodeData(t, env),

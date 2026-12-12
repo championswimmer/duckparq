@@ -30,10 +30,12 @@ import {
   type MetricTimeseriesResponse,
   metricWindow,
 } from "../lib/metrics";
+import { highlightRanges, rankMetrics, searchTokens } from "../lib/metricSearch";
 import { fetchServices, type ServiceDetail } from "../lib/tags";
 
 const fieldClass = "dp-input min-w-0";
 const secondaryButton = "dp-btn-secondary";
+const SEARCH_DEBOUNCE_MS = 250;
 
 interface Props {
   location: MetricLocation;
@@ -63,6 +65,10 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
   const [queryError, setQueryError] = useState<MetricRequestError | null>(null);
   const [revision, setRevision] = useState(0);
   const [copied, setCopied] = useState(false);
+  const searchRef = useRef(location.search);
+  const searchTimer = useRef<number | null>(null);
+  const latest = useRef({ location, onLocationChange });
+  latest.current = { location, onLocationChange };
   const discoverySeq = useRef(0);
   const querySeq = useRef(0);
   const serviceSeq = useRef(0);
@@ -83,7 +89,40 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
     revision,
   ].join("\u0001");
 
-  useEffect(() => setSearch(location.search), [location.search]);
+  function cancelSearchTimer() {
+    if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
+    searchTimer.current = null;
+  }
+
+  // Apply a search to the location. Selection is only dropped when the applied
+  // value actually changes, so a debounce tick that changes nothing is a no-op.
+  function applySearch(value: string) {
+    const { location: current, onLocationChange: change } = latest.current;
+    const trimmed = value.trim();
+    if (trimmed === current.search) return;
+    change({ ...current, search: trimmed, metric: "", kind: "", operation: "" });
+  }
+
+  // Follow external changes (Reset, Clear search, shared links) without
+  // clobbering in-progress input such as a trailing space between words.
+  useEffect(() => {
+    if (searchRef.current.trim() === location.search) return;
+    cancelSearchTimer();
+    searchRef.current = location.search;
+    setSearch(location.search);
+  }, [location.search]);
+
+  useEffect(() => cancelSearchTimer, []);
+
+  function changeSearch(value: string) {
+    searchRef.current = value;
+    setSearch(value);
+    cancelSearchTimer();
+    searchTimer.current = window.setTimeout(() => {
+      searchTimer.current = null;
+      applySearch(searchRef.current);
+    }, SEARCH_DEBOUNCE_MS);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -143,6 +182,12 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
     return () => controller.abort();
   }, [tagQuery, revision]);
 
+  const searchWords = useMemo(() => searchTokens(location.search), [location.search]);
+  const rankedMetrics = useMemo(
+    () => rankMetrics(metrics, searchWords),
+    [metrics, searchWords],
+  );
+
   const selectedMetric = useMemo(
     () => metrics.find((metric) => locationMatchesMetric(location, metric)) ?? null,
     [metrics, location],
@@ -189,7 +234,8 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
 
   function submitSearch(event: FormEvent) {
     event.preventDefault();
-    onLocationChange({ ...location, search: search.trim(), metric: "", kind: "", operation: "" });
+    cancelSearchTimer();
+    applySearch(search);
   }
 
   function chooseRange(range: MetricRange) {
@@ -244,14 +290,14 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
         <form aria-label="Metric search" onSubmit={submitSearch}>
           <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-12">
             <label className="grid min-w-0 gap-1 text-xs text-dp-secondary lg:col-span-5">
-              Metric name or prefix
+              Search metrics
               <div className="relative min-w-0">
                 <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-dp-muted" />
                 <input
                   className={`${fieldClass} pl-8 font-mono`}
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="http.server.request"
+                  onChange={(event) => changeSearch(event.target.value)}
+                  placeholder="http request"
                   autoComplete="off"
                 />
               </div>
@@ -315,7 +361,7 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
         <aside className="min-w-0 border-b border-dp-subtle lg:border-r lg:border-b-0">
           <div className="border-b border-dp-subtle px-3 py-3">
             <h2 className="text-sm font-semibold text-dp-heading">Metric catalog</h2>
-            <p className="mt-0.5 font-mono text-[10px] text-dp-muted">
+            <p aria-live="polite" className="mt-0.5 font-mono text-[10px] text-dp-muted">
               {discoveryLoading ? "Searching…" : `${metrics.length} metric shapes`}
             </p>
           </div>
@@ -349,7 +395,7 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
             ) : hasNarrowing || location.range !== "1h" ? (
               <CompactState
                 title="No metrics match this range"
-                description="Try another prefix or a wider time range."
+                description="Try other search words or a wider time range."
                 action="Clear search"
                 onAction={() =>
                   onLocationChange({ ...location, search: "", service: "", metric: "" })
@@ -365,7 +411,7 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
             )
           ) : (
             <div className="max-h-[42rem] overflow-y-auto" aria-label="Discovered metrics">
-              {metrics.map((metric) => {
+              {rankedMetrics.map((metric) => {
                 const selected = locationMatchesMetric(location, metric);
                 return (
                   <button
@@ -378,7 +424,7 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
                     }`}
                   >
                     <span className="block truncate font-mono text-xs font-medium text-dp-heading">
-                      {metric.name}
+                      <HighlightedName name={metric.name} tokens={searchWords} />
                     </span>
                     <span className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-dp-secondary">
                       <span>{metric.kind}</span>
@@ -442,6 +488,24 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
       </div>
     </section>
   );
+}
+
+function HighlightedName({ name, tokens }: { name: string; tokens: string[] }) {
+  const ranges = highlightRanges(name, tokens);
+  if (ranges.length === 0) return <>{name}</>;
+  const parts: React.ReactNode[] = [];
+  let at = 0;
+  for (const [start, end] of ranges) {
+    if (start > at) parts.push(name.slice(at, start));
+    parts.push(
+      <mark key={start} className="rounded-sm bg-dp-butter-soft font-semibold text-dp-heading">
+        {name.slice(start, end)}
+      </mark>,
+    );
+    at = end;
+  }
+  if (at < name.length) parts.push(name.slice(at));
+  return <>{parts}</>;
 }
 
 function MetricConfiguration({

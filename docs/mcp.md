@@ -155,6 +155,12 @@ window is the last hour. Windows over 30 days are rejected, not clamped.
 | `search_traces` | Trace summaries by service, operation, error, duration | `GET /api/v1/traces/search` |
 | `get_trace` | One trace's ordered spans by 32-hex trace ID | `GET /api/v1/traces/{id}` |
 
+`discover_metrics` accepts `search` (REST `q`) for fuzzy name search: whitespace-separated words, each of which must
+appear case-insensitively somewhere in the metric name, in any order. For example `search: "http request"` matches
+`http.server.request` and `http.client.request.duration`. Words are not split on `.`, so `server.req` is a literal
+fragment. `search` combines with `prefix`, `service` and the other filters (all ANDed); results keep the stable
+name order and cursor.
+
 A typical flow: `list_services` → `discover_metrics` (pick name, type, unit) → `query_metrics`; and
 `search_logs` → copy `trace_id` → `get_trace`.
 

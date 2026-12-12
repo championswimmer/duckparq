@@ -199,6 +199,33 @@ func TestE2EMetricExplorerOTLPDatadogDiscoveryChartsAndReopen(t *testing.T) {
 						}},
 					},
 					{
+						Name: "http.server.request", Unit: "item",
+						Data: &metricspb.Metric_Gauge{Gauge: &metricspb.Gauge{
+							DataPoints: []*metricspb.NumberDataPoint{{
+								TimeUnixNano: uint64(start.UnixNano()),
+								Value:        &metricspb.NumberDataPoint_AsDouble{AsDouble: 1},
+							}},
+						}},
+					},
+					{
+						Name: "http.client.request.duration", Unit: "item",
+						Data: &metricspb.Metric_Gauge{Gauge: &metricspb.Gauge{
+							DataPoints: []*metricspb.NumberDataPoint{{
+								TimeUnixNano: uint64(start.UnixNano()),
+								Value:        &metricspb.NumberDataPoint_AsDouble{AsDouble: 1},
+							}},
+						}},
+					},
+					{
+						Name: "rpc.server.duration", Unit: "item",
+						Data: &metricspb.Metric_Gauge{Gauge: &metricspb.Gauge{
+							DataPoints: []*metricspb.NumberDataPoint{{
+								TimeUnixNano: uint64(start.UnixNano()),
+								Value:        &metricspb.NumberDataPoint_AsDouble{AsDouble: 1},
+							}},
+						}},
+					},
+					{
 						Name: "explorer.otlp.requests", Unit: "request",
 						Data: &metricspb.Metric_Sum{Sum: &metricspb.Sum{
 							AggregationTemporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE,
@@ -383,6 +410,47 @@ func assertMetricExplorerAPI(
 	latency := byName["explorer.otlp.latency"]
 	if !slices.Equal(latency.DimensionValues["http.route"], []string{"/fast", "/slow"}) {
 		t.Fatalf("latency routes = %v", latency.DimensionValues["http.route"])
+	}
+
+	discoveredNames := func(query string) []string {
+		t.Helper()
+		status, raw := phase.request(t, http.MethodGet, fmt.Sprintf(
+			"/api/v1/metrics/discover?start=%s&end=%s&%s",
+			start.Add(-time.Second).Format(time.RFC3339), end.Format(time.RFC3339), query,
+		), nil, nil, cookies...)
+		if status != http.StatusOK {
+			t.Fatalf("discovery %q = %d: %s", query, status, raw)
+		}
+		var found storage.MetricDiscoveryResult
+		if err := json.Unmarshal(raw, &found); err != nil {
+			t.Fatal(err)
+		}
+		names := make([]string, 0, len(found.Metrics))
+		for _, metric := range found.Metrics {
+			names = append(names, metric.Name)
+		}
+		return names
+	}
+	httpRequest := []string{"http.client.request.duration", "http.server.request"}
+	for _, query := range []string{"q=http%20request", "q=request%20http", "search=HTTP+Req", "q=HTTP%20request&prefix=http."} {
+		if got := discoveredNames(query); !slices.Equal(got, httpRequest) {
+			t.Fatalf("%s names = %v, want %v", query, got, httpRequest)
+		}
+	}
+	if got := discoveredNames("q=HTTP"); !slices.Equal(got, httpRequest) {
+		t.Fatalf("q=HTTP names = %v, want %v", got, httpRequest)
+	}
+	if got := discoveredNames("q=server%20duration"); !slices.Equal(got, []string{"rpc.server.duration"}) {
+		t.Fatalf("q=server duration names = %v", got)
+	}
+	if got := discoveredNames("q=http.request"); len(got) != 0 {
+		t.Fatalf("q=http.request names = %v, want none (literal substring)", got)
+	}
+	if status, _ := phase.request(t, http.MethodGet, fmt.Sprintf(
+		"/api/v1/metrics/discover?start=%s&end=%s&q=100%%25",
+		start.Add(-time.Second).Format(time.RFC3339), end.Format(time.RFC3339),
+	), nil, nil, cookies...); status != http.StatusBadRequest {
+		t.Fatalf("invalid search status = %d, want 400", status)
 	}
 
 	gauge := queryMetricTimeseries(t, phase, cookies, aggregate.Spec{
