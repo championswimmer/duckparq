@@ -672,6 +672,93 @@ func TestPoolResetOpenFailureLeavesExplicitTerminalError(t *testing.T) {
 	}
 }
 
+func TestQueuedAdmissionsRecheckTerminalPoolState(t *testing.T) {
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        ":memory:",
+		MaxConcurrentReads: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	tests := []struct {
+		name    string
+		block   func(context.Context) (func(), error)
+		acquire func(context.Context) (func(), error)
+		waiting func(*lakeAdmission) bool
+	}{
+		{
+			name:  "read",
+			block: engine.admission.acquireRead,
+			acquire: func(ctx context.Context) (func(), error) {
+				_, release, err := engine.beginRead(ctx)
+				return release, err
+			},
+			waiting: func(a *lakeAdmission) bool { return a.waitingReaders == 1 },
+		},
+		{
+			name:    "write",
+			block:   engine.admission.acquireRead,
+			acquire: engine.beginWrite,
+			waiting: func(a *lakeAdmission) bool { return a.waitingWriters == 1 },
+		},
+		{
+			name:    "exclusive",
+			block:   engine.admission.acquireRead,
+			acquire: engine.beginExclusive,
+			waiting: func(a *lakeAdmission) bool { return a.waitingExclusives == 1 },
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			releaseBlock, err := test.block(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			result := make(chan error, 1)
+			go func() {
+				release, err := test.acquire(ctx)
+				if release != nil {
+					release()
+				}
+				result <- err
+			}()
+			waitForAdmission(t, engine.admission, func() bool {
+				return test.waiting(engine.admission)
+			})
+
+			terminalErr := errors.New("injected terminal " + test.name)
+			engine.poolMu.Lock()
+			engine.poolErr = terminalErr
+			engine.poolMu.Unlock()
+			releaseBlock()
+
+			select {
+			case err := <-result:
+				if !errors.Is(err, terminalErr) {
+					t.Fatalf("queued admission error = %v, want terminal state", err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("queued admission did not wake after terminal state")
+			}
+			engine.admission.mu.Lock()
+			if engine.admission.readers != 0 || engine.admission.writer || engine.admission.exclusive {
+				state := fmt.Sprintf("readers=%d writer=%v exclusive=%v",
+					engine.admission.readers, engine.admission.writer, engine.admission.exclusive)
+				engine.admission.mu.Unlock()
+				t.Fatalf("admission leaked after terminal failure (%s)", state)
+			}
+			engine.admission.mu.Unlock()
+			engine.poolMu.Lock()
+			engine.poolErr = nil
+			engine.poolMu.Unlock()
+		})
+	}
+}
+
 func BenchmarkDuckLakeConcurrentReadCapacity(b *testing.B) {
 	for _, readers := range []int{1, 2, 4} {
 		b.Run(fmt.Sprintf("readers-%d", readers), func(b *testing.B) {

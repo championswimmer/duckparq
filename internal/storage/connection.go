@@ -29,6 +29,11 @@ func (e *DuckLakeEngine) beginRead(ctx context.Context) (context.Context, func()
 		cancel()
 		return nil, nil, err
 	}
+	if err := e.poolStateError(); err != nil {
+		release()
+		cancel()
+		return nil, nil, err
+	}
 	return readCtx, func() {
 		release()
 		cancel()
@@ -39,21 +44,45 @@ func (e *DuckLakeEngine) beginWrite(ctx context.Context) (func(), error) {
 	if err := e.poolStateError(); err != nil {
 		return nil, err
 	}
-	return e.admission.acquireWrite(ctx)
+	release, err := e.admission.acquireWrite(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.poolStateError(); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }
 
 func (e *DuckLakeEngine) beginExclusive(ctx context.Context) (func(), error) {
 	if err := e.poolStateError(); err != nil {
 		return nil, err
 	}
-	return e.admission.acquireExclusive(ctx)
+	release, err := e.admission.acquireExclusive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.poolStateError(); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }
 
 func (e *DuckLakeEngine) beginOperation(ctx context.Context) (func(), error) {
 	if err := e.poolStateError(); err != nil {
 		return nil, err
 	}
-	return e.admission.acquireOperation(ctx)
+	release, err := e.admission.acquireOperation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.poolStateError(); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }
 
 func contextOrError(ctx context.Context, err error) error {
