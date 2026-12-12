@@ -124,6 +124,65 @@ func TestServiceIndexIncrementalExactFiltersAndReopen(t *testing.T) {
 	}
 }
 
+func TestServiceIndexZeroTimestampDirectInsertReopenAndRebuild(t *testing.T) {
+	engine, catalog := newLocalServiceIndexEngine(t, 0)
+	zero := time.Time{}
+	if err := engine.InsertSpans(t.Context(), []ingest.Span{{
+		TraceID: "zero-span", SpanID: "zero-span", ServiceName: "zero-service",
+		Name: "zero", StartTime: zero, EndTime: zero, DurationMs: 0,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	seen, err := engine.ServiceLastSeen(t.Context(), QueryParams{})
+	if err != nil || len(seen) != 1 || !seen["zero-service"].Equal(zero.Truncate(time.Microsecond)) {
+		t.Fatalf("direct insert zero timestamp = %v, %v", seen, err)
+	}
+	exact, err := engine.serviceLastSeenExact(t.Context(), QueryParams{})
+	if err != nil || !mapsEqualTimes(exact, seen) {
+		t.Fatalf("direct insert indexed/exact mismatch: indexed=%v exact=%v err=%v", seen, exact, err)
+	}
+
+	if err := engine.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopen := func() *DuckLakeEngine {
+		t.Helper()
+		reopened, err := NewDuckLakeEngine(DuckLakeOptions{
+			CatalogPath: catalog,
+			DataPath:    filepath.Join(filepath.Dir(catalog), "data"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reopened
+	}
+
+	reopened := reopen()
+	seen, err = reopened.ServiceLastSeen(t.Context(), QueryParams{})
+	if err != nil || len(seen) != 1 || !seen["zero-service"].Equal(zero.Truncate(time.Microsecond)) {
+		_ = reopened.Close()
+		t.Fatalf("reopened zero timestamp = %v, %v", seen, err)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Remove(catalog + ".service-index.json"); err != nil {
+		t.Fatal(err)
+	}
+	rebuilt := reopen()
+	t.Cleanup(func() { _ = rebuilt.Close() })
+	fallback, err := rebuilt.ServiceLastSeen(t.Context(), QueryParams{})
+	if err != nil || len(fallback) != 1 || !fallback["zero-service"].Equal(zero.Truncate(time.Microsecond)) {
+		t.Fatalf("rebuild fallback zero timestamp = %v, %v", fallback, err)
+	}
+	waitForServiceIndex(t, rebuilt)
+	indexed, err := rebuilt.ServiceLastSeen(t.Context(), QueryParams{})
+	if err != nil || !mapsEqualTimes(indexed, fallback) {
+		t.Fatalf("rebuilt indexed/exact mismatch: indexed=%v fallback=%v err=%v", indexed, fallback, err)
+	}
+}
+
 func TestServiceIndexRollbackStaleRebuildAndEmptyTags(t *testing.T) {
 	engine, catalog := newLocalServiceIndexEngine(t, 0)
 	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
