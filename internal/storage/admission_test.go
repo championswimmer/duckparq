@@ -90,7 +90,7 @@ func TestCanceledQueuedReadReturnsWithoutReleasingBlocker(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	result := make(chan error, 1)
 	go func() {
-		_, err := engine.ServiceLastSeen(ctx, QueryParams{})
+		_, err := engine.ServiceLastSeen(ctx, QueryParams{Start: time.Unix(1, 0)})
 		result <- err
 	}()
 	waitForAdmission(t, engine.admission, func() bool {
@@ -378,7 +378,7 @@ func TestMaintenanceBlocksNewWorkAndShutdownDrains(t *testing.T) {
 	})
 
 	queuedCtx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
-	_, err = engine.ServiceLastSeen(queuedCtx, QueryParams{})
+	_, err = engine.ServiceLastSeen(queuedCtx, QueryParams{Start: time.Unix(1, 0)})
 	cancel()
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("read during maintenance queue = %v, want deadline", err)

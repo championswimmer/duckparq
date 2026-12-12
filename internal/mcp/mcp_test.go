@@ -240,6 +240,8 @@ func mappingCases() []mapCase {
 		{name: "status", tool: "get_instance_status", args: map[string]any{}, method: "GET", path: "/api/v1/stats", query: url.Values{}},
 		{name: "services default window", tool: "list_services", args: map[string]any{}, method: "GET", path: "/api/v1/services",
 			query: url.Values{"start": {h1}, "end": {end}}},
+		{name: "services all time", tool: "list_services", args: map[string]any{"all_time": true, "tags": []string{"environment:prod"}},
+			method: "GET", path: "/api/v1/services", query: url.Values{"tag": {"environment:prod"}}},
 		{name: "services since+tags", tool: "list_services", args: map[string]any{"since": "7d", "tags": []string{"environment:prod", "team:core"}},
 			method: "GET", path: "/api/v1/services", query: url.Values{"start": {d7}, "end": {end}, "tag": {"environment:prod", "team:core"}}},
 		{name: "tags", tool: "list_tags", args: map[string]any{}, method: "GET", path: "/api/v1/tags", query: url.Values{}},
@@ -462,6 +464,7 @@ func TestWindowErrorsAreInvalidQuery(t *testing.T) {
 		t.Errorf("message = %q", e.Error.Message)
 	}
 	wantErr(t, callTool(t, cs, "list_services", map[string]any{"start": "2026-12-11T10:00:00Z", "end": "2026-12-11T09:00:00Z"}), KindInvalidQuery)
+	wantErr(t, callTool(t, cs, "list_services", map[string]any{"all_time": true, "since": "1h"}), KindInvalidQuery)
 	wantErr(t, callTool(t, cs, "query_metrics", map[string]any{"name": "x", "since": "400d"}), KindInvalidQuery)
 	if fb.count() != 0 {
 		t.Errorf("invalid windows reached the backend (%d requests)", fb.count())

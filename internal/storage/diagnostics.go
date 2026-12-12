@@ -19,8 +19,9 @@ type OperationDiagnostics struct {
 }
 
 type EngineDiagnostics struct {
-	Pool       diagnostics.PoolSnapshot        `json:"pool"`
-	Operations map[string]OperationDiagnostics `json:"operations"`
+	Pool         diagnostics.PoolSnapshot        `json:"pool"`
+	Operations   map[string]OperationDiagnostics `json:"operations"`
+	ServiceIndex ServiceIndexDiagnostics         `json:"service_index"`
 }
 
 type operationTotals struct {
@@ -90,6 +91,11 @@ func (s *engineDiagnosticState) recordOutcome(operation string, err error) {
 	s.mu.Unlock()
 }
 
+func (s *engineDiagnosticState) fastOperation(operation string) {
+	s.acquired(operation, 0)
+	s.finished(operation, 0, nil)
+}
+
 func (s *engineDiagnosticState) operationLocked(operation string) *operationTotals {
 	t := s.operations[operation]
 	if t == nil {
@@ -120,6 +126,7 @@ type operationLease struct {
 	engine    *DuckLakeEngine
 	operation string
 	acquired  time.Time
+	ctx       context.Context
 	release   func()
 	once      sync.Once
 }
@@ -136,11 +143,14 @@ func (e *DuckLakeEngine) acquireOperation(ctx context.Context, operation string)
 	start := time.Now()
 	var release func()
 	var err error
+	leaseCtx := ctx
 	switch operation {
 	case "flush":
 		release, err = e.beginWrite(ctx)
 	case "service_discovery":
 		_, release, err = e.beginRead(ctx)
+	case "service_index_rebuild":
+		leaseCtx, release, err = e.beginRead(ctx)
 	case "maintenance":
 		release, err = e.beginExclusive(ctx)
 	default:
@@ -151,7 +161,7 @@ func (e *DuckLakeEngine) acquireOperation(ctx context.Context, operation string)
 		return nil, err
 	}
 	e.diagnostics.acquired(operation, time.Since(start))
-	return &operationLease{engine: e, operation: operation, acquired: time.Now(), release: release}, nil
+	return &operationLease{engine: e, operation: operation, acquired: time.Now(), ctx: leaseCtx, release: release}, nil
 }
 
 func (e *DuckLakeEngine) PoolStats() diagnostics.PoolSnapshot {
@@ -166,7 +176,8 @@ func (e *DuckLakeEngine) PoolStats() diagnostics.PoolSnapshot {
 
 func (e *DuckLakeEngine) Diagnostics() EngineDiagnostics {
 	return EngineDiagnostics{
-		Pool:       e.PoolStats(),
-		Operations: e.diagnostics.snapshot(),
+		Pool:         e.PoolStats(),
+		Operations:   e.diagnostics.snapshot(),
+		ServiceIndex: e.serviceIndex.diagnostics(),
 	}
 }

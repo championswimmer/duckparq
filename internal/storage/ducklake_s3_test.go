@@ -1188,4 +1188,81 @@ func TestDuckLakeS3MaintenanceAndCatalogBackupRestore(t *testing.T) {
 	if got := s3.listCalls.Load(); got != 0 {
 		t.Fatalf("restored queries issued %d S3 LIST calls, want 0", got)
 	}
+	waitForServiceIndex(t, restoredEngine)
+	t.Logf("restored catalog service index diagnostics: %+v", restoredEngine.Diagnostics().ServiceIndex)
+	s3.resetCounters()
+	afterRebuild, err := restoredEngine.Services(ctx)
+	if err != nil || !reflect.DeepEqual(afterRebuild, []string{"active-svc"}) {
+		t.Fatalf("rebuilt restored Services = (%v, %v), want [active-svc]", afterRebuild, err)
+	}
+	if got := s3.counters(); got.GET != 0 || got.LIST != 0 {
+		t.Fatalf("rebuilt restored service index touched S3: %+v", got)
+	}
+}
+
+func TestDuckLakeS3RetentionDisabledMaintenanceIndexReopensWithoutTelemetryGET(t *testing.T) {
+	ctx := t.Context()
+	s3 := newMockS3Server(t, "ducklake-bucket")
+	s3Cfg := s3.s3Config("telemetry")
+	dir := t.TempDir()
+	catalog := filepath.Join(dir, "catalog.ducklake")
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:       catalog,
+		S3:                s3Cfg,
+		Retention:         0,
+		SnapshotExpireAge: time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	if err := engine.FlushBatch(ctx, ingest.Batch{
+		Spans: []ingest.Span{{
+			TraceID: "keep", SpanID: "keep", ServiceName: "s3-retained", Name: "op",
+			StartTime: now, EndTime: now.Add(time.Millisecond), DurationMs: 1,
+		}},
+		Metrics: []ingest.MetricPoint{{
+			Name: "requests", ServiceName: "s3-retained", Type: "sum", Timestamp: now, Value: 1,
+		}},
+		Logs: []ingest.LogRecord{{
+			Timestamp: now, ServiceName: "s3-retained", Body: "keep",
+		}},
+	}); err != nil {
+		_ = engine.Close()
+		t.Fatal(err)
+	}
+	if report, err := engine.RunMaintenance(ctx, now.Add(time.Hour)); err != nil {
+		_ = engine.Close()
+		t.Fatalf("RunMaintenance: %v (%+v)", err, report)
+	}
+	maintained := engine.Diagnostics().ServiceIndex
+	if !maintained.Valid || maintained.Services != 1 || maintained.Rebuilds != 0 {
+		_ = engine.Close()
+		t.Fatalf("post-maintenance index = %+v", maintained)
+	}
+	if err := engine.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath: catalog,
+		S3:          s3Cfg,
+		Retention:   0,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	after := reopened.Diagnostics().ServiceIndex
+	if !after.Valid || after.Rebuilds != 0 || after.Generation != maintained.Generation {
+		t.Fatalf("reopened index: maintained=%+v reopened=%+v", maintained, after)
+	}
+	s3.resetCounters()
+	seen, err := reopened.ServiceLastSeen(ctx, QueryParams{})
+	if err != nil || len(seen) != 1 || !seen["s3-retained"].Equal(now) {
+		t.Fatalf("retained service = %v, %v", seen, err)
+	}
+	if counters := s3.counters(); counters.GET != 0 || counters.LIST != 0 {
+		t.Fatalf("reopened valid index touched S3 telemetry: %+v", counters)
+	}
 }

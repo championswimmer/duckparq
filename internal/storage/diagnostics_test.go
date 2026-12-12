@@ -12,7 +12,7 @@ import (
 	"github.com/championswimmer/duckparq/internal/ingest"
 )
 
-func TestServiceLastSeenReportsAdmissionCancellationWithoutSQL(t *testing.T) {
+func TestServiceLastSeenIndexBypassesBlockedLakeAndBoundedReadIsCancellable(t *testing.T) {
 	engine, err := NewDuckLakeEngine(DuckLakeOptions{
 		CatalogPath:        filepath.Join(t.TempDir(), "catalog.ducklake"),
 		DataPath:           filepath.Join(t.TempDir(), "data"),
@@ -39,7 +39,7 @@ func TestServiceLastSeenReportsAdmissionCancellationWithoutSQL(t *testing.T) {
 	}
 	result := make(chan error, 1)
 	go func() {
-		_, err := engine.ServiceLastSeen(ctx, QueryParams{})
+		_, err := engine.ServiceLastSeen(ctx, QueryParams{Start: timeNow()})
 		result <- err
 	}()
 
@@ -75,6 +75,25 @@ func TestServiceLastSeenReportsAdmissionCancellationWithoutSQL(t *testing.T) {
 	read := engine.Diagnostics().Operations["read"]
 	if read.WaitDurationMS <= 0 || read.Cancellations != 1 || read.Acquisitions != 0 {
 		t.Fatalf("read admission diagnostics = %+v", read)
+	}
+	block, err = engine.admission.acquireRead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexResult := make(chan error, 1)
+	go func() {
+		_, err := engine.ServiceLastSeen(t.Context(), QueryParams{})
+		indexResult <- err
+	}()
+	select {
+	case err := <-indexResult:
+		block()
+		if err != nil {
+			t.Fatalf("unbounded index lookup: %v", err)
+		}
+	case <-time.After(100 * time.Millisecond):
+		block()
+		t.Fatal("unbounded index lookup waited for unrelated DuckDB work")
 	}
 }
 
@@ -122,6 +141,7 @@ func TestMaintenanceReportsBlockedAndInitialAdmissionCancellation(t *testing.T) 
 	if operation.WaitDurationMS <= 0 {
 		t.Fatalf("maintenance wait duration = %f, want nonzero", operation.WaitDurationMS)
 	}
+
 }
 
 func TestDuckLakeReportsFlushAndMaintenanceTiming(t *testing.T) {

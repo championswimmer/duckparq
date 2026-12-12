@@ -166,7 +166,7 @@ window is the last hour. Windows over 30 days are rejected, not clamped.
 | Tool | Purpose | REST route |
 | --- | --- | --- |
 | `get_instance_status` | Connection check and ingest counters | `GET /api/v1/stats` |
-| `list_services` | Services seen in the window, with tags | `GET /api/v1/services` |
+| `list_services` | Services seen in the window, or all retained services with `all_time=true`, with tags | `GET /api/v1/services` |
 | `list_tags` | Service-tag axes and values | `GET /api/v1/tags` |
 | `discover_metrics` | Metric names with type, unit, services, dimensions, valid operations | `GET /api/v1/metrics/discover` |
 | `list_telemetry_names` | Metric/span/log names (last 7 days) | `GET /api/v1/query/names` |
