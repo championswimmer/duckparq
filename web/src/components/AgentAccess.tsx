@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -16,12 +16,7 @@ import {
   fetchAgentKeys,
   revokeAgentKey,
 } from "../lib/auth";
-import {
-  CopyButton,
-  MAX_KEY_NAME_LENGTH,
-  SnippetCard,
-  formatTimestamp,
-} from "./ConnectShared";
+import { CopyButton, MAX_KEY_NAME_LENGTH, formatTimestamp } from "./ConnectShared";
 
 export interface RevealedAgentKey {
   key: AgentKey;
@@ -223,11 +218,6 @@ export function AgentAccess({
   const keys = status?.keys ?? [];
   const activeKeyCount = keys.filter((k) => !k.revokedAt).length;
   const token = revealed?.token ?? KEY_PLACEHOLDER;
-
-  const claudeCodeSnippet = `claude mcp add --transport http duckparq ${origin}/mcp --header "Authorization: Bearer ${token}"`;
-  const stdioSnippet = `# Local stdio server (duckparq-mcp) talking to this instance over REST
-DUCKPARQ_URL=${origin}
-DUCKPARQ_AGENT_KEY=${token}`;
 
   return (
     <section className="space-y-4" aria-labelledby="agent-access-heading">
@@ -458,27 +448,149 @@ DUCKPARQ_AGENT_KEY=${token}`;
         </div>
       </div>
 
-      <p className="text-xs text-dp-secondary">
-        Snippets use <code className="font-mono text-dp-accent-ink">{origin}</code>
-        {revealed
-          ? ` and your newly created key "${revealed.key.name}".`
-          : ` with the placeholder ${KEY_PLACEHOLDER}; create a key above to fill it in.`}{" "}
-        Codex and agy setup is covered in{" "}
-        <code className="dp-code-chip">docs/mcp.md</code>.
-      </p>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <SnippetCard
-          title="Claude Code (remote MCP)"
-          subtitle="Register this instance as an HTTP MCP server with a bearer agent key"
-          code={claudeCodeSnippet}
-        />
-        <SnippetCard
-          title="stdio alternative"
-          subtitle="Run duckparq-mcp locally; it reads these env vars and calls the REST API"
-          code={stdioSnippet}
-        />
-      </div>
+      <McpSetupSnippets origin={origin} token={token} revealedName={revealed?.key.name ?? null} />
     </section>
+  );
+}
+
+type CodingAgentId = "claude" | "codex" | "opencode" | "antigravity" | "pi";
+
+interface CodingAgentSetup {
+  id: CodingAgentId;
+  label: string;
+  command: (origin: string, token: string) => string;
+  note: string;
+}
+
+const CODING_AGENTS: CodingAgentSetup[] = [
+  {
+    id: "claude",
+    label: "Claude Code",
+    command: (origin, token) =>
+      `claude mcp add --transport http duckparq ${origin}/mcp --header "Authorization: Bearer ${token}"`,
+    note: "Add --scope user to make it available in every project. Verify with claude mcp list.",
+  },
+  {
+    id: "codex",
+    label: "Codex",
+    command: (origin, token) =>
+      `export DUCKPARQ_AGENT_KEY=${token}\ncodex mcp add duckparq --url ${origin}/mcp --bearer-token-env-var DUCKPARQ_AGENT_KEY`,
+    note: "Codex reads the key from DUCKPARQ_AGENT_KEY at startup, so keep it set in your shell profile. Verify with codex mcp list.",
+  },
+  {
+    id: "opencode",
+    label: "OpenCode",
+    command: (origin, token) =>
+      `opencode mcp add duckparq --global --url ${origin}/mcp --header "Authorization=Bearer ${token}"`,
+    note: "Drop --global to write the project config instead. Verify with opencode mcp list.",
+  },
+  {
+    id: "antigravity",
+    label: "Antigravity",
+    command: (origin, token) =>
+      `agy mcp add --header "Authorization: Bearer ${token}" duckparq ${origin}/mcp`,
+    note: "Flags must come before the server name. Verify with agy mcp list.",
+  },
+  {
+    id: "pi",
+    label: "Pi",
+    command: (origin, token) =>
+      `pi mcp add duckparq --url ${origin}/mcp --header "Authorization=Bearer ${token}"`,
+    note: "Add -l to write .pi/mcp.json in the current project. Verify with pi mcp list.",
+  },
+];
+
+function McpSetupSnippets({
+  origin,
+  token,
+  revealedName,
+}: {
+  origin: string;
+  token: string;
+  revealedName: string | null;
+}) {
+  const [selected, setSelected] = useState<CodingAgentId>("claude");
+  const pillRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const agent = CODING_AGENTS.find((a) => a.id === selected) ?? CODING_AGENTS[0];
+  const command = agent.command(origin, token);
+
+  function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let next: number | null = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      next = (index + 1) % CODING_AGENTS.length;
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      next = (index - 1 + CODING_AGENTS.length) % CODING_AGENTS.length;
+    } else if (event.key === "Home") {
+      next = 0;
+    } else if (event.key === "End") {
+      next = CODING_AGENTS.length - 1;
+    }
+    if (next === null) return;
+    event.preventDefault();
+    setSelected(CODING_AGENTS[next].id);
+    pillRefs.current[next]?.focus();
+  }
+
+  return (
+    <div className="dp-card overflow-hidden" data-testid="mcp-setup">
+      <div className="space-y-3 border-b border-dp-subtle px-4 py-3">
+        <div>
+          <h3 className="text-sm font-semibold tracking-tight text-dp-heading">
+            Connect a coding agent
+          </h3>
+          <p className="mt-0.5 text-xs text-dp-secondary">
+            Registers <code className="font-mono text-dp-accent-ink">{origin}/mcp</code> as an
+            HTTP MCP server
+            {revealedName
+              ? ` using your new key "${revealedName}".`
+              : ` with the placeholder ${KEY_PLACEHOLDER}; create a key above to fill it in.`}
+          </p>
+        </div>
+        <div role="tablist" aria-label="Coding agent" className="flex flex-wrap gap-2">
+          {CODING_AGENTS.map((item, index) => {
+            const isSelected = item.id === selected;
+            return (
+              <button
+                key={item.id}
+                ref={(el) => {
+                  pillRefs.current[index] = el;
+                }}
+                id={`mcp-agent-tab-${item.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                aria-controls="mcp-agent-panel"
+                tabIndex={isSelected ? 0 : -1}
+                onClick={() => setSelected(item.id)}
+                onKeyDown={(event) => handleKeyDown(event, index)}
+                className={`rounded-full border px-3 py-1 text-xs transition duration-150 focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none ${
+                  isSelected
+                    ? "border-dp-nav-active-border bg-dp-nav-active font-medium text-dp-nav-active-ink"
+                    : "border-dp-default bg-dp-surface text-dp-secondary hover:border-dp-strong hover:text-dp-primary"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div
+        id="mcp-agent-panel"
+        role="tabpanel"
+        aria-labelledby={`mcp-agent-tab-${agent.id}`}
+      >
+        <div className="flex items-start gap-3 bg-dp-inset p-4">
+          <pre className="min-w-0 flex-1 overflow-x-auto font-mono text-xs leading-relaxed text-dp-primary">
+            <code>{command}</code>
+          </pre>
+          <CopyButton value={command} />
+        </div>
+        <p className="border-t border-dp-subtle px-4 py-2.5 text-xs text-dp-secondary">
+          {agent.note}
+        </p>
+      </div>
+    </div>
   );
 }

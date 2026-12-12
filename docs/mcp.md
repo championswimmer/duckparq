@@ -1,7 +1,7 @@
 # Duckparq MCP server
 
 Duckparq ships a **read-only [Model Context Protocol](https://modelcontextprotocol.io) server** so a local AI agent
-(Claude Code, Codex, agy, or any MCP client) can query your own Duckparq instance:
+(Claude Code, Codex, OpenCode, Antigravity, Pi, or any MCP client) can query your own Duckparq instance:
 
 > "Which checkout errors appeared in the last 30 minutes? Show me one failing trace and the request volume around it."
 
@@ -109,6 +109,28 @@ agy mcp add --header "Authorization: Bearer $DUCKPARQ_AGENT_KEY" duckparq https:
 
 stdio alternative: `agy mcp add -e DUCKPARQ_URL=https://duckparq.example.com -e DUCKPARQ_AGENT_KEY=dpqa_... duckparq duckparq-mcp`.
 Check with `agy mcp list`.
+
+### OpenCode
+
+```bash
+opencode mcp add duckparq --global --url https://duckparq.example.com/mcp \
+  --header "Authorization=Bearer $DUCKPARQ_AGENT_KEY"
+```
+
+Drop `--global` to write the project config instead. stdio alternative:
+`opencode mcp add duckparq --global --env DUCKPARQ_URL=https://duckparq.example.com --env DUCKPARQ_AGENT_KEY=dpqa_... -- duckparq-mcp`.
+Check with `opencode mcp list`.
+
+### Pi
+
+```bash
+pi mcp add duckparq --url https://duckparq.example.com/mcp --header "Authorization=Bearer $DUCKPARQ_AGENT_KEY"
+```
+
+This writes `~/.pi/agent/mcp.json` (add `-l` for the project's `.pi/mcp.json`). You can use
+`--bearer-token-env-var DUCKPARQ_AGENT_KEY` instead of a literal header. stdio alternative:
+`pi mcp add duckparq --env DUCKPARQ_URL=https://duckparq.example.com --env DUCKPARQ_AGENT_KEY=dpqa_... -- duckparq-mcp`.
+Check with `pi mcp list`.
 
 ### Any other client
 
