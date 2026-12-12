@@ -2,12 +2,284 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
+	"net/url"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+func assertConnectionPragmas(t *testing.T, conn *sql.Conn) {
+	t.Helper()
+	var foreignKeys, busyTimeout int
+	var journalMode string
+	if err := conn.QueryRowContext(t.Context(), "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
+		t.Fatalf("read foreign_keys: %v", err)
+	}
+	if err := conn.QueryRowContext(t.Context(), "PRAGMA busy_timeout").Scan(&busyTimeout); err != nil {
+		t.Fatalf("read busy_timeout: %v", err)
+	}
+	if err := conn.QueryRowContext(t.Context(), "PRAGMA journal_mode").Scan(&journalMode); err != nil {
+		t.Fatalf("read journal_mode: %v", err)
+	}
+	if foreignKeys != 1 || busyTimeout != sqliteBusyTimeoutMS || journalMode != "wal" {
+		t.Fatalf("connection pragmas = foreign_keys:%d busy_timeout:%d journal_mode:%s", foreignKeys, busyTimeout, journalMode)
+	}
+}
+
+func assertConcurrentRevocation(t *testing.T, verify, revoke func() error) {
+	t.Helper()
+	const workers = 4
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			for j := 0; j < 25; j++ {
+				err := verify()
+				if err != nil && !errors.Is(err, ErrInvalidCredentials) {
+					errs <- err
+					return
+				}
+			}
+		}()
+	}
+	close(start)
+	if err := revoke(); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if err := verify(); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("verify after revoke = %v", err)
+	}
+}
+
+func TestSQLiteStoreConfiguresEveryPhysicalConnection(t *testing.T) {
+	store, err := NewSQLiteStore(filepath.Join(t.TempDir(), "metadata.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	db := store.DB()
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
+
+	conns := make([]*sql.Conn, 4)
+	for i := range conns {
+		conns[i], err = db.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conns[i].Close()
+		assertConnectionPragmas(t, conns[i])
+
+		userID := fmt.Sprintf("pragma-user-%d", i)
+		if _, err := conns[i].ExecContext(t.Context(), `
+			INSERT INTO users(id, username, role, password_hash, created_at, updated_at)
+			VALUES (?, ?, 'admin', 'hash', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+			userID, userID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conns[i].ExecContext(t.Context(), `
+			INSERT INTO sessions(id, user_id, token_hash, expires_at, created_at)
+			VALUES (?, ?, ?, '2027-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+			"session-"+userID, userID, "token-"+userID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conns[i].ExecContext(t.Context(), "DELETE FROM users WHERE id=?", userID); err != nil {
+			t.Fatal(err)
+		}
+		var sessions int
+		if err := conns[i].QueryRowContext(t.Context(), "SELECT count(*) FROM sessions WHERE user_id=?", userID).Scan(&sessions); err != nil {
+			t.Fatal(err)
+		}
+		if sessions != 0 {
+			t.Fatalf("connection %d did not enforce foreign key cascade", i)
+		}
+	}
+	for _, conn := range conns {
+		if err := conn.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Discard every idle connection. Each verification below therefore checks a
+	// replacement opened by database/sql, not just the original pool member.
+	db.SetMaxIdleConns(0)
+	for i := 0; i < 4; i++ {
+		conn, err := db.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertConnectionPragmas(t, conn)
+		if err := conn.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSQLiteStoreKeepsOneConnectionForMemory(t *testing.T) {
+	for _, dsn := range []string{
+		":memory:",
+		":memory:?cache=shared",
+		"file::memory:?cache=shared",
+		"file:metadata?mode=memory&cache=shared",
+	} {
+		t.Run(dsn, func(t *testing.T) {
+			store, err := NewSQLiteStore(dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			if got := store.DB().Stats().MaxOpenConnections; got != 1 {
+				t.Fatalf("MaxOpenConnections = %d, want 1", got)
+			}
+			if _, err := store.DB().ExecContext(t.Context(), "CREATE TABLE pool_memory_test (id INTEGER)"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestConfigureSQLiteDSNRejectsConflictingPragmas(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "metadata.db")
+	conflicts := []string{
+		"_foreign_keys=off",
+		"_fk=0",
+		"_busy_timeout=1",
+		"_timeout=1",
+		"_journal_mode=DELETE",
+		"_journal=OFF",
+		"_pragma=foreign_keys%28off%29",
+		"_pragma=busy_timeout%3D1",
+		"_pragma=journal_mode%28MEMORY%29",
+		"_pragma=main.JOURNAL_MODE%3DWAL2",
+		"_pragma=FOREIGN_KEYS%3Doff",
+		"_fk=on&_pragma=busy_timeout%3D1",
+	}
+	for _, rawQuery := range conflicts {
+		t.Run(rawQuery, func(t *testing.T) {
+			_, err := NewSQLiteStore(path + "?" + rawQuery)
+			if err == nil || !strings.Contains(err.Error(), "reserved") {
+				t.Fatalf("NewSQLiteStore conflict = %v, want reserved-parameter error", err)
+			}
+		})
+	}
+
+	// Unrelated caller configuration remains supported, while our enforced
+	// settings are canonical regardless of the caller's parameter order.
+	store, err := NewSQLiteStore(path + "?_pragma=synchronous%28NORMAL%29")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	conn, err := store.DB().Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	assertConnectionPragmas(t, conn)
+	var synchronous int
+	if err := conn.QueryRowContext(t.Context(), "PRAGMA synchronous").Scan(&synchronous); err != nil {
+		t.Fatal(err)
+	}
+	if synchronous != 1 {
+		t.Fatalf("unrelated synchronous pragma = %d, want NORMAL (1)", synchronous)
+	}
+}
+
+func TestConfigureSQLiteDSNMemoryAndPathSemantics(t *testing.T) {
+	tempRoot := t.TempDir()
+	relativeTarget := filepath.Join(tempRoot, "relative decoded", "metadata.db")
+	absoluteTarget := filepath.Join(tempRoot, "absolute decoded", "metadata.db")
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	relative, err := filepath.Rel(cwd, relativeTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relativeURI := "file:" + strings.ReplaceAll(filepath.ToSlash(relative), " ", "%20")
+	absoluteURI := (&url.URL{Scheme: "file", Path: filepath.ToSlash(absoluteTarget)}).String()
+	absoluteOpaqueURI := "file:" + strings.ReplaceAll(filepath.ToSlash(absoluteTarget), " ", "%20")
+	plainPath := filepath.Join(tempRoot, "plain-mode", "metadata.db")
+
+	tests := []struct {
+		name       string
+		input      string
+		wantMemory bool
+		wantDir    string
+		wantFile   string
+	}{
+		{
+			name: ":memory: with query", input: ":memory:?cache=shared",
+			wantMemory: true,
+		},
+		{
+			name: "file URI mode memory", input: "file:bench-memory?mode=memory&cache=shared",
+			wantMemory: true,
+		},
+		{
+			name: "file memory URI with query", input: "file::memory:?cache=shared",
+			wantMemory: true,
+		},
+		{
+			name: "plain path mode is not memory", input: plainPath + "?mode=memory",
+			wantDir: filepath.Dir(plainPath), wantFile: plainPath,
+		},
+		{
+			name: "relative decoded file URI", input: relativeURI,
+			wantDir: filepath.Dir(relative), wantFile: relativeTarget,
+		},
+		{
+			name: "absolute decoded file URI", input: absoluteURI,
+			wantDir: filepath.Dir(absoluteTarget), wantFile: absoluteTarget,
+		},
+		{
+			name: "absolute opaque decoded file URI", input: absoluteOpaqueURI,
+			wantDir: filepath.Dir(absoluteTarget), wantFile: absoluteTarget,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, memory, dir, err := configureSQLiteDSN(test.input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if memory != test.wantMemory {
+				t.Fatalf("memory = %v, want %v", memory, test.wantMemory)
+			}
+			if dir != test.wantDir {
+				t.Fatalf("dir = %q, want %q", dir, test.wantDir)
+			}
+			store, err := NewSQLiteStore(test.input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if test.wantFile != "" {
+				if info, err := os.Stat(test.wantFile); err != nil || info.IsDir() {
+					t.Fatalf("expected decoded database file %q: info=%v err=%v", test.wantFile, info, err)
+				}
+			}
+		})
+	}
+}
 
 func TestSQLiteStorePersistenceAcrossReopen(t *testing.T) {
 	ctx := context.Background()
@@ -283,5 +555,174 @@ func TestSQLiteStoreIngestKeysLifecycleAndPersistence(t *testing.T) {
 	}
 	if list[0].RevokedAt == nil || list[1].RevokedAt == nil {
 		t.Fatalf("expected revoked timestamps preserved across reopen: %+v", list)
+	}
+}
+
+func TestSQLiteStoreConcurrentReadsAndWritesRemainBusySafe(t *testing.T) {
+	store, err := NewSQLiteStore(filepath.Join(t.TempDir(), "concurrent.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	store.DB().SetMaxOpenConns(4)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	now := time.Now().UTC()
+	if err := store.CreateInitialAdmin(ctx, User{
+		ID: "admin", Username: AdminUsername, Role: AdminRole, PasswordHash: "hash",
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	shared := IngestKey{
+		ID: "shared", Name: "shared", KeyPrefix: "dpq_test",
+		TokenHash: "shared-key", CreatedAt: now,
+	}
+	if err := store.CreateIngestKey(ctx, shared); err != nil {
+		t.Fatal(err)
+	}
+	const readers, writers, iterations = 4, 4, 100
+	for i := 0; i < 2; i++ {
+		if err := store.CreateSession(ctx, Session{
+			ID: fmt.Sprintf("session-%d", i), UserID: "admin",
+			TokenHash: fmt.Sprintf("session-%d", i), ExpiresAt: now.Add(time.Hour), CreatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, readers+writers)
+	for worker := 0; worker < readers; worker++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for i := 0; i < iterations; i++ {
+				_, _, err := store.GetSessionByTokenHash(ctx, fmt.Sprintf("session-%d", worker%2))
+				if err != nil && !errors.Is(err, ErrNotFound) {
+					errs <- fmt.Errorf("read session: %w", err)
+					return
+				}
+				_, err = store.GetIngestKeyByTokenHash(ctx, "shared-key")
+				if err != nil {
+					errs <- fmt.Errorf("read key: %w", err)
+					return
+				}
+			}
+		}(worker)
+	}
+	for worker := 0; worker < writers; worker++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for i := 0; i < iterations; i++ {
+				key := IngestKey{
+					ID:   fmt.Sprintf("key-%d-%d", worker, i),
+					Name: "concurrent", KeyPrefix: "dpq_test",
+					TokenHash: fmt.Sprintf("hash-%d-%d", worker, i),
+					CreatedAt: now.Add(time.Duration(worker*iterations+i) * time.Nanosecond),
+				}
+				if err := store.CreateIngestKey(ctx, key); err != nil {
+					errs <- fmt.Errorf("create key: %w", err)
+					return
+				}
+				if _, err := store.RevokeIngestKey(ctx, key.ID, now.Add(time.Second)); err != nil {
+					errs <- fmt.Errorf("revoke key: %w", err)
+					return
+				}
+			}
+		}(worker)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if stats := store.DB().Stats(); stats.WaitCount == 0 {
+		// Pool contention is expected under this deliberately concurrent workload.
+		t.Log("database/sql reported no pool waits")
+	}
+}
+
+func TestServiceRevocationAndExpiryAreImmediate(t *testing.T) {
+	store, err := NewSQLiteStore(filepath.Join(t.TempDir(), "revocation.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	store.DB().SetMaxOpenConns(4)
+	service := NewService(store, time.Minute)
+	ctx := t.Context()
+
+	now := time.Now().UTC()
+	if err := store.CreateInitialAdmin(ctx, User{
+		ID: "admin", Username: AdminUsername, Role: AdminRole, PasswordHash: "hash",
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const rawSession = "raw-session"
+	if err := store.CreateSession(ctx, Session{
+		ID: "active", UserID: "admin", TokenHash: hashToken(rawSession),
+		ExpiresAt: now.Add(time.Hour), CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Authenticate(ctx, rawSession); err != nil {
+		t.Fatal(err)
+	}
+	assertConcurrentRevocation(t,
+		func() error {
+			_, err := service.Authenticate(ctx, rawSession)
+			return err
+		},
+		func() error { return service.Logout(ctx, rawSession) },
+	)
+
+	const expiredToken = "expired-session"
+	if err := store.CreateSession(ctx, Session{
+		ID: "expired", UserID: "admin", TokenHash: hashToken(expiredToken),
+		ExpiresAt: now.Add(-time.Second), CreatedAt: now.Add(-time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Authenticate(ctx, expiredToken); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("expired session authenticate = %v", err)
+	}
+	if _, _, err := store.GetSessionByTokenHash(ctx, hashToken(expiredToken)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expired session remained: %v", err)
+	}
+
+	for _, kind := range []string{"ingest", "agent"} {
+		var id, raw string
+		if kind == "ingest" {
+			key, token, err := service.CreateIngestKey(ctx, "reader")
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, raw = key.ID, token
+		} else {
+			key, token, err := service.CreateAgentKey(ctx, "reader")
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, raw = key.ID, token
+		}
+		verify := service.VerifyIngestToken
+		revoke := func() error {
+			_, err := service.RevokeIngestKey(ctx, id)
+			return err
+		}
+		if kind == "agent" {
+			verify = service.VerifyAgentToken
+			revoke = func() error {
+				_, err := service.RevokeAgentKey(ctx, id)
+				return err
+			}
+		}
+		if err := verify(ctx, raw); err != nil {
+			t.Fatalf("%s key initial verify: %v", kind, err)
+		}
+		assertConcurrentRevocation(t, func() error { return verify(ctx, raw) }, revoke)
 	}
 }
