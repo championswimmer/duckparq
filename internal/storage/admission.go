@@ -16,11 +16,31 @@ type lakeAdmission struct {
 	waitingWriters    int
 	exclusive         bool
 	waitingExclusives int
+	operations        int
 
 	closing   bool
 	closeDone chan struct{}
 	closeErr  error
 	changed   chan struct{}
+}
+
+func (a *lakeAdmission) acquireOperation(ctx context.Context) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	if a.closing {
+		a.mu.Unlock()
+		return nil, errEngineClosed
+	}
+	a.operations++
+	a.mu.Unlock()
+	return func() {
+		a.mu.Lock()
+		a.operations--
+		a.notifyLocked()
+		a.mu.Unlock()
+	}, nil
 }
 
 func newLakeAdmission(maxReaders int) *lakeAdmission {
@@ -231,7 +251,7 @@ func (a *lakeAdmission) beginClose() (owner bool) {
 func (a *lakeAdmission) waitDrained() {
 	for {
 		a.mu.Lock()
-		if a.readers == 0 && !a.writer && !a.exclusive {
+		if a.readers == 0 && !a.writer && !a.exclusive && a.operations == 0 {
 			a.mu.Unlock()
 			return
 		}

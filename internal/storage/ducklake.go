@@ -74,6 +74,7 @@ type DuckLakeEngine struct {
 	nowFunc            func() time.Time
 	nextLogSequence    uint64
 	diagnostics        engineDiagnosticState
+	appenderClose      func(context.Context, *duckdb.Appender) error
 }
 
 // InstallDuckDBExtensions installs and verifies the httpfs and ducklake extensions
@@ -474,37 +475,15 @@ func (e *DuckLakeEngine) FlushBatch(ctx context.Context, batch ingest.Batch) (re
 	}
 	defer func() { _ = conn.Close() }()
 
-	tx, err := conn.BeginTx(ctx, nil)
-	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
+	return e.runTransaction(ctx, conn, func() error {
+		if err := e.appendSpansOnConn(ctx, conn, batch.Spans); err != nil {
+			return err
 		}
-		return fmt.Errorf("begin ducklake transaction: %w", err)
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tx.Rollback()
+		if err := e.appendMetricsOnConn(ctx, conn, batch.Metrics); err != nil {
+			return err
 		}
-	}()
-
-	if err := e.appendSpansOnConn(ctx, conn, batch.Spans); err != nil {
-		return err
-	}
-	if err := e.appendMetricsOnConn(ctx, conn, batch.Metrics); err != nil {
-		return err
-	}
-	if err := e.appendLogsOnConn(ctx, conn, batch.Logs); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
-		}
-		return fmt.Errorf("commit ducklake batch: %w", err)
-	}
-	committed = true
-	return nil
+		return e.appendLogsOnConn(ctx, conn, batch.Logs)
+	})
 }
 
 func (e *DuckLakeEngine) InsertSpans(ctx context.Context, spans []ingest.Span) error {
@@ -543,7 +522,9 @@ func (e *DuckLakeEngine) insertWithConn(ctx context.Context, count int, fn func(
 		return fmt.Errorf("acquire duckdb conn: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
-	return fn(conn)
+	return e.runTransaction(ctx, conn, func() error {
+		return fn(conn)
+	})
 }
 
 func (e *DuckLakeEngine) withLakeAppender(ctx context.Context, conn *sql.Conn, table string, fn func(*duckdb.Appender) error) error {
@@ -559,15 +540,61 @@ func (e *DuckLakeEngine) withLakeAppender(ctx context.Context, conn *sql.Conn, t
 		if err != nil {
 			return fmt.Errorf("create ducklake appender for %s: %w", table, err)
 		}
-		if err := fn(appender); err != nil {
-			_ = appender.Close()
-			return err
+		appendErr := fn(appender)
+		closeFn := e.appenderClose
+		if closeFn == nil {
+			closeFn = func(ctx context.Context, appender *duckdb.Appender) error {
+				return appender.CloseWithCancel(ctx)
+			}
 		}
-		if err := appender.Close(); err != nil {
-			return fmt.Errorf("close ducklake appender for %s: %w", table, err)
+		closeErr := closeFn(ctx, appender)
+		if closeErr != nil {
+			closeErr = fmt.Errorf("close ducklake appender for %s: %w", table, closeErr)
 		}
-		return nil
+		return errors.Join(appendErr, closeErr)
 	})
+}
+
+func discardDuckDBConn(conn *sql.Conn) {
+	_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+}
+
+func (e *DuckLakeEngine) runTransaction(ctx context.Context, conn *sql.Conn, fn func() error) error {
+	if _, err := conn.ExecContext(ctx, "BEGIN TRANSACTION"); err != nil {
+		if ctx.Err() != nil {
+			discardDuckDBConn(conn)
+		}
+		return fmt.Errorf("begin ducklake transaction: %w", contextOrError(ctx, err))
+	}
+
+	if err := fn(); err != nil {
+		rollbackErr := rollbackDuckDBTransaction(ctx, conn)
+		return errors.Join(err, rollbackErr)
+	}
+	if err := ctx.Err(); err != nil {
+		rollbackErr := rollbackDuckDBTransaction(ctx, conn)
+		return errors.Join(err, rollbackErr)
+	}
+
+	_, err := conn.ExecContext(ctx, "COMMIT TRANSACTION")
+	if err == nil {
+		return nil
+	}
+	// A commit error leaves its outcome uncertain. Never put that physical
+	// connection back in the pool; close it to force DuckDB-side rollback.
+	discardDuckDBConn(conn)
+	return fmt.Errorf("commit ducklake batch: %w", contextOrError(ctx, err))
+}
+
+func rollbackDuckDBTransaction(ctx context.Context, conn *sql.Conn) error {
+	_, err := conn.ExecContext(ctx, "ROLLBACK TRANSACTION")
+	if err == nil {
+		return nil
+	}
+	// Cancellation or rollback failure leaves transaction state uncertain.
+	// Discarding the physical connection is the only safe recovery path.
+	discardDuckDBConn(conn)
+	return fmt.Errorf("rollback ducklake transaction: %w", contextOrError(ctx, err))
 }
 
 func (e *DuckLakeEngine) appendSpansOnConn(ctx context.Context, conn *sql.Conn, spans []ingest.Span) error {
@@ -1394,6 +1421,12 @@ func queryLakeRows[T any](
 // RunMaintenance executes retention pruning, delete-file rewrites, small-file
 // compaction, snapshot expiration, physical file cleanup, and optional catalog backup.
 func (e *DuckLakeEngine) RunMaintenance(ctx context.Context, now time.Time) (MaintenanceReport, error) {
+	finish, err := e.beginOperation(ctx)
+	if err != nil {
+		return MaintenanceReport{}, err
+	}
+	defer finish()
+
 	if now.IsZero() {
 		now = e.nowFunc()
 	}

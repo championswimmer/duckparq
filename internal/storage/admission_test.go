@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/duckdb/duckdb-go/v2"
+
 	"github.com/championswimmer/duckparq/internal/config"
 	"github.com/championswimmer/duckparq/internal/ingest"
 )
@@ -199,6 +201,7 @@ func TestFlushWaitsForReadAndWriterHasPriority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	t.Cleanup(func() { _ = engine.Close() })
 
 	paused, err := engine.admission.acquireRead(t.Context())
@@ -237,6 +240,65 @@ func TestFlushWaitsForReadAndWriterHasPriority(t *testing.T) {
 	}
 	if len(logs) != 1 || logs[0].Body != "hello" {
 		t.Fatalf("flushed logs = %+v", logs)
+	}
+}
+
+func TestCanceledAppenderFinalizationKeepsAdmissionUntilDrain(t *testing.T) {
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        ":memory:",
+		MaxConcurrentReads: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	finalizing := make(chan struct{})
+	engine.appenderClose = func(ctx context.Context, appender *duckdb.Appender) error {
+		close(finalizing)
+		<-ctx.Done()
+		return appender.CloseWithCancel(ctx)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	flushDone := make(chan error, 1)
+	go func() {
+		flushDone <- engine.FlushBatch(ctx, ingest.Batch{
+			Logs: []ingest.LogRecord{{Timestamp: time.Now().UTC(), ServiceName: "api", Body: "cancel-me"}},
+		})
+	}()
+	select {
+	case <-finalizing:
+	case <-time.After(time.Second):
+		t.Fatal("appender finalization did not start")
+	}
+
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- engine.Close() }()
+	waitForAdmission(t, engine.admission, func() bool {
+		return engine.admission.closing
+	})
+	select {
+	case err := <-closeDone:
+		t.Fatalf("Close completed during canceled finalization: %v", err)
+	default:
+	}
+
+	cancel()
+	select {
+	case err := <-flushDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("FlushBatch error = %v, want context canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("appender finalization did not stop after cancellation")
+	}
+	select {
+	case err := <-closeDone:
+		if err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close did not finish after finalization drained")
 	}
 }
 
@@ -383,6 +445,7 @@ func TestCatalogBackupUploadIsOutsideLifecycleExclusion(t *testing.T) {
 		started: make(chan struct{}),
 		release: make(chan struct{}),
 	}
+
 	engine, err := NewDuckLakeEngine(DuckLakeOptions{
 		CatalogPath:        filepath.Join(dir, "catalog.ducklake"),
 		DataPath:           filepath.Join(dir, "data"),
@@ -414,8 +477,16 @@ func TestCatalogBackupUploadIsOutsideLifecycleExclusion(t *testing.T) {
 	}()
 	select {
 	case <-store.started:
+	case err := <-maintenanceDone:
+		t.Fatalf("maintenance completed before upload started: %v", err)
 	case <-time.After(time.Second):
-		t.Fatal("catalog backup upload did not start")
+		engine.admission.mu.Lock()
+		state := fmt.Sprintf("readers=%d writer=%v exclusive=%v operations=%d waiting=%d/%d/%d",
+			engine.admission.readers, engine.admission.writer, engine.admission.exclusive,
+			engine.admission.operations, engine.admission.waitingReaders,
+			engine.admission.waitingWriters, engine.admission.waitingExclusives)
+		engine.admission.mu.Unlock()
+		t.Fatalf("catalog backup upload did not start (%s)", state)
 	}
 
 	engine.db.SetMaxIdleConns(0)
@@ -435,6 +506,71 @@ func TestCatalogBackupUploadIsOutsideLifecycleExclusion(t *testing.T) {
 	close(store.release)
 	if err := <-maintenanceDone; err != nil {
 		t.Fatalf("RunMaintenance: %v", err)
+	}
+}
+
+func TestCloseWaitsForMaintenanceBackupUpload(t *testing.T) {
+	dir := t.TempDir()
+	store := &blockingObjectStore{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        filepath.Join(dir, "catalog.ducklake"),
+		DataPath:           filepath.Join(dir, "data"),
+		MaxConcurrentReads: 2,
+		CatalogBackupStore: store,
+		CatalogBackupKey:   "catalog.ducklake",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	maintenanceDone := make(chan error, 1)
+	go func() {
+		_, err := engine.RunMaintenance(t.Context(), time.Now())
+		maintenanceDone <- err
+	}()
+	select {
+	case <-store.started:
+	case err := <-maintenanceDone:
+		t.Fatalf("maintenance completed before upload started: %v", err)
+	case <-time.After(time.Second):
+		engine.admission.mu.Lock()
+		state := fmt.Sprintf("readers=%d writer=%v exclusive=%v operations=%d waiting=%d/%d/%d",
+			engine.admission.readers, engine.admission.writer, engine.admission.exclusive,
+			engine.admission.operations, engine.admission.waitingReaders,
+			engine.admission.waitingWriters, engine.admission.waitingExclusives)
+		engine.admission.mu.Unlock()
+		t.Fatalf("catalog backup upload did not start (%s)", state)
+	}
+
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- engine.Close() }()
+	waitForAdmission(t, engine.admission, func() bool {
+		return engine.admission.closing
+	})
+	select {
+	case err := <-closeDone:
+		t.Fatalf("Close completed while maintenance upload was active: %v", err)
+	default:
+	}
+	close(store.release)
+	select {
+	case err := <-maintenanceDone:
+		if err != nil {
+			t.Fatalf("RunMaintenance: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("maintenance did not finish after upload release")
+	}
+	select {
+	case err := <-closeDone:
+		if err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close did not finish after maintenance drained")
 	}
 }
 

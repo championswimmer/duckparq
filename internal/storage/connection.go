@@ -38,6 +38,10 @@ func (e *DuckLakeEngine) beginExclusive(ctx context.Context) (func(), error) {
 	return e.admission.acquireExclusive(ctx)
 }
 
+func (e *DuckLakeEngine) beginOperation(ctx context.Context) (func(), error) {
+	return e.admission.acquireOperation(ctx)
+}
+
 func contextOrError(ctx context.Context, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
