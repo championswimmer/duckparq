@@ -272,6 +272,110 @@ describe("Traces", () => {
     );
   });
 
+  it("opens and copies row trace IDs as independent actions", async () => {
+    const secondTrace = {
+      ...trace,
+      trace_id: "abcdef0123456789abcdef0123456789",
+      root_span_id: "",
+      root_condition: "missing" as const,
+      root_operation: "GET /cart",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) =>
+        Promise.resolve(
+          url.includes("/search?")
+            ? jsonResponse({ traces: [trace, secondTrace] })
+            : jsonResponse({
+                ...detailResponse(),
+                trace_id: secondTrace.trace_id,
+                summary: secondTrace,
+                spans: detailResponse().spans.map((item) => ({
+                  ...item,
+                  trace_id: secondTrace.trace_id,
+                })),
+              }),
+        ),
+      ),
+    );
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    const onLocationChange = vi.fn();
+    const location = {
+      ...DEFAULT_TRACE_LOCATION,
+      range: "6h" as const,
+      service: "checkout",
+      cursor: "opaque/+ cursor",
+      spanID: "stale-span",
+    };
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const view = render(
+      <Traces
+        {...props}
+        location={location}
+        tagQuery="tag=environment:prod&tag=region:eu"
+        onLocationChange={onLocationChange}
+      />,
+    );
+
+    const openSecond = await screen.findByRole("button", {
+      name: `Open trace ${secondTrace.trace_id}`,
+    });
+    openSecond.focus();
+    await user.keyboard("{Enter}");
+    expect(onLocationChange).toHaveBeenCalledOnce();
+    expect(onLocationChange).toHaveBeenLastCalledWith({
+      ...location,
+      traceID: secondTrace.trace_id,
+      spanID: "",
+    });
+    expect(writeText).not.toHaveBeenCalled();
+
+    const selected = onLocationChange.mock.calls[0][0];
+    view.rerender(
+      <Traces
+        {...props}
+        location={selected}
+        tagQuery="tag=environment:prod&tag=region:eu"
+        onLocationChange={onLocationChange}
+      />,
+    );
+    const selectedHeading = await screen.findByRole("heading", {
+      name: secondTrace.trace_id,
+    });
+    expect(document.activeElement).toBe(selectedHeading);
+    expect(scrollIntoView).toHaveBeenCalledOnce();
+    expect(screen.getByRole("row", { selected: true })).toBeTruthy();
+
+    const detailRequests = vi.mocked(fetch).mock.calls.filter(([url]) =>
+      String(url).includes(secondTrace.trace_id),
+    ).length;
+    const copyFirst = screen.getByRole("button", {
+      name: `Copy trace ID ${trace.trace_id}`,
+    });
+    copyFirst.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(trace.trace_id));
+    expect(onLocationChange).toHaveBeenCalledOnce();
+    expect(
+      vi.mocked(fetch).mock.calls.filter(([url]) =>
+        String(url).includes(secondTrace.trace_id),
+      ),
+    ).toHaveLength(detailRequests);
+    expect(screen.getByRole("heading", { name: secondTrace.trace_id })).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Back to list" }));
+    expect(onLocationChange).toHaveBeenLastCalledWith({
+      ...location,
+      traceID: "",
+      spanID: "",
+    });
+  });
+
   it("renders a selected trace waterfall and its selected exception inspector", async () => {
     vi.stubGlobal(
       "fetch",

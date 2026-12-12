@@ -20,6 +20,8 @@ interface Props {
   onClose: () => void;
   onRetry: () => void;
   onOpenLogs: (spanID?: string) => void;
+  focusRequest: number | null;
+  onFocusComplete: () => void;
 }
 
 export function TraceWaterfall({
@@ -33,6 +35,8 @@ export function TraceWaterfall({
   onClose,
   onRetry,
   onOpenLogs,
+  focusRequest,
+  onFocusComplete,
 }: Props) {
   const waterfall = useMemo(
     () => buildTraceWaterfall(detail?.spans ?? []),
@@ -40,6 +44,8 @@ export function TraceWaterfall({
   );
   const [selectedKey, setSelectedKey] = useState("");
   const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const handledFocusRequest = useRef<number | null>(null);
 
   useEffect(() => {
     setSelectedKey(
@@ -48,6 +54,20 @@ export function TraceWaterfall({
         "",
     );
   }, [detail, waterfall.rows, spanID]);
+
+  useEffect(() => {
+    if (focusRequest === null || handledFocusRequest.current === focusRequest) return;
+    handledFocusRequest.current = focusRequest;
+    const heading = headingRef.current;
+    if (!heading) return;
+
+    heading.focus({ preventScroll: true });
+    const bounds = heading.getBoundingClientRect();
+    if (bounds.top < 96 || bounds.bottom > window.innerHeight - 16) {
+      heading.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }
+    onFocusComplete();
+  }, [focusRequest, onFocusComplete, traceID]);
 
   const selected =
     waterfall.rows.find((row) => row.key === selectedKey) ?? waterfall.rows[0];
@@ -76,8 +96,10 @@ export function TraceWaterfall({
           </p>
           <div className="mt-1 flex items-center gap-2">
             <h2
+              ref={headingRef}
               id="selected-trace-title"
-              className="break-all font-mono text-sm font-medium text-dp-heading"
+              tabIndex={-1}
+              className="scroll-mt-28 break-all rounded font-mono text-sm font-medium text-dp-heading focus:ring-2 focus:ring-dp-focus-ring focus:outline-none"
             >
               {traceID}
             </h2>

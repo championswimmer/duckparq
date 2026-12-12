@@ -52,8 +52,10 @@ export function Traces({
   const [filterError, setFilterError] = useState("");
   const [idError, setIdError] = useState("");
   const [copied, setCopied] = useState("");
+  const [openRequest, setOpenRequest] = useState<number | null>(null);
   const searchSeq = useRef(0);
   const detailSeq = useRef(0);
+  const nextOpenRequest = useRef(0);
 
   useEffect(() => {
     setDraft(location);
@@ -149,10 +151,12 @@ export function Traces({
       return;
     }
     setIdError("");
+    setOpenRequest(++nextOpenRequest.current);
     onLocationChange({ ...location, traceID, spanID: "" });
   }
 
   function openTrace(trace: TraceSummary) {
+    setOpenRequest(++nextOpenRequest.current);
     onLocationChange({ ...location, traceID: trace.trace_id, spanID: "" });
   }
 
@@ -328,6 +332,8 @@ export function Traces({
           onClose={() => onLocationChange({ ...location, traceID: "", spanID: "" })}
           onRetry={() => setRevision((value) => value + 1)}
           onOpenLogs={(spanID) => onOpenLogs(selectedID, spanID)}
+          focusRequest={openRequest}
+          onFocusComplete={() => setOpenRequest(null)}
         />
       )}
 
@@ -439,6 +445,7 @@ function TraceTable({
             return (
               <tr
                 key={trace.trace_id}
+                aria-selected={isSelected}
                 className={`border-b border-dp-subtle last:border-0 hover:bg-dp-elevated/60 ${
                   isSelected ? "bg-dp-mist-soft" : ""
                 }`}
@@ -447,15 +454,20 @@ function TraceTable({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
+                      onClick={() => onOpen(trace)}
+                      aria-label={`Open trace ${trace.trace_id}`}
+                      className="min-h-9 rounded px-1.5 font-mono text-[11px] tabular-nums text-dp-mist-ink underline decoration-dp-subtle underline-offset-4 transition hover:bg-dp-elevated hover:text-dp-primary hover:decoration-dp-strong focus-visible:bg-dp-elevated focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none"
+                    >
+                      {trace.trace_id}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => onCopy(trace.trace_id, trace.trace_id)}
                       aria-label={`Copy trace ID ${trace.trace_id}`}
-                      className="rounded p-1 text-dp-muted hover:bg-dp-elevated hover:text-dp-primary"
+                      className="flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded text-dp-muted transition hover:bg-dp-elevated hover:text-dp-primary focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none"
                     >
                       {copied === trace.trace_id ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                     </button>
-                    <code className="font-mono text-[11px] tabular-nums text-dp-primary">
-                      {trace.trace_id}
-                    </code>
                   </div>
                 </td>
                 <td className="px-4 py-3">
