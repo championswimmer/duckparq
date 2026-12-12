@@ -19,8 +19,12 @@ exceed 30 days.
 `q` (or the `body` alias) is a literal, case-insensitive substring search.
 Percent, underscore, slash, and backslash characters have no wildcard meaning.
 `service`, `severity`, `event_name`, `trace_id`, and `span_id` are exact
-matches; severity is case-insensitive. Repeat `tag` to apply global service-tag
-constraints. `attribute_key` and `attribute_value` must be supplied together.
+matches; severity is case-insensitive. Repeat `severity` to match any of several
+levels, for example `severity=DEBUG&severity=ERROR`; values are trimmed,
+upper-cased, deduplicated and ordered, so reordering the same set keeps a
+cursor valid. Omitting `severity` (or sending only empty values) leaves results
+unrestricted, including records with an unspecified or custom severity. Repeat
+`tag` to apply global service-tag constraints. `attribute_key` and `attribute_value` must be supplied together.
 Attribute values are exact string matches against the stored flattened key.
 
 Trace IDs must contain 32 non-zero hexadecimal characters and span IDs must

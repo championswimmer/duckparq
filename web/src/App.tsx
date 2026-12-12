@@ -178,7 +178,8 @@ export function App() {
   }
 
   function openLogsFromTrace(traceID: string, spanID = "") {
-    navigateLogs({ ...DEFAULT_LOG_LOCATION, traceID, spanID, range: "30d" });
+    // Correlated logs show every level: a trace's DEBUG lines are often the point.
+    navigateLogs({ ...DEFAULT_LOG_LOCATION, severities: [], traceID, spanID, range: "30d" });
   }
 
   function navigateMetric(nextLocation: MetricLocation) {

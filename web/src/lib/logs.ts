@@ -37,7 +37,8 @@ export interface LogLocation {
   start: string;
   end: string;
   service: string;
-  severity: string;
+  /** Selected severity levels; an empty list means Any (unrestricted). */
+  severities: string[];
   q: string;
   eventName: string;
   attributeKey: string;
@@ -47,12 +48,55 @@ export interface LogLocation {
   cursor: string;
 }
 
+export const SEVERITY_LEVELS = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"] as const;
+
+/** INFO and above: the selection a fresh Logs Explorer visit starts with. */
+export const DEFAULT_LOG_SEVERITIES: readonly string[] = ["INFO", "WARN", "ERROR", "FATAL"];
+
+const SEVERITY_RANK = new Map<string, number>(SEVERITY_LEVELS.map((level, index) => [level, index]));
+
+/** Trims, upper-cases, deduplicates and orders severities (standard levels first, then custom ones). */
+export function normalizeSeverities(values: Iterable<string>): string[] {
+  const unique = new Set<string>();
+  for (const value of values) {
+    const normalized = value.trim().toUpperCase();
+    if (normalized) unique.add(normalized);
+  }
+  return [...unique].sort((a, b) => {
+    const left = SEVERITY_RANK.get(a);
+    const right = SEVERITY_RANK.get(b);
+    if (left !== undefined && right !== undefined) return left - right;
+    if (left !== undefined) return -1;
+    if (right !== undefined) return 1;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+}
+
+export function sameSeverities(left: readonly string[], right: readonly string[]): boolean {
+  const a = normalizeSeverities(left);
+  const b = normalizeSeverities(right);
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+/** Human-readable summary of a severity selection, e.g. "INFO and above". */
+export function summarizeSeverities(values: readonly string[]): string {
+  const selected = normalizeSeverities(values);
+  if (selected.length === 0) return "Any";
+  const lowest = SEVERITY_RANK.get(selected[0]);
+  if (lowest !== undefined && sameSeverities(selected, SEVERITY_LEVELS.slice(lowest))) {
+    if (lowest === 0) return "All levels";
+    return selected.length === 1 ? selected[0] : `${selected[0]} and above`;
+  }
+  if (selected.length <= 3) return selected.join(", ");
+  return `${selected.slice(0, 2).join(", ")} +${selected.length - 2}`;
+}
+
 export const DEFAULT_LOG_LOCATION: LogLocation = {
   range: DEFAULT_TIME_RANGE_PRESET,
   start: "",
   end: "",
   service: "",
-  severity: "",
+  severities: [...DEFAULT_LOG_SEVERITIES],
   q: "",
   eventName: "",
   attributeKey: "",
@@ -85,7 +129,11 @@ export function readLogLocation(search: string = window.location.search): LogLoc
     start: params.get("start") ?? "",
     end: params.get("end") ?? "",
     service: params.get("service")?.trim() ?? "",
-    severity: params.get("severity")?.trim().toUpperCase() ?? "",
+    // A missing parameter means the page default; an explicit (even empty)
+    // `severity=` is a deliberate selection, where only empty values mean Any.
+    severities: params.has("severity")
+      ? normalizeSeverities(params.getAll("severity"))
+      : [...DEFAULT_LOG_SEVERITIES],
     q: params.get("q") ?? "",
     eventName: params.get("event_name")?.trim() ?? "",
     attributeKey: params.get("attribute_key")?.trim() ?? "",
@@ -102,7 +150,11 @@ export function writeLogLocation(params: URLSearchParams, location: LogLocation)
   if (location.start) params.set("start", location.start);
   if (location.end) params.set("end", location.end);
   if (location.service.trim()) params.set("service", location.service.trim());
-  if (location.severity) params.set("severity", location.severity);
+  if (!sameSeverities(location.severities, DEFAULT_LOG_SEVERITIES)) {
+    const severities = normalizeSeverities(location.severities);
+    if (severities.length === 0) params.set("severity", "");
+    for (const severity of severities) params.append("severity", severity);
+  }
   if (location.q) params.set("q", location.q);
   if (location.eventName.trim()) params.set("event_name", location.eventName.trim());
   if (location.attributeKey.trim()) params.set("attribute_key", location.attributeKey.trim());
@@ -158,7 +210,6 @@ export function buildLogSearchURL(
   params.set("end", end);
   const values: Array<[string, string]> = [
     ["service", location.service],
-    ["severity", location.severity],
     ["q", location.q],
     ["event_name", location.eventName],
     ["attribute_key", location.attributeKey],
@@ -170,6 +221,8 @@ export function buildLogSearchURL(
   for (const [key, value] of values) {
     if (value || (location.attributeKey && key === "attribute_value")) params.set(key, value);
   }
+  params.delete("severity");
+  for (const severity of normalizeSeverities(location.severities)) params.append("severity", severity);
   params.set("limit", "100");
   return `/api/v1/logs/search?${params}`;
 }
@@ -191,7 +244,7 @@ export function withLogTimeRange(location: LogLocation, value: TimeRangeValue): 
 export function hasLogFilters(location: LogLocation, tagQuery: string): boolean {
   return Boolean(
     location.service ||
-      location.severity ||
+      !sameSeverities(location.severities, DEFAULT_LOG_SEVERITIES) ||
       location.q ||
       location.eventName ||
       location.attributeKey ||

@@ -348,7 +348,7 @@ func TestDuckLakeEngineCRUDAndFullFidelity(t *testing.T) {
 		t.Fatalf("unexpected sum metric result: %+v", sumMetrics)
 	}
 
-	logs, err := engine.QueryLogs(ctx, QueryParams{Severity: "error"})
+	logs, err := engine.QueryLogs(ctx, QueryParams{Severities: []string{"error"}})
 	if err != nil {
 		t.Fatalf("QueryLogs: %v", err)
 	}

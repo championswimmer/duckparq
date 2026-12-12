@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   ArrowLeft,
   Check,
+  ChevronDown,
   Clock3,
   Copy,
   ExternalLink,
@@ -13,8 +14,11 @@ import {
   X,
 } from "lucide-react";
 import {
+  SEVERITY_LEVELS,
   fetchLogSearch,
   hasLogFilters,
+  normalizeSeverities,
+  summarizeSeverities,
   logLocationError,
   logTimeRange,
   withLogTimeRange,
@@ -94,7 +98,8 @@ export function Logs({
     location.start,
     location.end,
     location.service,
-    location.severity,
+    // Keyed by value so an equal set from a new array does not refetch.
+    location.severities.join(","),
     location.q,
     location.eventName,
     location.attributeKey,
@@ -228,18 +233,10 @@ export function Logs({
               Service
               <input className={fieldClass} value={draft.service} onChange={(event) => setDraft((current) => ({ ...current, service: event.target.value }))} placeholder="checkout" />
             </label>
-            <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-2">
-              Severity
-              <select className={fieldClass} value={draft.severity} onChange={(event) => setDraft((current) => ({ ...current, severity: event.target.value }))}>
-                <option value="">Any</option>
-                <option value="TRACE">Trace</option>
-                <option value="DEBUG">Debug</option>
-                <option value="INFO">Info</option>
-                <option value="WARN">Warn</option>
-                <option value="ERROR">Error</option>
-                <option value="FATAL">Fatal</option>
-              </select>
-            </label>
+            <SeverityPicker
+              value={draft.severities}
+              onChange={(severities) => setDraft((current) => ({ ...current, severities }))}
+            />
             <label className="grid gap-1 text-xs text-dp-secondary lg:col-span-3">
               Event name
               <input className={fieldClass} value={draft.eventName} onChange={(event) => setDraft((current) => ({ ...current, eventName: event.target.value }))} placeholder="exception" />
@@ -330,6 +327,147 @@ export function Logs({
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * Multi-select severity filter: a compact checkbox menu that stays open while
+ * levels are toggled. An empty selection means Any (no restriction).
+ */
+function SeverityPicker({ value, onChange }: { value: string[]; onChange: (severities: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const items = useRef<Array<HTMLButtonElement | null>>([]);
+  const selected = normalizeSeverities(value);
+  // Custom levels from a shared link stay listed (even once unchecked) so they
+  // can be toggled back and focus does not jump while the menu is open.
+  const customLevels = useRef(new Set<string>());
+  for (const level of selected) customLevels.current.add(level);
+  const levels = normalizeSeverities([...SEVERITY_LEVELS, ...customLevels.current]);
+  const options = ["", ...levels];
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [open]);
+
+  function focusItem(index: number) {
+    items.current[(index + options.length) % options.length]?.focus();
+  }
+
+  function openMenu(index = 0) {
+    setOpen(true);
+    window.requestAnimationFrame(() => focusItem(index));
+  }
+
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+
+  function toggle(level: string) {
+    if (!level) {
+      onChange([]);
+      return;
+    }
+    onChange(selected.includes(level) ? selected.filter((item) => item !== level) : normalizeSeverities([...selected, level]));
+  }
+
+  function onTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      openMenu(event.key === "ArrowDown" ? 0 : options.length - 1);
+    }
+  }
+
+  function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const index = items.current.findIndex((item) => item === document.activeElement);
+    switch (event.key) {
+      case "Escape":
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        break;
+      case "Tab":
+        setOpen(false);
+        break;
+      case "ArrowDown":
+        event.preventDefault();
+        focusItem(index + 1);
+        break;
+      case "ArrowUp":
+        event.preventDefault();
+        focusItem(index - 1);
+        break;
+      case "Home":
+        event.preventDefault();
+        focusItem(0);
+        break;
+      case "End":
+        event.preventDefault();
+        focusItem(options.length - 1);
+        break;
+    }
+  }
+
+  return (
+    <div ref={root} className="relative grid gap-1 text-xs text-dp-secondary lg:col-span-2">
+      <span id={`${id}-label`}>Severity</span>
+      <button
+        ref={trigger}
+        type="button"
+        id={`${id}-trigger`}
+        className={`${fieldClass} flex items-center justify-between gap-2 text-left`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={`${id}-menu`}
+        aria-labelledby={`${id}-label ${id}-trigger`}
+        onClick={() => (open ? setOpen(false) : openMenu())}
+        onKeyDown={onTriggerKeyDown}
+      >
+        <span className="truncate">{summarizeSeverities(selected)}</span>
+        <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-dp-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+      </button>
+      {open && (
+        <div
+          id={`${id}-menu`}
+          role="menu"
+          aria-label="Severity levels"
+          onKeyDown={onMenuKeyDown}
+          className="absolute left-0 top-full z-30 mt-1 w-full min-w-40 rounded border border-dp-default bg-dp-surface py-1 shadow-dp-card"
+        >
+          {options.map((level, index) => {
+            const checked = level ? selected.includes(level) : selected.length === 0;
+            return (
+              <button
+                key={level || "any"}
+                ref={(element) => { items.current[index] = element; }}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={checked}
+                tabIndex={-1}
+                onClick={() => toggle(level)}
+                className={`flex w-full items-center gap-2 px-3 py-1.5 text-left font-mono text-[11px] text-dp-primary hover:bg-dp-elevated focus:bg-dp-elevated focus:outline-none ${level ? "" : "border-b border-dp-subtle pb-2"}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border ${checked ? "border-dp-focus-ring bg-dp-mist-soft text-dp-mist-ink" : "border-dp-default"}`}
+                >
+                  {checked && <Check className="h-3 w-3" />}
+                </span>
+                {level || "Any"}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 

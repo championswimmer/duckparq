@@ -353,7 +353,7 @@ func parseParams(q url.Values) (storage.QueryParams, error) {
 		Operation:      strings.TrimSpace(q.Get("operation")),
 		Cursor:         strings.TrimSpace(q.Get("cursor")),
 		MetricName:     strings.TrimSpace(q.Get("metric_name")),
-		Severity:       strings.TrimSpace(q.Get("severity")),
+		Severities:     storage.NormalizeSeverities(q["severity"]),
 		BodySearch:     bodySearch,
 		EventName:      strings.TrimSpace(q.Get("event_name")),
 		AttributeKey:   attributeKey,
