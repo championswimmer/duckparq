@@ -53,6 +53,11 @@ async function main() {
       exact: true,
     });
     await rootResult.waitFor({ state: "visible", timeout: 30_000 });
+    const idResult = page.getByRole("button", {
+      name: `Open trace ${traceID}`,
+      exact: true,
+    });
+    await idResult.waitFor({ state: "visible", timeout: 30_000 });
     await rootResult.click();
     await page.getByRole("heading", { name: traceID, exact: true }).waitFor();
     await page.getByRole("listbox", {
@@ -108,6 +113,30 @@ async function main() {
       throw new Error(`Back did not preserve the service-filtered results: ${page.url()}`);
     }
     await rootResult.waitFor({ state: "visible" });
+    await idResult.click();
+    const idOpenedHeading = page.getByRole("heading", { name: traceID, exact: true });
+    await idOpenedHeading.waitFor({ state: "visible" });
+    await page.waitForFunction(
+      (id) =>
+        document.activeElement?.getAttribute("id") === "selected-trace-title" &&
+        document.activeElement.textContent === id,
+      traceID,
+    );
+    const idURL = new URL(page.url());
+    if (
+      idURL.searchParams.get("trace_id") !== traceID ||
+      idURL.searchParams.get("service") !== childService
+    ) {
+      throw new Error(`ID action changed the filtered URL unexpectedly: ${page.url()}`);
+    }
+    await page.getByRole("button", { name: "Back to list", exact: true }).click();
+    const finalURL = new URL(page.url());
+    if (
+      finalURL.searchParams.has("trace_id") ||
+      finalURL.searchParams.get("service") !== childService
+    ) {
+      throw new Error(`ID Back did not preserve the filtered results: ${page.url()}`);
+    }
 
     if (pageErrors.length) {
       throw new Error(`browser page errors: ${pageErrors.join("; ")}`);
