@@ -379,21 +379,66 @@ describe("Connect: MCP", () => {
     expect(await screen.findByText(/No agent keys created yet/)).toBeTruthy();
   });
 
-  it("shows connection snippets with the instance origin and placeholder key", async () => {
+  it("shows a per-agent setup command for each coding agent pill, with no local stdio info", async () => {
     const user = userEvent.setup();
     installFetch();
     render(<Connect />);
     await openMcpTab(user);
     await within(agentSection()).findByRole("table", { name: "Agent keys" });
 
+    const origin = window.location.origin;
+    const setup = screen.getByTestId("mcp-setup");
+    const pills = within(setup).getAllByRole("tab");
+    expect(pills.map((p) => p.textContent)).toEqual([
+      "Claude Code",
+      "Codex",
+      "OpenCode",
+      "Antigravity",
+      "Pi",
+    ]);
+    expect(pills[0].getAttribute("aria-selected")).toBe("true");
+
+    const panel = () => within(setup).getByRole("tabpanel");
+    const expected: Array<[string, string]> = [
+      [
+        "Claude Code",
+        `claude mcp add --transport http duckparq ${origin}/mcp --header "Authorization: Bearer <AGENT_KEY>"`,
+      ],
+      [
+        "Codex",
+        `export DUCKPARQ_AGENT_KEY=<AGENT_KEY>\ncodex mcp add duckparq --url ${origin}/mcp --bearer-token-env-var DUCKPARQ_AGENT_KEY`,
+      ],
+      [
+        "OpenCode",
+        `opencode mcp add duckparq --global --url ${origin}/mcp --header "Authorization=Bearer <AGENT_KEY>"`,
+      ],
+      [
+        "Antigravity",
+        `agy mcp add --header "Authorization: Bearer <AGENT_KEY>" duckparq ${origin}/mcp`,
+      ],
+      [
+        "Pi",
+        `pi mcp add duckparq --url ${origin}/mcp --header "Authorization=Bearer <AGENT_KEY>"`,
+      ],
+    ];
+    for (const [label, command] of expected) {
+      await user.click(within(setup).getByRole("tab", { name: label }));
+      expect(within(setup).getByRole("tab", { name: label }).getAttribute("aria-selected")).toBe(
+        "true",
+      );
+      expect(panel().querySelector("pre")?.textContent).toBe(command);
+    }
+
+    // Arrow keys move between pills.
+    within(setup).getByRole("tab", { name: "Pi" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement?.textContent).toBe("Claude Code");
+    expect(panel().textContent).toContain("claude mcp add");
+
     const section = agentSection();
-    const expected =
-      `claude mcp add --transport http duckparq ${window.location.origin}/mcp ` +
-      `--header "Authorization: Bearer <AGENT_KEY>"`;
-    expect(within(section).getByText(expected)).toBeTruthy();
-    expect(section.textContent).toContain("DUCKPARQ_URL=" + window.location.origin);
-    expect(section.textContent).toContain("DUCKPARQ_AGENT_KEY=<AGENT_KEY>");
-    expect(section.textContent).toContain("docs/mcp.md");
+    expect(section.textContent).not.toContain("DUCKPARQ_URL");
+    expect(section.textContent).not.toContain("duckparq-mcp");
+    expect(section.textContent).not.toContain("stdio");
   });
 
   it("shows the created token once, fills it into MCP snippets, and stays cleared after dismiss and tab switch", async () => {
@@ -420,6 +465,7 @@ describe("Connect: MCP", () => {
     const shown = await screen.findByTestId("agent-token");
     expect(shown.textContent).toBe(agentToken);
     expect(agentSection().textContent).toContain(`Authorization: Bearer ${agentToken}`);
+    await user.click(within(screen.getByTestId("mcp-setup")).getByRole("tab", { name: "Codex" }));
     expect(agentSection().textContent).toContain(`DUCKPARQ_AGENT_KEY=${agentToken}`);
     // The key list never contains the full token, only the prefix.
     const table = screen.getByRole("table", { name: "Agent keys" });
@@ -429,7 +475,7 @@ describe("Connect: MCP", () => {
     await user.click(screen.getByRole("button", { name: /Dismiss one-time agent token banner/ }));
     expect(screen.queryByTestId("agent-token")).toBeNull();
     expect(agentSection().textContent).not.toContain(agentToken);
-    expect(agentSection().textContent).toContain("Bearer <AGENT_KEY>");
+    expect(agentSection().textContent).toContain("DUCKPARQ_AGENT_KEY=<AGENT_KEY>");
 
     await user.click(ingestionTab());
     await openMcpTab(user);
