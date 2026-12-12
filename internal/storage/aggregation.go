@@ -351,7 +351,7 @@ func (e *DuckLakeEngine) widgetRead(ctx context.Context, q string, args []any, s
 	}
 	defer release()
 
-	rows, err := e.db.QueryContext(ctx, q, args...)
+	rows, err := e.database().QueryContext(ctx, q, args...)
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {

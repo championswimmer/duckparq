@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"io"
@@ -574,12 +575,12 @@ func TestCloseWaitsForMaintenanceBackupUpload(t *testing.T) {
 	}
 }
 
-func TestFailedCatalogReattachDiscardsConnection(t *testing.T) {
+func TestFailedCatalogReattachInvalidatesConnectionGeneration(t *testing.T) {
 	dir := t.TempDir()
 	engine, err := NewDuckLakeEngine(DuckLakeOptions{
 		CatalogPath:        filepath.Join(dir, "catalog.ducklake"),
 		DataPath:           filepath.Join(dir, "data"),
-		MaxConcurrentReads: 1,
+		MaxConcurrentReads: 2,
 		CatalogBackupStore: newMemObjectStore(),
 		CatalogBackupKey:   "catalog.ducklake",
 	})
@@ -587,6 +588,18 @@ func TestFailedCatalogReattachDiscardsConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = engine.Close() })
+
+	pool := engine.database()
+	peer, err := pool.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = peer.Close() }()
+	idlePeer, err := pool.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = idlePeer.Close()
 
 	reattachCalled := 0
 	engine.reattachCatalog = func(context.Context, *sql.Conn, string) error {
@@ -600,6 +613,15 @@ func TestFailedCatalogReattachDiscardsConnection(t *testing.T) {
 	}
 	if reattachCalled != 1 {
 		t.Fatalf("reattach calls = %d, want 1", reattachCalled)
+	}
+	if err := peer.QueryRowContext(t.Context(), "SELECT count(*) FROM lake.logs").Scan(new(int)); !errors.Is(err, driver.ErrBadConn) {
+		t.Fatalf("pre-opened peer after pool reset = %v, want driver.ErrBadConn", err)
+	}
+	if engine.database() == pool {
+		t.Fatal("pool generation was not replaced")
+	}
+	if idle := pool.Stats().Idle; idle != 0 {
+		t.Fatalf("old pool retained %d idle connections after reset", idle)
 	}
 
 	// The failed connection had successfully detached lake. A pooled reuse

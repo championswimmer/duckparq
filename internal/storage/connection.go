@@ -2,10 +2,12 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"fmt"
 	"io"
+	"sync/atomic"
 
 	"github.com/duckdb/duckdb-go/v2"
 )
@@ -50,9 +52,10 @@ func contextOrError(ctx context.Context, err error) error {
 }
 
 type initializingDuckDBConnector struct {
-	base    *duckdb.Connector
-	setup   duckDBConnectionSetup
-	initSem chan struct{}
+	base       *duckdb.Connector
+	setup      duckDBConnectionSetup
+	initSem    chan struct{}
+	generation atomic.Uint64
 }
 
 func newInitializingDuckDBConnector(setup duckDBConnectionSetup) (*initializingDuckDBConnector, error) {
@@ -93,7 +96,11 @@ func (c *initializingDuckDBConnector) Connect(ctx context.Context) (driver.Conn,
 		_ = conn.Close()
 		return nil, err
 	}
-	return conn, nil
+	return &generationDuckDBConn{
+		Conn:                 conn,
+		connectorGeneration:  &c.generation,
+		connectionGeneration: c.generation.Load(),
+	}, nil
 }
 
 func (c *initializingDuckDBConnector) Driver() driver.Driver {
@@ -102,6 +109,90 @@ func (c *initializingDuckDBConnector) Driver() driver.Driver {
 
 func (c *initializingDuckDBConnector) Close() error {
 	return c.base.Close()
+}
+
+func (c *initializingDuckDBConnector) Invalidate() {
+	c.generation.Add(1)
+}
+
+type generationDuckDBConn struct {
+	driver.Conn
+	connectorGeneration  *atomic.Uint64
+	connectionGeneration uint64
+}
+
+func (c *generationDuckDBConn) valid() error {
+	if c.connectorGeneration.Load() != c.connectionGeneration {
+		return driver.ErrBadConn
+	}
+	return nil
+}
+
+func (c *generationDuckDBConn) Prepare(query string) (driver.Stmt, error) {
+	if err := c.valid(); err != nil {
+		return nil, err
+	}
+	return c.Conn.Prepare(query)
+}
+
+func (c *generationDuckDBConn) Begin() (driver.Tx, error) {
+	if err := c.valid(); err != nil {
+		return nil, err
+	}
+	return c.Conn.Begin()
+}
+
+func (c *generationDuckDBConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	if err := c.valid(); err != nil {
+		return nil, err
+	}
+	return c.Conn.(driver.ConnBeginTx).BeginTx(ctx, opts)
+}
+
+func (c *generationDuckDBConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
+	if err := c.valid(); err != nil {
+		return nil, err
+	}
+	return c.Conn.(driver.ConnPrepareContext).PrepareContext(ctx, query)
+}
+
+func (c *generationDuckDBConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	if err := c.valid(); err != nil {
+		return nil, err
+	}
+	return c.Conn.(driver.ExecerContext).ExecContext(ctx, query, args)
+}
+
+func (c *generationDuckDBConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	if err := c.valid(); err != nil {
+		return nil, err
+	}
+	return c.Conn.(driver.QueryerContext).QueryContext(ctx, query, args)
+}
+
+func (c *generationDuckDBConn) CheckNamedValue(value *driver.NamedValue) error {
+	if err := c.valid(); err != nil {
+		return err
+	}
+	return c.Conn.(driver.NamedValueChecker).CheckNamedValue(value)
+}
+
+func (c *generationDuckDBConn) underlying() (driver.Conn, error) {
+	if err := c.valid(); err != nil {
+		return nil, err
+	}
+	return c.Conn, nil
+}
+
+func openDuckDBPool(setup duckDBConnectionSetup, maxOpen int) (*sql.DB, *initializingDuckDBConnector, error) {
+	connector, err := newInitializingDuckDBConnector(setup)
+	if err != nil {
+		return nil, nil, err
+	}
+	db := sql.OpenDB(connector)
+	db.SetMaxOpenConns(maxOpen)
+	db.SetMaxIdleConns(maxOpen)
+	return db, connector, nil
 }
 
 func (s duckDBConnectionSetup) initialize(ctx context.Context, execer driver.ExecerContext, queryer driver.QueryerContext) error {
