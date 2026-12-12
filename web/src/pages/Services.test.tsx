@@ -1,11 +1,14 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServiceDetail, TagAxes } from "../lib/tags";
 import { Services } from "./Services";
 
 function jsonResponse(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
 }
 
 let services: ServiceDetail[];
@@ -18,316 +21,402 @@ beforeEach(() => {
   lookups = [];
   putStatus = 200;
   services = [
-    { name: "api", lastSeen: "2026-12-11T12:00:00Z", tags: {} },
-    { name: "billing", lastSeen: null, tags: { project: "onepixel" } },
+    {
+      name: "api",
+      lastSeen: "2026-12-11T12:00:00Z",
+      tags: { team: "infra" },
+    },
+    {
+      name: "billing",
+      lastSeen: null,
+      tags: { project: "onepixel" },
+    },
   ];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (init?.method === "PUT") {
-      const body = JSON.parse(String(init.body));
-      puts.push(body);
-      if (putStatus !== 200) return jsonResponse({ error: "invalid service tags: at most 5 axes are allowed" }, putStatus);
+      puts.push(JSON.parse(String(init.body)));
+      if (putStatus !== 200) {
+        return jsonResponse({ error: "invalid service tags: at most 5 axes are allowed" }, putStatus);
+      }
       return jsonResponse({});
     }
     if (url.startsWith("/api/v1/services")) {
       const wanted = new URLSearchParams(url.split("?")[1]).get("service");
       if (wanted) lookups.push(wanted);
-      return jsonResponse({ serviceDetails: wanted ? services.filter((s) => s.name === wanted) : services });
+      return jsonResponse({
+        serviceDetails: wanted ? services.filter((service) => service.name === wanted) : services,
+      });
     }
     throw new Error(`unexpected fetch ${url}`);
   }));
 });
 
-function renderServices(axes: TagAxes = {}, query = "") {
+function renderServices(axes: TagAxes = {}) {
   const refresh = vi.fn();
-  render(<Services axes={axes} query={query} revision={0} refresh={refresh} />);
+  render(<Services axes={axes} query="" revision={0} refresh={refresh} />);
   return refresh;
 }
 
-function tagInput() {
+async function openServiceTag(service: string) {
+  await userEvent.click(await screen.findByRole("button", { name: `Add tag to ${service}` }));
   return screen.getByRole("combobox", { name: "Tag" }) as HTMLInputElement;
 }
 
-function suggestions() {
-  return within(screen.getByRole("listbox", { name: "Tag suggestions" }))
-    .getAllByRole("option");
+function optionNames() {
+  return screen.queryAllByRole("option").map((option) => option.textContent);
 }
 
-describe("Services tag combobox", () => {
-  it("supports axis and value completion from a row without writing until submission", async () => {
+describe("Services TagInput", () => {
+  it("completes the full keyboard walkthrough before one merged PUT", async () => {
     const user = userEvent.setup();
-    const refresh = renderServices({ role: ["api", "worker"], team: ["platform"] });
-    await screen.findByText("billing");
-    await user.click(screen.getByRole("button", { name: "Add tag to billing" }));
+    const refresh = renderServices({
+      role: ["api", "worker"],
+      team: ["platform"],
+    });
+    const tag = await openServiceTag("api");
 
-    const tag = tagInput();
     expect(document.activeElement).toBe(tag);
     expect(tag.getAttribute("aria-expanded")).toBe("true");
-    expect(suggestions().map((option) => option.textContent)).toEqual(["project", "role", "lang", "team"]);
+    expect(optionNames()).toEqual(["project", "role", "lang", "team"]);
+    expect(puts).toEqual([]);
 
     await user.type(tag, "ro");
-    expect(tag.value).toBe("ro");
-    expect(suggestions()).toHaveLength(1);
-    expect(suggestions()[0].getAttribute("aria-selected")).toBe("true");
-    expect(tag.getAttribute("aria-controls")).toBe(screen.getByRole("listbox").id);
-    expect(tag.getAttribute("aria-activedescendant")).toBe(suggestions()[0].id);
+    expect(optionNames()).toEqual(["role"]);
+    expect(tag.getAttribute("aria-activedescendant")).toBe(
+      screen.getByRole("option", { name: "role" }).id,
+    );
     await user.keyboard("{Tab}");
     expect(tag.value).toBe("role:");
     expect(tag.selectionStart).toBe(5);
-    expect(suggestions().map((option) => option.textContent)).toEqual(["api", "worker"]);
+    expect(tag.selectionEnd).toBe(5);
+    expect(document.activeElement).toBe(tag);
+    expect(optionNames()).toEqual(["api", "worker"]);
     expect(puts).toEqual([]);
 
     await user.type(tag, "wo");
+    expect(screen.getByRole("option", { name: "worker" }).getAttribute("aria-selected")).toBe("true");
     await user.keyboard("{Tab}");
     expect(tag.value).toBe("role:worker");
     expect(tag.selectionStart).toBe(11);
+    expect(document.activeElement).toBe(tag);
     expect(tag.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("listbox")).toBeNull();
     expect(puts).toEqual([]);
 
     await user.keyboard("{Enter}");
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-    expect(lookups).toEqual(["billing"]);
-    expect(puts).toEqual([{ service: "billing", tags: { project: "onepixel", role: "worker" } }]);
+    expect(lookups).toEqual(["api"]);
+    expect(puts).toEqual([{
+      service: "api",
+      tags: { team: "infra", role: "worker" },
+    }]);
   });
 
-  it("starts Tag a service on the service name and tabs into the same combobox", async () => {
+  it("starts Tag a service at its name and tabs into the same controlled input", async () => {
     const user = userEvent.setup();
-    renderServices({ team: ["platform"] });
+    renderServices({ role: ["worker"] });
     await screen.findByText("billing");
     await user.click(screen.getByRole("button", { name: "Tag a service" }));
-    const name = screen.getByRole("textbox", { name: "Service name" });
+    const name = screen.getByLabelText("Service name") as HTMLInputElement;
+    const tag = screen.getByRole("combobox", { name: "Tag" }) as HTMLInputElement;
     expect(document.activeElement).toBe(name);
 
     await user.type(name, "billing");
     await user.keyboard("{Tab}");
-    const tag = tagInput();
     expect(document.activeElement).toBe(tag);
-    expect(suggestions().map((option) => option.textContent)).toEqual(["project", "role", "lang", "team"]);
-    await user.type(tag, "team");
-    await user.keyboard("{Tab}");
-    await user.type(tag, "pla");
-    await user.keyboard("{Tab}");
-    expect(puts).toEqual([]);
+    await user.type(tag, "Role:Worker");
     await user.keyboard("{Enter}");
     await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0]).toEqual({ service: "billing", tags: { project: "onepixel", team: "platform" } });
-  });
-
-  it("offers starters on an empty registry and never promotes their example values", async () => {
-    const user = userEvent.setup();
-    renderServices();
-    await screen.findByText("billing");
-    await user.click(screen.getByRole("button", { name: "Add tag to api" }));
-    expect(suggestions().map((option) => option.textContent)).toEqual(["project", "role", "lang"]);
-
-    const tag = tagInput();
-    await user.type(tag, "role:");
-    expect(screen.queryByRole("listbox")).toBeNull();
-    await user.type(tag, "custom");
-    expect(tag.value).toBe("role:custom");
-  });
-
-  it("normalizes and deduplicates saved axes and values with the starter axes", async () => {
-    const user = userEvent.setup();
-    renderServices({
-      " Team ": [" Platform ", "platform"],
-      team: ["Worker"],
-      ROLE: ["api"],
+    expect(lookups).toEqual(["billing"]);
+    expect(puts[0]).toEqual({
+      service: "billing",
+      tags: { project: "onepixel", role: "worker" },
     });
-    await screen.findByText("billing");
-    await user.click(screen.getByRole("button", { name: "Add tag to api" }));
-    expect(suggestions().map((option) => option.textContent)).toEqual(["project", "role", "lang", "team"]);
-    await user.type(tagInput(), "team:");
-    expect(suggestions().map((option) => option.textContent)).toEqual(["platform", "worker"]);
   });
 
-  it("uses saved values across services and does not leak them when the axis changes", async () => {
-    const user = userEvent.setup();
-    renderServices({ team: ["platform"], role: ["api"] });
-    await screen.findByText("billing");
-    await user.click(screen.getByRole("button", { name: "Add tag to api" }));
-    const tag = tagInput();
+  it("shows each normalized saved starter once while retaining custom axes", async () => {
+    renderServices({ " Project ": ["onepixel"], " Role ": ["worker"], Team: ["platform"], team: ["sandbox"] });
+    await openServiceTag("api");
+    expect(optionNames()).toEqual(["project", "role", "lang", "team"]);
 
-    await user.type(tag, "role:");
-    expect(suggestions().map((option) => option.textContent)).toEqual(["api"]);
-    await user.clear(tag);
+    const tag = screen.getByRole("combobox", { name: "Tag" });
+    await userEvent.type(tag, "team:");
+    expect(optionNames()).toEqual(["platform", "sandbox"]);
+  });
+
+  it("reuses custom values without leaking values when the axis changes", async () => {
+    const user = userEvent.setup();
+    renderServices({ team: ["platform"], role: ["worker"] });
+    const tag = await openServiceTag("api");
     await user.type(tag, "team:");
-    expect(suggestions().map((option) => option.textContent)).toEqual(["platform"]);
-    expect(screen.queryByRole("option", { name: "api" })).toBeNull();
-  });
-
-  it("supports ambiguous arrow selection, manual colons, and separator deletion", async () => {
-    const user = userEvent.setup();
-    renderServices({ "role-type": ["background"], role: ["api", "worker"] });
-    await screen.findByText("billing");
-    await user.click(screen.getByRole("button", { name: "Add tag to api" }));
-    const tag = tagInput();
-
-    await user.type(tag, "ro");
-    expect(suggestions().map((option) => option.textContent)).toEqual(["role", "role-type"]);
-    await user.keyboard("{ArrowDown}{Tab}");
-    expect(tag.value).toBe("role-type:");
-    expect(suggestions().map((option) => option.textContent)).toEqual(["background"]);
+    expect(optionNames()).toEqual(["platform"]);
 
     await user.clear(tag);
     await user.type(tag, "role:");
-    expect(suggestions().map((option) => option.textContent)).toEqual(["api", "worker"]);
-    await user.keyboard("{Backspace}");
-    expect(tag.value).toBe("role");
-    expect(suggestions().map((option) => option.textContent)).toEqual(["role", "role-type"]);
-    await user.keyboard(":");
-    expect(tag.value).toBe("role:");
-    expect(suggestions().map((option) => option.textContent)).toEqual(["api", "worker"]);
+    expect(optionNames()).toEqual(["worker"]);
+    expect(screen.queryByRole("option", { name: "platform" })).toBeNull();
   });
 
-  it("accepts pointer selections without submitting", async () => {
+  it("supports ambiguous prefixes, arrow selection, and pointer completion without saving", async () => {
     const user = userEvent.setup();
-    renderServices({ team: ["platform"] });
-    await screen.findByText("billing");
-    await user.click(screen.getByRole("button", { name: "Add tag to api" }));
-    await user.click(screen.getByRole("option", { name: "team" }));
-    expect(tagInput().value).toBe("team:");
-    await user.click(screen.getByRole("option", { name: "platform" }));
-    expect(tagInput().value).toBe("team:platform");
-    expect(tagInput().getAttribute("aria-expanded")).toBe("false");
+    renderServices({ roster: ["alpha"], role: ["api"] });
+    const tag = await openServiceTag("api");
+    await user.type(tag, "ro");
+    expect(optionNames()).toEqual(["role", "roster"]);
+    await user.keyboard("{ArrowDown}{Tab}");
+    expect(tag.value).toBe("roster:");
+    expect(optionNames()).toEqual(["alpha"]);
+
+    await user.click(screen.getByRole("option", { name: "alpha" }));
+    expect(tag.value).toBe("roster:alpha");
+    expect(document.activeElement).toBe(tag);
+    expect(tag.getAttribute("aria-expanded")).toBe("false");
     expect(puts).toEqual([]);
   });
 
-  it("supports paste and Escape so a new value can beat a pending suggestion", async () => {
-    const user = userEvent.setup();
-    const refresh = renderServices({ role: ["worker"] });
-    await screen.findByText("billing");
-    await user.click(screen.getByRole("button", { name: "Add tag to api" }));
-    const tag = tagInput();
-
-    await user.paste("role:wo");
-    expect(tag.value).toBe("role:wo");
-    expect(suggestions()[0].textContent).toBe("worker");
-    await user.keyboard("{Escape}");
-    expect(tag.getAttribute("aria-expanded")).toBe("false");
-    expect(tag.value).toBe("role:wo");
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
-    expect(puts).toEqual([{ service: "api", tags: { role: "wo" } }]);
+  it("scrolls the arrow-selected option into view", async () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    try {
+      const user = userEvent.setup();
+      renderServices({ region: ["us", "eu"] });
+      const tag = await openServiceTag("api");
+      await user.type(tag, "re");
+      await user.keyboard("{ArrowDown}");
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 
-  it("allows normal Tab and Shift+Tab when no completion is pending", async () => {
+  it("accepts a manually typed colon literally and returns to axis mode after backspace", async () => {
     const user = userEvent.setup();
     renderServices({ role: ["worker"] });
-    await screen.findByText("billing");
-    await user.click(screen.getByRole("button", { name: "Add tag to api" }));
-    const tag = tagInput();
+    const tag = await openServiceTag("api");
+    await user.type(tag, "ro:");
+    expect(tag.value).toBe("ro:");
+    expect(screen.queryByRole("option", { name: "worker" })).toBeNull();
 
-    await user.keyboard("{Tab}");
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save tag" }));
-    await user.click(tag);
-    await user.type(tag, "ro");
-    await user.keyboard("{Shift>}{Tab}{/Shift}");
-    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Service name" }));
+    await user.keyboard("{Backspace}");
     expect(tag.value).toBe("ro");
-    await user.click(tag);
-    await user.clear(tag);
-    await user.paste("role:worker");
-    await user.keyboard("{Tab}");
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save tag" }));
-    expect(puts).toEqual([]);
+    expect(optionNames()).toEqual(["role"]);
   });
 
-  it("does not save on blur or cancellation", async () => {
+  it("supports pasting a complete pair and submitting it directly", async () => {
+    const user = userEvent.setup();
+    renderServices({ role: ["worker"] });
+    const tag = await openServiceTag("api");
+    await user.paste("role:worker");
+    expect(tag.value).toBe("role:worker");
+    expect(screen.getByRole("option", { name: "worker" }).getAttribute("aria-selected")).toBe("true");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].tags).toEqual({ team: "infra", role: "worker" });
+  });
+
+  it("dismisses suggestions with Escape while preserving a new prefix value for Enter submission", async () => {
+    const user = userEvent.setup();
+    renderServices({ role: ["worker"] });
+    const tag = await openServiceTag("api");
+    await user.type(tag, "role:work");
+    expect(optionNames()).toEqual(["worker"]);
+    await user.keyboard("{Escape}");
+    expect(tag.value).toBe("role:work");
+    expect(tag.getAttribute("aria-expanded")).toBe("false");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].tags.role).toBe("work");
+  });
+
+  it("lets Tab and Shift+Tab leave an empty field instead of trapping focus", async () => {
     const user = userEvent.setup();
     renderServices();
-    await screen.findByText("billing");
-    await user.click(screen.getByRole("button", { name: "Add tag to api" }));
-    await user.paste("team:platform");
-    await user.click(screen.getByRole("button", { name: "Tag a service" }));
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    const tag = await openServiceTag("api");
+    await user.keyboard("{Tab}");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save tag" }));
+
+    await user.click(tag);
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(document.activeElement).toBe(screen.getByLabelText("Service name"));
+  });
+
+  it("restores a locked separator without duplicating the axis on Backspace", async () => {
+    const user = userEvent.setup();
+    renderServices({ project: ["onepixel"] });
+    await user.click(await screen.findByRole("button", {
+      name: "Edit project:onepixel for billing",
+    }));
+    const tag = screen.getByRole("combobox", { name: "Tag" }) as HTMLInputElement;
+    tag.setSelectionRange(8, 8);
+    await user.keyboard("{Backspace}");
+    expect(tag.value).toBe("project:onepixel");
+    expect(tag.selectionStart).toBe(8);
     expect(puts).toEqual([]);
   });
 
-  it("allows new axes and values with an empty registry", async () => {
+  it("does not complete for composition keys and saves nothing on blur or cancel", async () => {
     const user = userEvent.setup();
-    const refresh = renderServices();
-    await screen.findByText("billing");
-    await user.click(screen.getByRole("button", { name: "Add tag to api" }));
-    await user.paste(" Customer-Tier : Gold ");
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
-    expect(puts).toEqual([{ service: "api", tags: { "customer-tier": "gold" } }]);
+    renderServices({ role: ["worker"] });
+    const tag = await openServiceTag("api");
+    await user.type(tag, "ro");
+    fireEvent.compositionStart(tag);
+    fireEvent.keyDown(tag, { key: "Tab", isComposing: true });
+    expect(tag.value).toBe("ro");
+    fireEvent.compositionEnd(tag);
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(puts).toEqual([]);
+    expect(screen.queryByRole("combobox", { name: "Tag" })).toBeNull();
   });
 
   it.each([
-    ["missing separator", "role"],
-    ["missing axis", ":worker"],
-    ["missing value", "role:"],
-    ["extra separator", "role:worker:blue"],
-    ["invalid axis", "role_name:worker"],
-    ["invalid value", "role:front_end"],
-  ])("rejects an invalid draft with %s", async (_name, draft) => {
+    ["role", /axis:value/],
+    ["role:worker:extra", /only one colon/],
+    [":worker", /Axis must be/],
+    ["bad_axis:worker", /Axis must be/],
+    ["role:bad.value", /Value must be/],
+  ])("rejects invalid draft %s inline without any request", async (draft, message) => {
     const user = userEvent.setup();
     renderServices();
-    await screen.findByText("billing");
-    await user.click(screen.getByRole("button", { name: "Add tag to api" }));
+    const tag = await openServiceTag("api");
+    await user.clear(tag);
     await user.paste(draft);
     await user.click(screen.getByRole("button", { name: "Save tag" }));
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(tagInput().getAttribute("aria-invalid")).toBe("true");
-    expect(tagInput().value).toBe(draft);
+    expect((await screen.findByRole("alert")).textContent).toMatch(message);
+    expect(tag.value).toBe(draft);
+    expect(lookups).toEqual([]);
     expect(puts).toEqual([]);
   });
 
-  it("preserves the draft and reports server errors", async () => {
+  it("preserves the draft when the server rejects instance limits", async () => {
     const user = userEvent.setup();
     putStatus = 400;
     const refresh = renderServices();
-    await screen.findByText("billing");
-    await user.click(screen.getByRole("button", { name: "Add tag to api" }));
-    await user.paste("lang:go");
+    const tag = await openServiceTag("api");
+    await user.paste("env:production");
     await user.click(screen.getByRole("button", { name: "Save tag" }));
     expect((await screen.findByRole("alert")).textContent).toContain("at most 5 axes");
-    expect(tagInput().value).toBe("lang:go");
+    expect(tag.value).toBe("env:production");
+    expect(puts).toHaveLength(1);
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  it("keeps the axis locked while editing only its value", async () => {
+  it("restores combobox focus and caret after a failed async submission", async () => {
     const user = userEvent.setup();
-    services[1].tags = { project: "onepixel", role: "api" };
-    renderServices({ project: ["onepixel"] });
-    await user.click(await screen.findByRole("button", { name: "Edit project:onepixel for billing" }));
-    const tag = tagInput();
-    expect(tag.value).toBe("project:onepixel");
-    expect(document.activeElement).toBe(tag);
-
-    await user.clear(tag);
-    await user.type(tag, "duckparq");
-    expect(tag.value).toBe("project:duckparq");
+    putStatus = 400;
+    renderServices();
+    const tag = await openServiceTag("api");
+    await user.paste("role:work");
+    tag.setSelectionRange(6, 6);
     await user.click(screen.getByRole("button", { name: "Save tag" }));
-    await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0]).toEqual({ service: "billing", tags: { project: "duckparq", role: "api" } });
+    await screen.findByRole("alert");
+    expect(document.activeElement).toBe(tag);
+    expect(tag.value).toBe("role:work");
+    expect(tag.selectionStart).toBe(6);
+    expect(tag.selectionEnd).toBe(6);
   });
 
-  it("removes a tag without depending on the draft", async () => {
+  it("submits only once while a save is already in flight", async () => {
+    renderServices();
+    const tag = await openServiceTag("api");
+    const form = tag.closest("form");
+    fireEvent.change(tag, { target: { value: "role:worker" } });
+    fireEvent.submit(form!);
+    fireEvent.submit(form!);
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(lookups).toEqual(["api"]);
+  });
+
+  it("does not let a stale save completion close a newer editor", async () => {
+    const user = userEvent.setup();
+    const refresh = renderServices();
+    await screen.findByText("billing");
+    const fetchMock = vi.mocked(fetch);
+    const originalFetch = fetchMock.getMockImplementation()!;
+    let resolvePut!: (response: Response) => void;
+    fetchMock.mockImplementation((input, init) => {
+      if (init?.method === "PUT") {
+        puts.push(JSON.parse(String(init.body)));
+        return new Promise((resolve) => { resolvePut = resolve; });
+      }
+      return originalFetch(input, init);
+    });
+
+    const first = await openServiceTag("api");
+    await user.click(first);
+    await user.paste("role:worker");
+    fireEvent.submit(first.closest("form")!);
+    await waitFor(() => expect(puts).toHaveLength(1));
+
+    const secondButton = screen.getByRole("button", { name: "Add tag to billing" });
+    await user.click(secondButton);
+    const second = screen.getByRole("combobox", { name: "Tag" }) as HTMLInputElement;
+    expect((screen.getByLabelText("Service name") as HTMLInputElement).value).toBe("billing");
+    expect(second.matches(":disabled")).toBe(false);
+    expect((screen.getByRole("button", { name: "Save tag" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.submit(second.closest("form")!);
+    expect(puts).toHaveLength(1);
+
+    await act(async () => {
+      resolvePut(jsonResponse({}));
+      await Promise.resolve();
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("combobox", { name: "Tag" })).toBe(second);
+    expect((screen.getByLabelText("Service name") as HTMLInputElement).value).toBe("billing");
+    expect((screen.getByRole("button", { name: "Save tag" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("keeps the axis locked while editing and merges an exact-service lookup", async () => {
+    const user = userEvent.setup();
+    renderServices({ project: ["onepixel", "duckparq"] });
+    await user.click(await screen.findByRole("button", {
+      name: "Edit project:onepixel for billing",
+    }));
+    const tag = screen.getByRole("combobox", { name: "Tag" }) as HTMLInputElement;
+    expect(tag.value).toBe("project:onepixel");
+    await user.clear(tag);
+    expect(tag.value).toBe("project:");
+    await user.type(tag, "duckparq");
+    await user.click(screen.getByRole("button", { name: "Save tag" }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(lookups).toEqual(["billing"]);
+    expect(puts[0]).toEqual({
+      service: "billing",
+      tags: { project: "duckparq" },
+    });
+  });
+
+  it("removes a locked tag while preserving unrelated tags", async () => {
     const user = userEvent.setup();
     services[1].tags = { project: "onepixel", role: "api" };
     renderServices({ project: ["onepixel"], role: ["api"] });
     await user.click(await screen.findByRole("button", { name: "Edit role:api for billing" }));
     await user.click(screen.getByRole("button", { name: "Remove tag" }));
     await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0]).toEqual({ service: "billing", tags: { project: "onepixel" } });
+    expect(lookups).toEqual(["billing"]);
+    expect(puts[0]).toEqual({
+      service: "billing",
+      tags: { project: "onepixel" },
+    });
   });
 
-  it("uses visible focus and theme tokens for the narrow-screen menu", async () => {
-    const user = userEvent.setup();
-    renderServices();
-    await screen.findByText("billing");
-    await user.click(screen.getByRole("button", { name: "Add tag to api" }));
-    const tag = tagInput();
-    const list = screen.getByRole("listbox");
-    expect(tag.className).toContain("dp-input");
-    expect(list.className).toContain("bg-dp-surface");
-    expect(list.className).toContain("w-full");
-    expect(list.className).toContain("max-h-48");
-    await user.type(tag, "ro");
-    expect(screen.getByRole("option", { name: "role" }).className).toContain("text-dp-heading");
+  it("exposes listbox state and active option while using full-width theme-token styling", async () => {
+    renderServices({ role: ["api", "worker"] });
+    const tag = await openServiceTag("api");
+    const listbox = screen.getByRole("listbox", { name: "Tag suggestions" });
+    expect(tag.getAttribute("aria-controls")).toBe(listbox.id);
+    expect(tag.getAttribute("aria-autocomplete")).toBe("list");
+    expect(listbox.className).toContain("w-full");
+    expect(listbox.className).toContain("max-h-48");
+    expect(listbox.className).toContain("bg-dp-surface");
+
+    await userEvent.type(tag, "ro");
+    const option = within(listbox).getByRole("option", { name: "role" });
+    expect(tag.getAttribute("aria-activedescendant")).toBe(option.id);
+    expect(option.className).toContain("bg-dp-mist-soft");
   });
 });
