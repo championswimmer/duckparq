@@ -129,7 +129,7 @@ func (a *API) HandleTraceSearch(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		storageReadError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, TraceSearchResponse(result))
@@ -156,7 +156,7 @@ func (a *API) HandleTraceDetail(w http.ResponseWriter, r *http.Request) {
 
 	detail, err := a.engine.QueryTrace(r.Context(), traceID, limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		storageReadError(w, err)
 		return
 	}
 	if len(detail.Spans) == 0 {
@@ -168,7 +168,7 @@ func (a *API) HandleTraceDetail(w http.ResponseWriter, r *http.Request) {
 		Limit:   1,
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		storageReadError(w, err)
 		return
 	}
 	if len(summaryPage.Traces) == 0 {

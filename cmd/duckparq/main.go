@@ -70,6 +70,7 @@ func main() {
 		ExtensionDir:       cfg.DuckDBExtensionDir,
 		Retention:          cfg.Retention,
 		CatalogBackupStore: backupStore,
+		MaxConcurrentReads: cfg.DuckDBReadConcurrency,
 	})
 	if err != nil {
 		log.Fatalf("error initializing ducklake engine (%s): %v", cfg.DuckLakeCatalogPath, err)

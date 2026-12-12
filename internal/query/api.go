@@ -1,6 +1,7 @@
 package query
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,17 @@ import (
 	"github.com/championswimmer/duckparq/internal/storage"
 	"github.com/championswimmer/duckparq/internal/tags"
 )
+
+func storageReadError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		writeError(w, http.StatusGatewayTimeout, "query timed out")
+	case errors.Is(err, context.Canceled):
+		writeError(w, http.StatusServiceUnavailable, "query canceled")
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
+}
 
 const (
 	LogSearchDefaultWindow   = 24 * time.Hour
@@ -114,7 +126,7 @@ func (a *API) HandleServices(w http.ResponseWriter, r *http.Request) {
 	}
 	seen, err := a.engine.ServiceLastSeen(r.Context(), params)
 	if err != nil {
-		writeTimedError(w, r, http.StatusInternalServerError, err.Error())
+		writeStorageReadError(w, r, err)
 		return
 	}
 	mergeDone := diagnostics.StartStage(r.Context(), diagnostics.StageMerge)
@@ -122,6 +134,7 @@ func (a *API) HandleServices(w http.ResponseWriter, r *http.Request) {
 	for name := range seen {
 		all[name] = true
 	}
+
 	// Time-bounded discovery only includes services observed in that window.
 	if params.Start.IsZero() && params.End.IsZero() {
 		names := params.TaggedServices
@@ -153,6 +166,18 @@ func (a *API) HandleServices(w http.ResponseWriter, r *http.Request) {
 	writeTimedJSON(w, r, http.StatusOK, map[string]any{"services": names, "serviceDetails": details})
 }
 
+func writeStorageReadError(w http.ResponseWriter, r *http.Request, err error) {
+	status := http.StatusInternalServerError
+	message := err.Error()
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		status, message = http.StatusGatewayTimeout, "query timed out"
+	case errors.Is(err, context.Canceled):
+		status, message = http.StatusServiceUnavailable, "query canceled"
+	}
+	writeTimedError(w, r, status, message)
+}
+
 func writeTimedJSON(w http.ResponseWriter, r *http.Request, status int, payload any) {
 	done := diagnostics.StartStage(r.Context(), diagnostics.StageResponse)
 	writeJSON(w, status, payload)
@@ -172,7 +197,7 @@ func (a *API) HandleTraces(w http.ResponseWriter, r *http.Request) {
 	}
 	spans, err := a.engine.QuerySpans(r.Context(), params)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		storageReadError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -188,7 +213,7 @@ func (a *API) HandleMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	metrics, err := a.engine.QueryMetrics(r.Context(), params)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		storageReadError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -204,7 +229,7 @@ func (a *API) HandleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	logs, err := a.engine.QueryLogs(r.Context(), params)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		storageReadError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -274,7 +299,7 @@ func (a *API) HandleLogSearch(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid or mismatched log cursor")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		storageReadError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, LogSearchResponse{

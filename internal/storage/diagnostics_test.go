@@ -14,8 +14,9 @@ import (
 
 func TestServiceLastSeenReportsAdmissionCancellationWithoutSQL(t *testing.T) {
 	engine, err := NewDuckLakeEngine(DuckLakeOptions{
-		CatalogPath: filepath.Join(t.TempDir(), "catalog.ducklake"),
-		DataPath:    filepath.Join(t.TempDir(), "data"),
+		CatalogPath:        filepath.Join(t.TempDir(), "catalog.ducklake"),
+		DataPath:           filepath.Join(t.TempDir(), "data"),
+		MaxConcurrentReads: 1,
 	})
 	if err != nil {
 		t.Fatalf("NewDuckLakeEngine: %v", err)
@@ -32,7 +33,10 @@ func TestServiceLastSeenReportsAdmissionCancellationWithoutSQL(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(diagnostics.WithTrace(t.Context(), trace))
 
-	engine.mu.Lock()
+	block, err := engine.admission.acquireRead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	result := make(chan error, 1)
 	go func() {
 		_, err := engine.ServiceLastSeen(ctx, QueryParams{})
@@ -40,9 +44,10 @@ func TestServiceLastSeenReportsAdmissionCancellationWithoutSQL(t *testing.T) {
 	}()
 
 	<-admitted
+	time.Sleep(10 * time.Millisecond)
 	cancel()
 	err = <-result
-	engine.mu.Unlock()
+	block()
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("ServiceLastSeen error = %v, want context canceled", err)
 	}
@@ -63,6 +68,59 @@ func TestServiceLastSeenReportsAdmissionCancellationWithoutSQL(t *testing.T) {
 	operation := engine.Diagnostics().Operations["service_discovery"]
 	if operation.Cancellations != 1 || operation.Acquisitions != 0 {
 		t.Fatalf("service discovery diagnostics = %+v", operation)
+	}
+	if operation.WaitDurationMS <= 0 {
+		t.Fatalf("service discovery wait duration = %f, want nonzero", operation.WaitDurationMS)
+	}
+	read := engine.Diagnostics().Operations["read"]
+	if read.WaitDurationMS <= 0 || read.Cancellations != 1 || read.Acquisitions != 0 {
+		t.Fatalf("read admission diagnostics = %+v", read)
+	}
+}
+
+func TestMaintenanceReportsBlockedAndInitialAdmissionCancellation(t *testing.T) {
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        filepath.Join(t.TempDir(), "catalog.ducklake"),
+		DataPath:           filepath.Join(t.TempDir(), "data"),
+		MaxConcurrentReads: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	block, err := engine.admission.acquireRead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	result := make(chan error, 1)
+	go func() {
+		_, err := engine.RunMaintenance(ctx, timeNow())
+		result <- err
+	}()
+	waitForAdmission(t, engine.admission, func() bool {
+		return engine.admission.waitingExclusives == 1
+	})
+	time.Sleep(10 * time.Millisecond)
+	cancel()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("blocked maintenance error = %v, want canceled", err)
+	}
+	block()
+
+	preCanceled, preCancel := context.WithCancel(t.Context())
+	preCancel()
+	if _, err := engine.RunMaintenance(preCanceled, timeNow()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("initial maintenance admission = %v, want canceled", err)
+	}
+
+	operation := engine.Diagnostics().Operations["maintenance"]
+	if operation.Acquisitions != 0 || operation.Errors != 2 || operation.Cancellations != 2 {
+		t.Fatalf("maintenance diagnostics = %+v", operation)
+	}
+	if operation.WaitDurationMS <= 0 {
+		t.Fatalf("maintenance wait duration = %f, want nonzero", operation.WaitDurationMS)
 	}
 }
 

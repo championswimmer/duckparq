@@ -14,6 +14,19 @@ type stubFlusher struct {
 	fail    bool
 }
 
+type deadlineFlusher struct {
+	deadline time.Time
+}
+
+func (f *deadlineFlusher) FlushBatch(ctx context.Context, _ Batch) error {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return errors.New("shutdown flush has no deadline")
+	}
+	f.deadline = deadline
+	return nil
+}
+
 func (f *stubFlusher) FlushBatch(_ context.Context, batch Batch) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -147,5 +160,29 @@ func TestBufferBackpressureAndStats(t *testing.T) {
 	}
 	if buf.Stats().DroppedRecords != 3 {
 		t.Fatalf("DroppedRecords after requeue overflow = %d, want 3", buf.Stats().DroppedRecords)
+	}
+}
+
+func TestBufferStartShutdownFlushIsBounded(t *testing.T) {
+	flusher := &deadlineFlusher{}
+	buf := NewBuffer(100, time.Hour, flusher)
+	buf.AddLogs(LogRecord{Body: "shutdown"})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- buf.Start(ctx) }()
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("shutdown flush did not complete")
+	}
+	remaining := time.Until(flusher.deadline)
+	if remaining <= 0 || remaining > 5*time.Second {
+		t.Fatalf("shutdown flush deadline remaining = %v", remaining)
 	}
 }

@@ -13,21 +13,6 @@ import (
 	"github.com/championswimmer/duckparq/internal/ingest"
 )
 
-// Maintenance temporarily detaches the catalog. All users share this lock,
-// including bounded widget reads, which must be able to cancel while queued.
-type lakeMutex chan struct{}
-
-func (m lakeMutex) Lock()   { m <- struct{}{} }
-func (m lakeMutex) Unlock() { <-m }
-func (m lakeMutex) lockContext(ctx context.Context) error {
-	select {
-	case m <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
 const QueryTimeout = 10 * time.Second
 const maxQueryRows = 100_000
 
@@ -360,14 +345,13 @@ func metricOperationSQL(p aggregate.Plan, spec signalSpec) (string, []any, error
 }
 
 func (e *DuckLakeEngine) widgetRead(ctx context.Context, q string, args []any, scan func(*sql.Rows) error) error {
-	if err := e.mu.lockContext(ctx); err != nil {
+	ctx, release, err := e.beginRead(ctx)
+	if err != nil {
 		return err
 	}
-	defer e.mu.Unlock()
-	if e.closed {
-		return errEngineClosed
-	}
-	rows, err := e.db.QueryContext(ctx, q, args...)
+	defer release()
+
+	rows, err := e.databaseMust().QueryContext(ctx, q, args...)
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
@@ -377,8 +361,8 @@ func (e *DuckLakeEngine) widgetRead(ctx context.Context, q string, args []any, s
 		}
 		err = rows.Err()
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err != nil && strings.Contains(err.Error(), "widget_row_limit") {
 		return ErrQueryRowLimit

@@ -13,7 +13,7 @@ import (
 )
 
 func TestWidgetQueryLimits(t *testing.T) {
-	engine, err := NewDuckLakeEngine(DuckLakeOptions{CatalogPath: ":memory:"})
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{CatalogPath: ":memory:", MaxConcurrentReads: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,11 +38,14 @@ func TestWidgetQueryLimits(t *testing.T) {
 		t.Fatalf("suggestions row limit: %v", err)
 	}
 
-	engine.mu.Lock()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
 	defer cancel()
+	release, err := engine.admission.acquireRead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, err = engine.Aggregate(ctx, plan)
-	engine.mu.Unlock()
+	release()
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("queued widget deadline: %v", err)
 	}
