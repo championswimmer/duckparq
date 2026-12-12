@@ -63,6 +63,8 @@ type DuckLakeEngine struct {
 	admission          *lakeAdmission
 	db                 *sql.DB
 	connector          *initializingDuckDBConnector
+	poolErr            error
+	openPool           func(duckDBConnectionSetup, int) (*sql.DB, *initializingDuckDBConnector, error)
 	connectionSetup    duckDBConnectionSetup
 	maxOpenConnections int
 	catalogPath        string
@@ -271,6 +273,7 @@ func NewDuckLakeEngine(opts DuckLakeOptions) (*DuckLakeEngine, error) {
 		admission:          newLakeAdmission(readConcurrency),
 		db:                 db,
 		connector:          connector,
+		openPool:           openDuckDBPool,
 		connectionSetup:    connectionSetup,
 		maxOpenConnections: readConcurrency,
 		catalogPath:        actualCatalogPath,
@@ -300,35 +303,66 @@ func (e *DuckLakeEngine) S3Ready() bool {
 	return e.s3Ready
 }
 
-func (e *DuckLakeEngine) database() *sql.DB {
+func (e *DuckLakeEngine) databaseMust() *sql.DB {
 	e.poolMu.RLock()
 	defer e.poolMu.RUnlock()
 	return e.db
 }
 
+func (e *DuckLakeEngine) poolStateError() error {
+	e.poolMu.RLock()
+	defer e.poolMu.RUnlock()
+	if e.poolErr != nil {
+		return e.poolErr
+	}
+	if e.db == nil {
+		return errEngineClosed
+	}
+	return nil
+}
+
 func (e *DuckLakeEngine) resetConnectionPool() error {
+	openPool := e.openPool
+	newDB, newConnector, openErr := openPool(e.connectionSetup, e.maxOpenConnections)
+	if openErr == nil && (newDB == nil || newConnector == nil) {
+		openErr = errors.New("replacement pool opener returned incomplete resources")
+	}
+	if openErr != nil {
+		terminalErr := fmt.Errorf("duckdb pool reset failed: %w", openErr)
+		e.poolMu.Lock()
+		e.poolErr = terminalErr
+		e.poolMu.Unlock()
+		return terminalErr
+	}
+
+	validationCtx, cancel := context.WithTimeout(context.Background(), QueryTimeout)
+	validationErr := validateDuckDBPool(validationCtx, newDB)
+	cancel()
+	if validationErr != nil {
+		newConnector.Invalidate()
+		_ = newDB.Close()
+		terminalErr := fmt.Errorf("duckdb replacement pool validation failed: %w", validationErr)
+		e.poolMu.Lock()
+		e.poolErr = terminalErr
+		e.poolMu.Unlock()
+		return terminalErr
+	}
+
 	e.poolMu.Lock()
 	oldDB := e.db
 	oldConnector := e.connector
-	oldConnector.Invalidate()
-	e.db = nil
-	e.connector = nil
+	e.db = newDB
+	e.connector = newConnector
+	e.poolErr = nil
 	e.poolMu.Unlock()
 
-	var errs []error
+	if oldConnector != nil {
+		oldConnector.Invalidate()
+	}
 	if oldDB != nil {
-		errs = append(errs, oldDB.Close())
+		return oldDB.Close()
 	}
-	newDB, newConnector, err := openDuckDBPool(e.connectionSetup, e.maxOpenConnections)
-	if err != nil {
-		errs = append(errs, err)
-	} else {
-		e.poolMu.Lock()
-		e.db = newDB
-		e.connector = newConnector
-		e.poolMu.Unlock()
-	}
-	return errors.Join(errs...)
+	return nil
 }
 
 func configureExtensionDir(ctx context.Context, db *sql.DB, extensionDir string) error {
@@ -432,7 +466,7 @@ CREATE TABLE IF NOT EXISTS lake.logs (
 );
 ALTER TABLE lake.logs SET PARTITIONED BY (year(timestamp), month(timestamp), day(timestamp));`
 
-	if _, err := e.database().ExecContext(ctx, ddl); err != nil {
+	if _, err := e.databaseMust().ExecContext(ctx, ddl); err != nil {
 		return fmt.Errorf("initialize ducklake schema: %w", err)
 	}
 	if err := e.migrateLogSearchColumns(ctx); err != nil {
@@ -447,20 +481,20 @@ func (e *DuckLakeEngine) migrateLogSearchColumns(ctx context.Context) error {
 		return err
 	}
 	if !columns["log_id"] {
-		if _, err := e.database().ExecContext(ctx, "ALTER TABLE lake.logs ADD COLUMN log_id VARCHAR NOT NULL DEFAULT ''"); err != nil {
+		if _, err := e.databaseMust().ExecContext(ctx, "ALTER TABLE lake.logs ADD COLUMN log_id VARCHAR NOT NULL DEFAULT ''"); err != nil {
 			return fmt.Errorf("add logs.log_id: %w", err)
 		}
 	}
 	if !columns["log_sequence"] {
-		if _, err := e.database().ExecContext(ctx, "ALTER TABLE lake.logs ADD COLUMN log_sequence UBIGINT NOT NULL DEFAULT 0"); err != nil {
+		if _, err := e.databaseMust().ExecContext(ctx, "ALTER TABLE lake.logs ADD COLUMN log_sequence UBIGINT NOT NULL DEFAULT 0"); err != nil {
 			return fmt.Errorf("add logs.log_sequence: %w", err)
 		}
 	}
-	if _, err := e.database().ExecContext(ctx, "UPDATE lake.logs SET log_id = 'legacy-' || CAST(uuid() AS VARCHAR) WHERE log_id = ''"); err != nil {
+	if _, err := e.databaseMust().ExecContext(ctx, "UPDATE lake.logs SET log_id = 'legacy-' || CAST(uuid() AS VARCHAR) WHERE log_id = ''"); err != nil {
 		return fmt.Errorf("backfill logs.log_id: %w", err)
 	}
 	var sequence uint64
-	if err := e.database().QueryRowContext(ctx, "SELECT COALESCE(MAX(log_sequence), 0) FROM lake.logs").Scan(&sequence); err != nil {
+	if err := e.databaseMust().QueryRowContext(ctx, "SELECT COALESCE(MAX(log_sequence), 0) FROM lake.logs").Scan(&sequence); err != nil {
 		return fmt.Errorf("read max log sequence: %w", err)
 	}
 	e.nextLogSequence = sequence
@@ -468,7 +502,7 @@ func (e *DuckLakeEngine) migrateLogSearchColumns(ctx context.Context) error {
 }
 
 func (e *DuckLakeEngine) logColumnNames(ctx context.Context) (map[string]bool, error) {
-	rows, err := e.database().QueryContext(ctx, "SELECT name FROM pragma_table_info('lake.logs')")
+	rows, err := e.databaseMust().QueryContext(ctx, "SELECT name FROM pragma_table_info('lake.logs')")
 	if err != nil {
 		return nil, fmt.Errorf("inspect lake.logs columns: %w", err)
 	}
@@ -504,7 +538,7 @@ func (e *DuckLakeEngine) FlushBatch(ctx context.Context, batch ingest.Batch) (re
 		release()
 	}()
 
-	conn, err := e.database().Conn(ctx)
+	conn, err := e.databaseMust().Conn(ctx)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
@@ -552,7 +586,7 @@ func (e *DuckLakeEngine) insertWithConn(ctx context.Context, count int, fn func(
 	}
 	defer release()
 
-	conn, err := e.database().Conn(ctx)
+	conn, err := e.databaseMust().Conn(ctx)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
@@ -866,7 +900,7 @@ func (e *DuckLakeEngine) QueryTraces(ctx context.Context, params QueryParams) (T
 	}
 	defer release()
 
-	rows, err := e.database().QueryContext(ctx, query, args...)
+	rows, err := e.databaseMust().QueryContext(ctx, query, args...)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return TraceSearchResult{}, ctxErr
@@ -926,7 +960,7 @@ func (e *DuckLakeEngine) QueryTrace(ctx context.Context, traceID string, limit i
 		return TraceDetailResult{}, err
 	}
 	defer release()
-	rows, err := e.database().QueryContext(ctx, query, args...)
+	rows, err := e.databaseMust().QueryContext(ctx, query, args...)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return TraceDetailResult{}, ctxErr
@@ -1369,7 +1403,7 @@ func (e *DuckLakeEngine) SearchLogs(ctx context.Context, params QueryParams) (Lo
 	}
 	query += " ORDER BY timestamp DESC, log_sequence DESC, log_id DESC LIMIT ?"
 	args = append(args, limit+1)
-	rows, err := e.database().QueryContext(ctx, query, args...)
+	rows, err := e.databaseMust().QueryContext(ctx, query, args...)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return LogSearchResult{}, ctxErr
@@ -1434,7 +1468,7 @@ func queryLakeRows[T any](
 	}
 	defer release()
 
-	rows, err := e.database().QueryContext(ctx, b.String(), args...)
+	rows, err := e.databaseMust().QueryContext(ctx, b.String(), args...)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
@@ -1509,7 +1543,7 @@ func (e *DuckLakeEngine) runMaintenanceExclusive(ctx context.Context, nowUTC tim
 		release()
 	}()
 
-	conn, err := e.database().Conn(ctx)
+	conn, err := e.databaseMust().Conn(ctx)
 	if err != nil {
 		return MaintenanceReport{}, "", fmt.Errorf("acquire duckdb conn for maintenance: %w", contextOrError(ctx, err))
 	}
@@ -1740,7 +1774,9 @@ func (e *DuckLakeEngine) Close() error {
 	e.db = nil
 	e.connector = nil
 	e.poolMu.Unlock()
-	connector.Invalidate()
+	if connector != nil {
+		connector.Invalidate()
+	}
 
 	var errs []error
 	if db != nil {

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -589,7 +590,7 @@ func TestFailedCatalogReattachInvalidatesConnectionGeneration(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = engine.Close() })
 
-	pool := engine.database()
+	pool := engine.databaseMust()
 	peer, err := pool.Conn(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -617,7 +618,7 @@ func TestFailedCatalogReattachInvalidatesConnectionGeneration(t *testing.T) {
 	if err := peer.QueryRowContext(t.Context(), "SELECT count(*) FROM lake.logs").Scan(new(int)); !errors.Is(err, driver.ErrBadConn) {
 		t.Fatalf("pre-opened peer after pool reset = %v, want driver.ErrBadConn", err)
 	}
-	if engine.database() == pool {
+	if engine.databaseMust() == pool {
 		t.Fatal("pool generation was not replaced")
 	}
 	if idle := pool.Stats().Idle; idle != 0 {
@@ -629,6 +630,45 @@ func TestFailedCatalogReattachInvalidatesConnectionGeneration(t *testing.T) {
 	engine.reattachCatalog = nil
 	if _, err := engine.ServiceLastSeen(t.Context(), QueryParams{}); err != nil {
 		t.Fatalf("read after discarded detached connection: %v", err)
+	}
+}
+
+func TestPoolResetOpenFailureLeavesExplicitTerminalError(t *testing.T) {
+	dir := t.TempDir()
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        filepath.Join(dir, "catalog.ducklake"),
+		DataPath:           filepath.Join(dir, "data"),
+		MaxConcurrentReads: 2,
+		CatalogBackupStore: newMemObjectStore(),
+		CatalogBackupKey:   "catalog.ducklake",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	oldPool := engine.databaseMust()
+	engine.openPool = func(duckDBConnectionSetup, int) (*sql.DB, *initializingDuckDBConnector, error) {
+		return nil, nil, errors.New("injected replacement open failure")
+	}
+	engine.reattachCatalog = func(context.Context, *sql.Conn, string) error {
+		return context.DeadlineExceeded
+	}
+
+	_, err = engine.RunMaintenance(t.Context(), time.Now())
+	if !errors.Is(err, context.DeadlineExceeded) ||
+		!strings.Contains(err.Error(), "injected replacement open failure") {
+		t.Fatalf("RunMaintenance error = %v, want attach and replacement errors", err)
+	}
+	if engine.databaseMust() != oldPool {
+		t.Fatal("failed reset discarded the old resources")
+	}
+
+	_, err = engine.ServiceLastSeen(t.Context(), QueryParams{})
+	if err == nil || !strings.Contains(err.Error(), "duckdb pool reset failed") {
+		t.Fatalf("operation after failed reset = %v, want terminal reset error", err)
+	}
+	if err := engine.Close(); err != nil {
+		t.Fatalf("Close after failed reset: %v", err)
 	}
 }
 

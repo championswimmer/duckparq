@@ -20,6 +20,9 @@ type duckDBConnectionSetup struct {
 }
 
 func (e *DuckLakeEngine) beginRead(ctx context.Context) (context.Context, func(), error) {
+	if err := e.poolStateError(); err != nil {
+		return nil, nil, err
+	}
 	readCtx, cancel := context.WithTimeout(ctx, QueryTimeout)
 	release, err := e.admission.acquireRead(readCtx)
 	if err != nil {
@@ -33,14 +36,23 @@ func (e *DuckLakeEngine) beginRead(ctx context.Context) (context.Context, func()
 }
 
 func (e *DuckLakeEngine) beginWrite(ctx context.Context) (func(), error) {
+	if err := e.poolStateError(); err != nil {
+		return nil, err
+	}
 	return e.admission.acquireWrite(ctx)
 }
 
 func (e *DuckLakeEngine) beginExclusive(ctx context.Context) (func(), error) {
+	if err := e.poolStateError(); err != nil {
+		return nil, err
+	}
 	return e.admission.acquireExclusive(ctx)
 }
 
 func (e *DuckLakeEngine) beginOperation(ctx context.Context) (func(), error) {
+	if err := e.poolStateError(); err != nil {
+		return nil, err
+	}
 	return e.admission.acquireOperation(ctx)
 }
 
@@ -193,6 +205,22 @@ func openDuckDBPool(setup duckDBConnectionSetup, maxOpen int) (*sql.DB, *initial
 	db.SetMaxOpenConns(maxOpen)
 	db.SetMaxIdleConns(maxOpen)
 	return db, connector, nil
+}
+
+func validateDuckDBPool(ctx context.Context, db *sql.DB) error {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	var attached int
+	if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM duckdb_databases() WHERE database_name = 'lake'").Scan(&attached); err != nil {
+		return err
+	}
+	if attached != 1 {
+		return fmt.Errorf("replacement pool has %d lake attachments", attached)
+	}
+	return nil
 }
 
 func (s duckDBConnectionSetup) initialize(ctx context.Context, execer driver.ExecerContext, queryer driver.QueryerContext) error {
