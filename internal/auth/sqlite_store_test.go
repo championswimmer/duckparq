@@ -5,7 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -128,7 +131,12 @@ func TestSQLiteStoreConfiguresEveryPhysicalConnection(t *testing.T) {
 }
 
 func TestSQLiteStoreKeepsOneConnectionForMemory(t *testing.T) {
-	for _, dsn := range []string{":memory:", "file:metadata?mode=memory&cache=shared"} {
+	for _, dsn := range []string{
+		":memory:",
+		":memory:?cache=shared",
+		"file::memory:?cache=shared",
+		"file:metadata?mode=memory&cache=shared",
+	} {
 		t.Run(dsn, func(t *testing.T) {
 			store, err := NewSQLiteStore(dsn)
 			if err != nil {
@@ -140,6 +148,134 @@ func TestSQLiteStoreKeepsOneConnectionForMemory(t *testing.T) {
 			}
 			if _, err := store.DB().ExecContext(t.Context(), "CREATE TABLE pool_memory_test (id INTEGER)"); err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestConfigureSQLiteDSNRejectsConflictingPragmas(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "metadata.db")
+	conflicts := []string{
+		"_foreign_keys=off",
+		"_fk=0",
+		"_busy_timeout=1",
+		"_timeout=1",
+		"_journal_mode=DELETE",
+		"_journal=OFF",
+		"_pragma=foreign_keys%28off%29",
+		"_pragma=busy_timeout%3D1",
+		"_pragma=journal_mode%28MEMORY%29",
+		"_pragma=main.JOURNAL_MODE%3DWAL2",
+		"_pragma=FOREIGN_KEYS%3Doff",
+		"_fk=on&_pragma=busy_timeout%3D1",
+	}
+	for _, rawQuery := range conflicts {
+		t.Run(rawQuery, func(t *testing.T) {
+			_, err := NewSQLiteStore(path + "?" + rawQuery)
+			if err == nil || !strings.Contains(err.Error(), "reserved") {
+				t.Fatalf("NewSQLiteStore conflict = %v, want reserved-parameter error", err)
+			}
+		})
+	}
+
+	// Unrelated caller configuration remains supported, while our enforced
+	// settings are canonical regardless of the caller's parameter order.
+	store, err := NewSQLiteStore(path + "?_pragma=synchronous%28NORMAL%29")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	conn, err := store.DB().Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	assertConnectionPragmas(t, conn)
+	var synchronous int
+	if err := conn.QueryRowContext(t.Context(), "PRAGMA synchronous").Scan(&synchronous); err != nil {
+		t.Fatal(err)
+	}
+	if synchronous != 1 {
+		t.Fatalf("unrelated synchronous pragma = %d, want NORMAL (1)", synchronous)
+	}
+}
+
+func TestConfigureSQLiteDSNMemoryAndPathSemantics(t *testing.T) {
+	tempRoot := t.TempDir()
+	relativeTarget := filepath.Join(tempRoot, "relative decoded", "metadata.db")
+	absoluteTarget := filepath.Join(tempRoot, "absolute decoded", "metadata.db")
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	relative, err := filepath.Rel(cwd, relativeTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relativeURI := "file:" + strings.ReplaceAll(filepath.ToSlash(relative), " ", "%20")
+	absoluteURI := (&url.URL{Scheme: "file", Path: filepath.ToSlash(absoluteTarget)}).String()
+	absoluteOpaqueURI := "file:" + strings.ReplaceAll(filepath.ToSlash(absoluteTarget), " ", "%20")
+	plainPath := filepath.Join(tempRoot, "plain-mode", "metadata.db")
+
+	tests := []struct {
+		name       string
+		input      string
+		wantMemory bool
+		wantDir    string
+		wantFile   string
+	}{
+		{
+			name: ":memory: with query", input: ":memory:?cache=shared",
+			wantMemory: true,
+		},
+		{
+			name: "file URI mode memory", input: "file:bench-memory?mode=memory&cache=shared",
+			wantMemory: true,
+		},
+		{
+			name: "file memory URI with query", input: "file::memory:?cache=shared",
+			wantMemory: true,
+		},
+		{
+			name: "plain path mode is not memory", input: plainPath + "?mode=memory",
+			wantDir: filepath.Dir(plainPath), wantFile: plainPath,
+		},
+		{
+			name: "relative decoded file URI", input: relativeURI,
+			wantDir: filepath.Dir(relative), wantFile: relativeTarget,
+		},
+		{
+			name: "absolute decoded file URI", input: absoluteURI,
+			wantDir: filepath.Dir(absoluteTarget), wantFile: absoluteTarget,
+		},
+		{
+			name: "absolute opaque decoded file URI", input: absoluteOpaqueURI,
+			wantDir: filepath.Dir(absoluteTarget), wantFile: absoluteTarget,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, memory, dir, err := configureSQLiteDSN(test.input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if memory != test.wantMemory {
+				t.Fatalf("memory = %v, want %v", memory, test.wantMemory)
+			}
+			if dir != test.wantDir {
+				t.Fatalf("dir = %q, want %q", dir, test.wantDir)
+			}
+			store, err := NewSQLiteStore(test.input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if test.wantFile != "" {
+				if info, err := os.Stat(test.wantFile); err != nil || info.IsDir() {
+					t.Fatalf("expected decoded database file %q: info=%v err=%v", test.wantFile, info, err)
+				}
 			}
 		})
 	}

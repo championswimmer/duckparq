@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"net/url"
@@ -11,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 // SQLiteStore persists users and sessions in an embedded pure-Go SQLite database.
@@ -33,24 +34,28 @@ func (s *SQLiteStore) DB() *sql.DB { return s.db }
 // NewSQLiteStore opens (or creates) the SQLite auth database at dbPath and
 // ensures the schema is initialized.
 func NewSQLiteStore(dbPath string) (*SQLiteStore, error) {
-	inMemory := sqliteInMemory(dbPath)
-	if !inMemory {
-		if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
+	dsn, inMemory, dbDir, err := configureSQLiteDSN(dbPath)
+	if err != nil {
+		return nil, err
+	}
+	if dbDir != "" {
+		if err := os.MkdirAll(dbDir, 0o700); err != nil {
 			return nil, fmt.Errorf("create auth db directory: %w", err)
 		}
 	}
 
-	db, err := sql.Open("sqlite", sqliteDSN(dbPath))
+	connector, err := sqlite.NewConnector(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite auth db: %w", err)
 	}
+	db := sql.OpenDB(verifyingSQLiteConnector{Connector: connector, wal: !inMemory})
 	// In-memory databases require one connection to retain their private schema.
 	// File-backed databases keep this conservative default unless the mixed
 	// metadata benchmark demonstrates a reliable benefit from more readers.
 	db.SetMaxOpenConns(defaultSQLiteMaxOpenConns)
 	db.SetMaxIdleConns(defaultSQLiteMaxOpenConns)
 
-	if err := configureSQLite(db, !inMemory); err != nil {
+	if err := configureSQLite(db); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -58,17 +63,7 @@ func NewSQLiteStore(dbPath string) (*SQLiteStore, error) {
 	return &SQLiteStore{db: db}, nil
 }
 
-func configureSQLite(db *sql.DB, enableWAL bool) error {
-	if enableWAL {
-		var mode string
-		if err := db.QueryRow("PRAGMA journal_mode = WAL;").Scan(&mode); err != nil {
-			return fmt.Errorf("enable sqlite WAL mode: %w", err)
-		}
-		if !strings.EqualFold(mode, "wal") {
-			return fmt.Errorf("enable sqlite WAL mode: got %q", mode)
-		}
-	}
-
+func configureSQLite(db *sql.DB) error {
 	const schema = `
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
@@ -112,26 +107,140 @@ CREATE INDEX IF NOT EXISTS idx_agent_keys_created_at ON agent_keys(created_at);
 	return nil
 }
 
-func sqliteDSN(dbPath string) string {
-	separator := "?"
-	if strings.Contains(dbPath, "?") {
-		separator = "&"
-	}
-	return dbPath + separator +
-		"_pragma=foreign_keys(1)&_pragma=busy_timeout(" +
-		fmt.Sprint(sqliteBusyTimeoutMS) + ")"
+var reservedSQLiteDSNKeys = [...]string{
+	"_foreign_keys", "_fk",
+	"_busy_timeout", "_timeout",
+	"_journal_mode", "_journal",
 }
 
-func sqliteInMemory(dbPath string) bool {
-	if dbPath == ":memory:" || strings.HasPrefix(dbPath, "file::memory:") {
-		return true
+func configureSQLiteDSN(input string) (dsn string, inMemory bool, dir string, err error) {
+	name, rawQuery, _ := strings.Cut(input, "?")
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return "", false, "", fmt.Errorf("parse sqlite DSN query: %w", err)
 	}
-	_, rawQuery, ok := strings.Cut(dbPath, "?")
+	for _, key := range reservedSQLiteDSNKeys {
+		if _, exists := query[key]; exists {
+			return "", false, "", fmt.Errorf("sqlite DSN parameter %q is reserved", key)
+		}
+	}
+	for _, pragma := range query["_pragma"] {
+		normalized := strings.ToLower(pragma)
+		for _, reserved := range []string{"foreign_keys", "busy_timeout", "journal_mode"} {
+			if strings.Contains(normalized, reserved) {
+				return "", false, "", fmt.Errorf("sqlite DSN PRAGMA %q is reserved", pragma)
+			}
+		}
+	}
+
+	fileURI := strings.HasPrefix(name, "file:")
+	inMemory = name == ":memory:"
+	if fileURI {
+		path, pathErr := sqliteURIPath(name)
+		if pathErr != nil {
+			return "", false, "", pathErr
+		}
+		inMemory = path == ":memory:" || strings.EqualFold(query.Get("mode"), "memory")
+	}
+	// SQLite URI parameters only affect file: names. A plain filename with
+	// mode=memory is therefore a normal on-disk database.
+
+	query.Set("_foreign_keys", "1")
+	query.Set("_busy_timeout", fmt.Sprint(sqliteBusyTimeoutMS))
+	if !inMemory {
+		query.Set("_journal_mode", "WAL")
+	}
+	dsn = name
+	if encoded := query.Encode(); encoded != "" {
+		dsn += "?" + encoded
+	}
+
+	switch {
+	case inMemory, name == "", name == ":memory:":
+		return dsn, inMemory, "", nil
+	case fileURI:
+		path, err := sqliteURIPath(name)
+		if err != nil {
+			return "", false, "", err
+		}
+		return dsn, false, filepath.Dir(path), nil
+	default:
+		return dsn, false, filepath.Dir(name), nil
+	}
+}
+
+func sqliteURIPath(uri string) (string, error) {
+	opaque := strings.TrimPrefix(uri, "file:")
+	if strings.HasPrefix(opaque, "//") {
+		parsed, err := url.Parse(uri)
+		if err != nil {
+			return "", fmt.Errorf("parse sqlite file URI %q: %w", uri, err)
+		}
+		if parsed.Host != "" && parsed.Host != "localhost" {
+			return "", fmt.Errorf("sqlite file URI %q has unsupported host %q", uri, parsed.Host)
+		}
+		return url.PathUnescape(parsed.EscapedPath())
+	}
+	return url.PathUnescape(opaque)
+}
+
+type verifyingSQLiteConnector struct {
+	driver.Connector
+	wal bool
+}
+
+func (c verifyingSQLiteConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	query, ok := conn.(sqlite.ExecQuerierContext)
 	if !ok {
-		return false
+		_ = conn.Close()
+		return nil, errors.New("sqlite connection does not expose context query support")
 	}
-	values, err := url.ParseQuery(rawQuery)
-	return err == nil && strings.EqualFold(values.Get("mode"), "memory")
+	checks := map[string]any{
+		"foreign_keys": int64(1),
+		"busy_timeout": int64(sqliteBusyTimeoutMS),
+	}
+	if c.wal {
+		checks["journal_mode"] = "wal"
+	}
+	for pragma, want := range checks {
+		got, err := sqlitePragmaValue(ctx, query, pragma)
+		if err != nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("verify sqlite %s: %w", pragma, err)
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			_ = conn.Close()
+			return nil, fmt.Errorf("verify sqlite %s: got %v, want %v", pragma, got, want)
+		}
+	}
+	return conn, nil
+}
+
+func sqlitePragmaValue(ctx context.Context, conn sqlite.ExecQuerierContext, name string) (driver.Value, error) {
+	rows, err := conn.QueryContext(ctx, "PRAGMA "+name, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	dest := make([]driver.Value, len(rows.Columns()))
+	if err := rows.Next(dest); err != nil {
+		return nil, err
+	}
+	if len(dest) != 1 {
+		return nil, fmt.Errorf("%d result columns", len(dest))
+	}
+	value := dest[0]
+	switch stringValue := value.(type) {
+	case string:
+		if name == "journal_mode" {
+			return strings.ToLower(stringValue), nil
+		}
+	}
+	return value, nil
 }
 
 func (s *SQLiteStore) HasAnyUser(ctx context.Context) (bool, error) {
