@@ -45,7 +45,10 @@ interface Props {
 export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Props) {
   const [search, setSearch] = useState(location.search);
   const [metrics, setMetrics] = useState<MetricMetadata[]>([]);
-  const [services, setServices] = useState<ServiceDetail[]>([]);
+  const [serviceState, setServiceState] = useState<{ query: string; services: ServiceDetail[] }>({
+    query: tagQuery,
+    services: [],
+  });
   const [result, setResult] = useState<MetricTimeseriesResponse | null>(null);
   const [discoveryLoading, setDiscoveryLoading] = useState(true);
   const [queryLoading, setQueryLoading] = useState(false);
@@ -55,6 +58,9 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
   const [copied, setCopied] = useState(false);
   const discoverySeq = useRef(0);
   const querySeq = useRef(0);
+  const serviceSeq = useRef(0);
+  const previousServiceRequest = useRef<{ query: string; revision: number } | null>(null);
+  const services = serviceState.query === tagQuery ? serviceState.services : [];
   const discoveryKey = [
     location.search,
     location.service,
@@ -94,12 +100,24 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchServices(new URLSearchParams(tagQuery), controller.signal)
+    const sequence = ++serviceSeq.current;
+    const force =
+      previousServiceRequest.current?.query === tagQuery &&
+      previousServiceRequest.current.revision !== revision;
+    if (previousServiceRequest.current?.query !== tagQuery) {
+      setServiceState({ query: tagQuery, services: [] });
+    }
+    previousServiceRequest.current = { query: tagQuery, revision };
+    fetchServices(new URLSearchParams(tagQuery), controller.signal, { force })
       .then((nextServices) => {
-        if (!controller.signal.aborted) setServices(nextServices);
+        if (!controller.signal.aborted && sequence === serviceSeq.current) {
+          setServiceState({ query: tagQuery, services: nextServices });
+        }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setServices([]);
+        if (!controller.signal.aborted && sequence === serviceSeq.current) {
+          setServiceState({ query: tagQuery, services: [] });
+        }
       });
     return () => controller.abort();
   }, [tagQuery, revision]);

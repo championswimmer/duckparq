@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { STARTER_AXES, TagInput } from "../components/TagInput";
-import { fetchServices, replaceTags, type ServiceDetail, type TagAxes } from "../lib/tags";
+import { fetchServices, updateTag, type ServiceDetail, type TagAxes } from "../lib/tags";
 
 const control = "dp-input py-1.5";
 const button = "dp-btn-secondary py-1.5";
@@ -17,21 +17,39 @@ export function Services({ axes, query, revision, refresh }: {
   revision: number;
   refresh: () => void;
 }) {
-  const [rows, setRows] = useState<ServiceDetail[] | null>(null);
+  const [rowState, setRowState] = useState<{ query: string; rows: ServiceDetail[] } | null>(null);
   const [error, setError] = useState("");
+  const [updating, setUpdating] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const nextEditorID = useRef(0);
   const currentEditor = useRef<Editor | null>(editor);
   const saveOwner = useRef<number | null>(null);
   const [savePending, setSavePending] = useState(false);
+  const requestSeq = useRef(0);
+  const previousRequest = useRef<{ query: string; revision: number } | null>(null);
+  const rows = rowState?.query === query ? rowState.rows : null;
   currentEditor.current = editor;
   useEffect(() => {
     const controller = new AbortController();
-    setRows(null);
+    const sequence = ++requestSeq.current;
+    const sameFilter = previousRequest.current?.query === query;
+    const force = sameFilter && previousRequest.current?.revision !== revision;
+    previousRequest.current = { query, revision };
+    if (!sameFilter) setRowState(null);
+    setUpdating(Boolean(sameFilter && rows));
     setError("");
-    fetchServices(new URLSearchParams(query), controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setRows(data); })
-      .catch((err: Error) => { if (!controller.signal.aborted) setError(err.message); });
+    fetchServices(new URLSearchParams(query), controller.signal, { force })
+      .then((data) => {
+        if (!controller.signal.aborted && sequence === requestSeq.current) {
+          setRowState({ query, rows: data });
+        }
+      })
+      .catch((err: Error) => {
+        if (!controller.signal.aborted && sequence === requestSeq.current) setError(err.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && sequence === requestSeq.current) setUpdating(false);
+      });
     return () => controller.abort();
   }, [query, revision]);
 
@@ -74,6 +92,7 @@ export function Services({ axes, query, revision, refresh }: {
         beginSave={() => beginSave(editor.id)} finishSave={() => finishSave(editor.id)}
         saved={() => saved(editor)} cancel={() => setEditor((current) => current === editor ? null : current)} />}
       <div className="overflow-x-auto border-y border-dp-subtle">
+        {updating && <p role="status" className="px-4 pt-3 text-xs text-dp-secondary">Updating services…</p>}
         <table className="w-full text-left text-sm">
           <thead className="border-b border-dp-subtle bg-dp-inset/40 font-mono text-[10px] uppercase tracking-wide text-dp-muted">
             <tr>{["Service name", "Last seen", "Tags"].map((title) => <th className="px-4 py-2.5 font-medium" key={title}>{title}</th>)}</tr>
@@ -162,11 +181,9 @@ function TagEditor({ editor, axes, externallyBusy, beginSave, finishSave, saved,
     setError("");
     try {
       const parsed = remove ? null : parseDraft();
-      // The name field can target an existing service hidden by the header filter.
-      const [service] = await fetchServices(new URLSearchParams({ service: name }));
-      const tags = { ...service?.tags, ...(parsed ? { [parsed.axis]: parsed.value } : {}) };
-      if (remove && editor.axis) delete tags[editor.axis];
-      await replaceTags(name, tags);
+      // Atomic registry updates support names hidden by the current filter and
+      // cannot overwrite unrelated axes after a stale read.
+      await updateTag(name, parsed?.axis ?? editor.axis!, parsed?.value ?? null);
       saved();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save tag.");

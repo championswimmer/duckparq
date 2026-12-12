@@ -34,13 +34,21 @@ func (a *API) HandleReplaceTags(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Service string            `json:"service"`
 		Tags    map[string]string `json:"tags"`
+		Axis    string            `json:"axis"`
+		Value   *string           `json:"value"`
 	}
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(&body); err != nil || dec.Decode(new(json.RawMessage)) != io.EOF {
-		writeError(w, http.StatusBadRequest, "expected a JSON object with service and tags")
+		writeError(w, http.StatusBadRequest, "expected a JSON object with service tags or an atomic axis edit")
 		return
 	}
-	if err := a.registry.Replace(r.Context(), body.Service, body.Tags); err != nil {
+	err := error(nil)
+	if body.Tags != nil {
+		err = a.registry.Replace(r.Context(), body.Service, body.Tags)
+	} else {
+		err = a.registry.Update(r.Context(), body.Service, body.Axis, body.Value)
+	}
+	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, tags.ErrInvalid) {
 			status = http.StatusBadRequest

@@ -1,0 +1,90 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchServices, invalidateServiceLookups } from "./tags";
+
+function response(services: unknown[]) {
+  return new Response(JSON.stringify({ serviceDetails: services }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+afterEach(() => invalidateServiceLookups());
+
+describe("service lookup coalescing", () => {
+  it("shares and caches semantically identical lookups", async () => {
+    let resolve!: (value: Response) => void;
+    const fetchMock = vi.fn(() => new Promise<Response>((next) => { resolve = next; }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = fetchServices(new URLSearchParams("tag=role:api&tag=project:one"));
+    const second = fetchServices(new URLSearchParams("tag=project:one&tag=role:api"));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    resolve(response([]));
+    await expect(Promise.all([first, second])).resolves.toEqual([[], []]);
+
+    await expect(fetchServices(new URLSearchParams("tag=role:api&tag=project:one"))).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not abort a shared lookup until its final subscriber leaves", async () => {
+    let resolve!: (value: Response) => void;
+    const captured = { signal: null as AbortSignal | null };
+    vi.stubGlobal("fetch", vi.fn((_input, init) => {
+      captured.signal = init?.signal as AbortSignal;
+      return new Promise<Response>((next) => { resolve = next; });
+    }));
+    const firstController = new AbortController();
+    const secondController = new AbortController();
+    const first = fetchServices(new URLSearchParams(), firstController.signal);
+    const second = fetchServices(new URLSearchParams(), secondController.signal);
+
+    firstController.abort();
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    expect(captured.signal?.aborted).toBe(false);
+
+    resolve(response([]));
+    await expect(second).resolves.toEqual([]);
+  });
+
+  it("aborts the network request when the last subscriber leaves", async () => {
+    const captured = { signal: null as AbortSignal | null };
+    vi.stubGlobal("fetch", vi.fn((_input, init) => {
+      captured.signal = init?.signal as AbortSignal;
+      return new Promise<Response>(() => {});
+    }));
+    const controller = new AbortController();
+    const lookup = fetchServices(new URLSearchParams(), controller.signal);
+    controller.abort();
+    await expect(lookup).rejects.toMatchObject({ name: "AbortError" });
+    expect(captured.signal?.aborted).toBe(true);
+  });
+
+  it("invalidates active and cached data when the session ends", async () => {
+    let resolve!: (value: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((next) => { resolve = next; })));
+    const active = fetchServices(new URLSearchParams({ service: "active" }));
+    invalidateServiceLookups();
+    await expect(active).rejects.toMatchObject({ name: "AbortError" });
+    resolve(response([{ name: "active" }]));
+
+    vi.mocked(fetch).mockImplementation(() => Promise.resolve(response([{ name: "cached" }])));
+    await fetchServices(new URLSearchParams({ service: "cached" }));
+    vi.mocked(fetch).mockClear();
+    invalidateServiceLookups();
+    const fresh = fetchServices(new URLSearchParams({ service: "cached" }));
+    await expect(fresh).resolves.toEqual([{ name: "cached" }]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps bounded lookups distinct from all-time and retries errors", async () => {
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockImplementation(() => Promise.resolve(response([])));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchServices(new URLSearchParams())).rejects.toThrow("offline");
+    await fetchServices(new URLSearchParams());
+    await fetchServices(new URLSearchParams("start=2026-12-01T00%3A00%3A00Z"));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});

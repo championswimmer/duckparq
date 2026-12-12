@@ -78,7 +78,49 @@ func (r *Registry) Replace(ctx context.Context, service string, tags map[string]
 			return err
 		}
 	}
-	// Check the proposed final state while holding the SQLite write lock.
+	return commitCheckedTags(ctx, tx)
+}
+
+// Update atomically changes one axis without requiring callers to read the
+// current service tags first.
+func (r *Registry) Update(ctx context.Context, service, axis string, value *string) error {
+	if service == "" {
+		return fmt.Errorf("%w: supply a service name and axis", ErrInvalid)
+	}
+	normalizedAxis, _, err := Normalize(axis, "value")
+	if err != nil {
+		return err
+	}
+	var normalizedValue string
+	if value != nil {
+		normalizedAxis, normalizedValue, err = Normalize(axis, *value)
+		if err != nil {
+			return err
+		}
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if value == nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM service_tags WHERE service_name = ? AND axis = ?", service, normalizedAxis); err != nil {
+			return err
+		}
+	} else if _, err := tx.ExecContext(
+		ctx,
+		`INSERT INTO service_tags (service_name, axis, value) VALUES (?, ?, ?)
+		 ON CONFLICT(service_name, axis) DO UPDATE SET value = excluded.value`,
+		service, normalizedAxis, normalizedValue,
+	); err != nil {
+		return err
+	}
+	return commitCheckedTags(ctx, tx)
+}
+
+// Check the proposed final state while holding the SQLite write lock.
+func commitCheckedTags(ctx context.Context, tx *sql.Tx) error {
 	var axes, maxValues int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(max(n), 0) FROM (
 		SELECT count(DISTINCT value) AS n FROM service_tags GROUP BY axis

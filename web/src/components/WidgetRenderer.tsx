@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BarChart3, RefreshCw } from "lucide-react";
 import {
   type DashboardRange,
@@ -28,33 +28,43 @@ export function WidgetRenderer({ input, range, tags, revision = 0, actions, onSe
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
   const [noServices, setNoServices] = useState(false);
+  const requestSeq = useRef(0);
   const tagKey = JSON.stringify(tags);
   const inputKey = JSON.stringify(input);
 
   useEffect(() => {
     const controller = new AbortController();
+    const sequence = ++requestSeq.current;
     setLoading(true);
     setError("");
     setNoServices(false);
     queryWidget(input, range, tags, controller.signal)
-      .then(async (data) => {
-        if (controller.signal.aborted) return;
+      .then((data) => {
+        if (controller.signal.aborted || sequence !== requestSeq.current) return;
         setResult(data);
+        setLoading(false);
         if (hasData(input, data) || !Object.keys(tags).length) return;
         try {
           const params = new URLSearchParams();
           for (const [axis, value] of Object.entries(tags)) params.append("tag", `${axis}:${value}`);
-          const services = await fetchServices(params, controller.signal);
-          if (!controller.signal.aborted) setNoServices(services.length === 0);
+          void fetchServices(params, controller.signal)
+            .then((services) => {
+              if (!controller.signal.aborted && sequence === requestSeq.current) {
+                setNoServices(services.length === 0);
+              }
+            })
+            .catch(() => {
+              // The empty result remains useful if the secondary diagnostic request fails.
+            });
         } catch {
           // The empty result remains useful if the secondary diagnostic request fails.
         }
       })
       .catch((err: Error) => {
-        if (!controller.signal.aborted) setError(err.message);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted && sequence === requestSeq.current) {
+          setError(err.message);
+          setLoading(false);
+        }
       });
     return () => controller.abort();
   }, [inputKey, range, tagKey, revision, retry]);

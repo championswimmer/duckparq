@@ -12,6 +12,7 @@ import {
   type MetricMetadata,
 } from "../lib/metrics";
 import { Metrics } from "./Metrics";
+import { Services } from "./Services";
 
 vi.mock("../components/TimeSeriesChart", () => ({
   TimeSeriesChart: ({
@@ -189,6 +190,35 @@ describe("metric URL and contract helpers", () => {
     expect(shared.searchParams.get("metric")).toBe(requests.name);
     expect(shared.searchParams.get("start")).toBe(location.start);
     expect(shared.searchParams.get("trace_id")).toBe("x");
+  });
+
+  describe("metric service lookup sharing", () => {
+    it("reuses the session's first Services navigation lookup", async () => {
+      let serviceRequests = 0;
+      vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith("/api/v1/services")) {
+          serviceRequests += 1;
+          return Promise.resolve(jsonResponse({
+            serviceDetails: [{ name: "shared-registry", lastSeen: null, tags: {} }],
+          }));
+        }
+        if (url.includes("/metrics/discover")) {
+          return Promise.resolve(jsonResponse({ metrics: [] }));
+        }
+        return Promise.reject(new Error(`unexpected fetch ${url}`));
+      }));
+
+      const first = render(
+        <Services axes={{}} query="" revision={0} refresh={vi.fn()} />,
+      );
+      expect(await screen.findByText("shared-registry")).toBeTruthy();
+      first.unmount();
+
+      render(<Harness />);
+      await screen.findByRole("heading", { name: "Metric catalog" });
+      expect(serviceRequests).toBe(1);
+    });
   });
 
   it("builds the current exact metric query and preserves repeated global tags", () => {
