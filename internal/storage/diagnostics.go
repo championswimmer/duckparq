@@ -155,7 +155,13 @@ func (e *DuckLakeEngine) acquireOperation(ctx context.Context, operation string)
 }
 
 func (e *DuckLakeEngine) PoolStats() diagnostics.PoolSnapshot {
-	return diagnostics.SnapshotPool(e.db.Stats())
+	e.poolMu.RLock()
+	db := e.db
+	e.poolMu.RUnlock()
+	if db == nil {
+		return diagnostics.PoolSnapshot{}
+	}
+	return diagnostics.SnapshotPool(db.Stats())
 }
 
 func (e *DuckLakeEngine) Diagnostics() EngineDiagnostics {

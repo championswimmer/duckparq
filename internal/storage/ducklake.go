@@ -842,7 +842,7 @@ func (e *DuckLakeEngine) ServiceLastSeen(ctx context.Context, params QueryParams
 		parts = append(parts, fmt.Sprintf("SELECT service_name, max(%s) AS last_seen FROM lake.%s WHERE %s GROUP BY service_name", spec.tsCol, spec.table, strings.Join(conds, " AND ")))
 	}
 	connectionDone := diagnostics.StartStage(ctx, diagnostics.StageConnection)
-	conn, err := e.db.Conn(ctx)
+	conn, err := e.databaseMust().Conn(ctx)
 	connectionDone()
 	if err != nil {
 		return nil, fmt.Errorf("acquire duckdb conn for services: %w", err)
