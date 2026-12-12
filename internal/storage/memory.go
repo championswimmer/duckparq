@@ -411,6 +411,7 @@ func (e *MemoryStubEngine) searchLogsLocked(params QueryParams, latestSequence u
 	if params.Cursor == "" {
 		snapshot = latestSequence
 	}
+	params.Severities = NormalizeSeverities(params.Severities)
 
 	matches := make([]ingest.LogRecord, 0, len(e.logs))
 	for _, log := range e.logs {
@@ -445,7 +446,7 @@ func withinTimeRange(ts, start, end time.Time) bool {
 
 func matchesLog(log ingest.LogRecord, params QueryParams) bool {
 	if !params.MatchesService(log.ServiceName) ||
-		(params.Severity != "" && !strings.EqualFold(log.Severity, params.Severity)) ||
+		!matchesSeverity(log.Severity, params.Severities) ||
 		(params.TraceID != "" && log.TraceID != params.TraceID) ||
 		(params.SpanID != "" && log.SpanID != params.SpanID) ||
 		(params.EventName != "" && log.EventName != params.EventName) ||

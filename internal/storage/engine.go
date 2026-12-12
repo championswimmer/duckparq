@@ -35,11 +35,14 @@ type QueryParams struct {
 	Cursor         string
 	// HasError and elapsed bounds are trace-summary predicates. Service,
 	// operation and time fields remain candidate-span predicates.
-	HasError       *bool
-	MinElapsedMs   *float64
-	MaxElapsedMs   *float64
-	MetricName     string
-	Severity       string
+	HasError     *bool
+	MinElapsedMs *float64
+	MaxElapsedMs *float64
+	MetricName   string
+	// Severities is a normalized set (see NormalizeSeverities); a log matches
+	// when its severity equals any member, case-insensitively. Empty means
+	// unrestricted.
+	Severities     []string
 	BodySearch     string
 	EventName      string
 	SpanID         string
@@ -343,9 +346,12 @@ func signalFilterClauses(signal ingest.Signal, spec signalSpec, params QueryPara
 			args = append(args, params.MetricName)
 		}
 	case ingest.SignalLogs:
-		if params.Severity != "" {
-			conds = append(conds, "UPPER(severity) = UPPER(?)")
-			args = append(args, params.Severity)
+		if severities := NormalizeSeverities(params.Severities); len(severities) > 0 {
+			placeholders := strings.TrimSuffix(strings.Repeat("?, ", len(severities)), ", ")
+			conds = append(conds, "UPPER(severity) IN ("+placeholders+")")
+			for _, severity := range severities {
+				args = append(args, severity)
+			}
 		}
 		if params.TraceID != "" {
 			conds = append(conds, "trace_id = ?")
@@ -618,7 +624,7 @@ type logSearchFingerprint struct {
 	End            string
 	TraceID        string
 	SpanID         string
-	Severity       string
+	Severities     []string
 	BodySearch     string
 	EventName      string
 	AttributeKey   string
@@ -635,7 +641,7 @@ func hashLogSearch(params QueryParams) string {
 		TaggedServices: tags,
 		TraceID:        params.TraceID,
 		SpanID:         params.SpanID,
-		Severity:       params.Severity,
+		Severities:     NormalizeSeverities(params.Severities),
 		BodySearch:     params.BodySearch,
 		EventName:      params.EventName,
 		AttributeKey:   params.AttributeKey,
@@ -682,4 +688,49 @@ func decodeLogCursor(raw string, params QueryParams) (logCursor, error) {
 	}
 	cursor.Timestamp = cursor.Timestamp.UTC()
 	return cursor, nil
+}
+
+// severityRank orders the standard levels by OpenTelemetry severity so a
+// normalized set reads TRACE, DEBUG, INFO, WARN, ERROR, FATAL; custom values
+// follow alphabetically.
+var severityRank = map[string]int{"TRACE": 1, "DEBUG": 2, "INFO": 3, "WARN": 4, "ERROR": 5, "FATAL": 6}
+
+// NormalizeSeverities trims, upper-cases, deduplicates and orders severity
+// values. Empty values are dropped; nil is returned for an empty set.
+func NormalizeSeverities(values []string) []string {
+	var out []string
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		normalized := strings.ToUpper(strings.TrimSpace(value))
+		if normalized == "" {
+			continue
+		}
+		if _, ok := seen[normalized]; ok {
+			continue
+		}
+		seen[normalized] = struct{}{}
+		out = append(out, normalized)
+	}
+	slices.SortFunc(out, func(a, b string) int {
+		ra, rb := severityRank[a], severityRank[b]
+		switch {
+		case ra != 0 && rb != 0:
+			return ra - rb
+		case ra != 0:
+			return -1
+		case rb != 0:
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+	return out
+}
+
+// matchesSeverity reports whether severity is in the normalized set; an
+// empty set matches everything.
+func matchesSeverity(severity string, severities []string) bool {
+	if len(severities) == 0 {
+		return true
+	}
+	return slices.Contains(severities, strings.ToUpper(severity))
 }

@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_LOG_LOCATION,
   buildLogSearchURL,
+  hasLogFilters,
+  summarizeSeverities,
   readLogLocation,
   writeLogLocation,
   type LogRecord,
@@ -64,7 +66,7 @@ describe("log query helpers", () => {
       start: "2026-12-11T11:00:00Z",
       end: "2026-12-11T12:00:00Z",
       service: "checkout",
-      severity: "ERROR",
+      severities: ["ERROR"],
       q: "100%",
       eventName: "exception",
       attributeKey: "http.route",
@@ -89,12 +91,55 @@ describe("log query helpers", () => {
       start: "2026-12-11T11:00:00Z",
       end: "2026-12-11T12:00:00Z",
       q: "failed",
-      severity: "ERROR",
+      severities: ["ERROR"],
       cursor: "cursor",
     };
     writeLogLocation(params, location);
     expect(params.getAll("tag")).toEqual(["environment:prod"]);
     expect(readLogLocation(params.toString())).toEqual(location);
+  });
+
+  it("defaults to INFO and above and sends those levels on the first request", () => {
+    expect(readLogLocation("").severities).toEqual(["INFO", "WARN", "ERROR", "FATAL"]);
+    const url = new URL(buildLogSearchURL(readLogLocation(""), ""), "http://duckparq.test");
+    expect(url.searchParams.getAll("severity")).toEqual(["INFO", "WARN", "ERROR", "FATAL"]);
+    // The default set stays out of the browser URL.
+    expect(writeLogLocation(new URLSearchParams(), DEFAULT_LOG_LOCATION).has("severity")).toBe(false);
+    expect(hasLogFilters(DEFAULT_LOG_LOCATION, "")).toBe(false);
+    expect(hasLogFilters({ ...DEFAULT_LOG_LOCATION, severities: ["fatal", "INFO", "error", "WARN"] }, "")).toBe(false);
+  });
+
+  it("honors single-value, repeated, mixed-case and duplicate severity links", () => {
+    expect(readLogLocation("?severity=DEBUG").severities).toEqual(["DEBUG"]);
+    expect(readLogLocation("?severity=error&severity=%20debug&severity=ERROR").severities).toEqual(["DEBUG", "ERROR"]);
+    const params = writeLogLocation(new URLSearchParams(), { ...DEFAULT_LOG_LOCATION, severities: ["error", "DEBUG"] });
+    expect(params.getAll("severity")).toEqual(["DEBUG", "ERROR"]);
+    expect(readLogLocation(params.toString()).severities).toEqual(["DEBUG", "ERROR"]);
+    const api = new URL(buildLogSearchURL({ ...DEFAULT_LOG_LOCATION, severities: ["ERROR", "DEBUG"], service: "checkout" }, "tag=env:prod"), "http://duckparq.test");
+    expect(api.searchParams.getAll("severity")).toEqual(["DEBUG", "ERROR"]);
+    expect(api.searchParams.get("service")).toBe("checkout");
+    expect(api.searchParams.getAll("tag")).toEqual(["env:prod"]);
+  });
+
+  it("keeps a deliberate Any selection through a shared link without restricting the API", () => {
+    const any = { ...DEFAULT_LOG_LOCATION, severities: [] };
+    const params = writeLogLocation(new URLSearchParams(), any);
+    expect(params.toString()).toBe("severity=");
+    const reloaded = readLogLocation(params.toString());
+    expect(reloaded.severities).toEqual([]);
+    expect(hasLogFilters(reloaded, "")).toBe(true);
+    const api = new URL(buildLogSearchURL(reloaded, ""), "http://duckparq.test");
+    expect(api.searchParams.has("severity")).toBe(false);
+  });
+
+  it("summarizes severity selections", () => {
+    expect(summarizeSeverities(["INFO", "WARN", "ERROR", "FATAL"])).toBe("INFO and above");
+    expect(summarizeSeverities(["ERROR", "FATAL"])).toBe("ERROR and above");
+    expect(summarizeSeverities([])).toBe("Any");
+    expect(summarizeSeverities(["error", "debug"])).toBe("DEBUG, ERROR");
+    expect(summarizeSeverities(["FATAL"])).toBe("FATAL");
+    expect(summarizeSeverities(["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"])).toBe("All levels");
+    expect(summarizeSeverities(["TRACE", "DEBUG", "WARN", "FATAL"])).toBe("TRACE, DEBUG +2");
   });
 });
 
@@ -160,11 +205,14 @@ describe("Logs", () => {
     await screen.findByText("checkout");
 
     await userEvent.type(screen.getByLabelText("Message contains"), "failed");
-    await userEvent.selectOptions(screen.getByLabelText("Severity"), "ERROR");
+    await userEvent.click(screen.getByRole("button", { name: /^Severity/ }));
+    for (const level of ["INFO", "WARN", "FATAL"]) {
+      await userEvent.click(screen.getByRole("menuitemcheckbox", { name: level }));
+    }
     await userEvent.click(screen.getByRole("button", { name: "Apply filters" }));
     expect(onLocationChange).toHaveBeenCalledWith(expect.objectContaining({
       q: "failed",
-      severity: "ERROR",
+      severities: ["ERROR"],
       cursor: "",
       start: "2026-12-11T10:00:00Z",
       end: "2026-12-11T12:00:00Z",
@@ -176,6 +224,60 @@ describe("Logs", () => {
     expect(await screen.findByRole("heading", { name: "Logs could not be loaded" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("checkout")).toBeTruthy();
+  });
+
+  it("shows INFO and above checked on a fresh visit and fetches those levels", async () => {
+    const search = vi.mocked(fetch);
+    render(<Logs {...props} />);
+    const trigger = screen.getByRole("button", { name: "Severity INFO and above" });
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(1));
+    const requested = new URL(String(search.mock.calls[0][0]), "http://duckparq.test");
+    expect(requested.searchParams.getAll("severity")).toEqual(["INFO", "WARN", "ERROR", "FATAL"]);
+
+    await userEvent.click(trigger);
+    const checked = screen.getAllByRole("menuitemcheckbox")
+      .filter((item) => item.getAttribute("aria-checked") === "true")
+      .map((item) => item.textContent);
+    expect(checked).toEqual(["INFO", "WARN", "ERROR", "FATAL"]);
+  });
+
+  it("selects non-adjacent levels from the keyboard and applies them in one request", async () => {
+    const onLocationChange = vi.fn();
+    render(<Logs {...props} location={{ ...DEFAULT_LOG_LOCATION, service: "checkout", cursor: "stale" }} onLocationChange={onLocationChange} />);
+    const trigger = screen.getByRole("button", { name: /^Severity/ });
+    trigger.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Any"));
+
+    // Any → clears every level; menu stays open while toggling.
+    await userEvent.keyboard("{Enter}");
+    expect(trigger.textContent).toContain("Any");
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ }"); // DEBUG
+    await userEvent.keyboard("{End}{ArrowUp}{Enter}"); // ERROR
+    expect(screen.getByRole("menu", { name: "Severity levels" })).toBeTruthy();
+    expect(trigger.textContent).toContain("DEBUG, ERROR");
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    await userEvent.click(screen.getByRole("button", { name: "Apply filters" }));
+    expect(onLocationChange).toHaveBeenCalledTimes(1);
+    expect(onLocationChange).toHaveBeenCalledWith(expect.objectContaining({
+      service: "checkout",
+      severities: ["DEBUG", "ERROR"],
+      cursor: "",
+    }));
+  });
+
+  it("falls back to Any when the last level is unchecked", async () => {
+    const onLocationChange = vi.fn();
+    render(<Logs {...props} location={{ ...DEFAULT_LOG_LOCATION, severities: ["DEBUG"] }} onLocationChange={onLocationChange} />);
+    await userEvent.click(screen.getByRole("button", { name: "Severity DEBUG" }));
+    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "DEBUG" }));
+    expect(screen.getByRole("menuitemcheckbox", { name: "Any" }).getAttribute("aria-checked")).toBe("true");
+    await userEvent.click(screen.getByRole("button", { name: "Apply filters" }));
+    expect(onLocationChange).toHaveBeenCalledWith(expect.objectContaining({ severities: [] }));
   });
 
   it("ignores stale responses after filters change", async () => {

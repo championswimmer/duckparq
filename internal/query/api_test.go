@@ -408,6 +408,80 @@ func TestAPILogSearchContract(t *testing.T) {
 	}
 }
 
+func TestAPILogSearchMultipleSeverities(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	engine := storage.NewMemoryStubEngine()
+	var records []ingest.LogRecord
+	for i, severity := range []string{"TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL", ""} {
+		for _, service := range []string{"checkout", "worker"} {
+			records = append(records, ingest.LogRecord{
+				Timestamp: now.Add(-time.Duration(i+1) * time.Minute), ServiceName: service, Severity: severity, Body: "entry",
+			})
+		}
+	}
+	if err := engine.InsertLogs(t.Context(), records); err != nil {
+		t.Fatal(err)
+	}
+	api := NewAPI(engine, false, testRegistry(t))
+	api.nowFunc = func() time.Time { return now }
+
+	search := func(query string) LogSearchResponse {
+		t.Helper()
+		rec := doQuery(t, api.HandleLogSearch, "/api/v1/logs/search?limit=100"+query)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d: %s", query, rec.Code, rec.Body.String())
+		}
+		var out LogSearchResponse
+		mustUnmarshal(t, rec.Body.Bytes(), &out)
+		return out
+	}
+	severities := func(out LogSearchResponse) map[string]int {
+		counts := map[string]int{}
+		for _, log := range out.Logs {
+			counts[log.Severity]++
+		}
+		return counts
+	}
+
+	mixed := search("&service=checkout&severity=debug&severity=%20ERROR%20&severity=Debug")
+	if got := severities(mixed); mixed.Count != 2 || got["DEBUG"] != 1 || got["ERROR"] != 1 {
+		t.Fatalf("DEBUG+ERROR for checkout = %+v", mixed.Logs)
+	}
+	for _, log := range mixed.Logs {
+		if log.ServiceName != "checkout" {
+			t.Fatalf("service filter not intersected: %+v", log)
+		}
+	}
+
+	defaults := search("&severity=INFO&severity=WARN&severity=ERROR&severity=FATAL")
+	if got := severities(defaults); defaults.Count != 8 || got["TRACE"] != 0 || got["DEBUG"] != 0 || got[""] != 0 {
+		t.Fatalf("INFO and above = %+v", got)
+	}
+
+	single := search("&severity=warn")
+	if got := severities(single); single.Count != 2 || got["WARN"] != 2 {
+		t.Fatalf("single severity = %+v", got)
+	}
+
+	for _, unrestricted := range []string{"", "&severity=", "&severity=%20"} {
+		if out := search(unrestricted); out.Count != len(records) {
+			t.Fatalf("%q count = %d, want %d", unrestricted, out.Count, len(records))
+		}
+	}
+
+	page := doQuery(t, api.HandleLogSearch, "/api/v1/logs/search?limit=1&severity=ERROR&severity=DEBUG")
+	var first LogSearchResponse
+	mustUnmarshal(t, page.Body.Bytes(), &first)
+	reordered := doQuery(t, api.HandleLogSearch, "/api/v1/logs/search?limit=1&severity=debug&severity=error&cursor="+url.QueryEscape(first.NextCursor))
+	if reordered.Code != http.StatusOK {
+		t.Fatalf("reordered severities cursor status = %d: %s", reordered.Code, reordered.Body.String())
+	}
+	changed := doQuery(t, api.HandleLogSearch, "/api/v1/logs/search?limit=1&severity=ERROR&cursor="+url.QueryEscape(first.NextCursor))
+	if changed.Code != http.StatusBadRequest {
+		t.Fatalf("changed severities cursor status = %d", changed.Code)
+	}
+}
+
 func doQuery(t *testing.T, handler http.HandlerFunc, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, target, nil)
