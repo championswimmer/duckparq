@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,25 +19,36 @@ type SQLiteStore struct {
 	db *sql.DB
 }
 
+const (
+	// BenchmarkSQLiteMixedMetadata showed that wider pools can improve aggregate
+	// throughput, but also raise read/write tail latency and pool waits. Keep the
+	// conservative one-connection default until those trade-offs change.
+	defaultSQLiteMaxOpenConns = 1
+	sqliteBusyTimeoutMS       = 5000
+)
+
 // DB returns the shared connection pool for other application metadata tables.
 func (s *SQLiteStore) DB() *sql.DB { return s.db }
 
 // NewSQLiteStore opens (or creates) the SQLite auth database at dbPath and
 // ensures the schema is initialized.
 func NewSQLiteStore(dbPath string) (*SQLiteStore, error) {
-	inMemory := dbPath == ":memory:" || strings.HasPrefix(dbPath, "file::memory:")
+	inMemory := sqliteInMemory(dbPath)
 	if !inMemory {
 		if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 			return nil, fmt.Errorf("create auth db directory: %w", err)
 		}
 	}
 
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := sql.Open("sqlite", sqliteDSN(dbPath))
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite auth db: %w", err)
 	}
-	// Keep a single connection so :memory: shares state and file-backed DBs avoid SQLITE_BUSY.
-	db.SetMaxOpenConns(1)
+	// In-memory databases require one connection to retain their private schema.
+	// File-backed databases keep this conservative default unless the mixed
+	// metadata benchmark demonstrates a reliable benefit from more readers.
+	db.SetMaxOpenConns(defaultSQLiteMaxOpenConns)
+	db.SetMaxIdleConns(defaultSQLiteMaxOpenConns)
 
 	if err := configureSQLite(db, !inMemory); err != nil {
 		_ = db.Close()
@@ -47,16 +59,13 @@ func NewSQLiteStore(dbPath string) (*SQLiteStore, error) {
 }
 
 func configureSQLite(db *sql.DB, enableWAL bool) error {
-	pragmas := []string{
-		"PRAGMA foreign_keys = ON;",
-		"PRAGMA busy_timeout = 5000;",
-	}
 	if enableWAL {
-		pragmas = append(pragmas, "PRAGMA journal_mode = WAL;")
-	}
-	for _, p := range pragmas {
-		if _, err := db.Exec(p); err != nil {
-			return fmt.Errorf("apply pragma %q: %w", p, err)
+		var mode string
+		if err := db.QueryRow("PRAGMA journal_mode = WAL;").Scan(&mode); err != nil {
+			return fmt.Errorf("enable sqlite WAL mode: %w", err)
+		}
+		if !strings.EqualFold(mode, "wal") {
+			return fmt.Errorf("enable sqlite WAL mode: got %q", mode)
 		}
 	}
 
@@ -101,6 +110,28 @@ CREATE INDEX IF NOT EXISTS idx_agent_keys_created_at ON agent_keys(created_at);
 		return fmt.Errorf("initialize auth schema: %w", err)
 	}
 	return nil
+}
+
+func sqliteDSN(dbPath string) string {
+	separator := "?"
+	if strings.Contains(dbPath, "?") {
+		separator = "&"
+	}
+	return dbPath + separator +
+		"_pragma=foreign_keys(1)&_pragma=busy_timeout(" +
+		fmt.Sprint(sqliteBusyTimeoutMS) + ")"
+}
+
+func sqliteInMemory(dbPath string) bool {
+	if dbPath == ":memory:" || strings.HasPrefix(dbPath, "file::memory:") {
+		return true
+	}
+	_, rawQuery, ok := strings.Cut(dbPath, "?")
+	if !ok {
+		return false
+	}
+	values, err := url.ParseQuery(rawQuery)
+	return err == nil && strings.EqualFold(values.Get("mode"), "memory")
 }
 
 func (s *SQLiteStore) HasAnyUser(ctx context.Context) (bool, error) {

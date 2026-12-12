@@ -1,13 +1,16 @@
 package dashboards
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/championswimmer/duckparq/internal/aggregate"
 	"github.com/championswimmer/duckparq/internal/auth"
@@ -141,5 +144,125 @@ func TestDashboardTagsKeepEffectiveQueriesExecutable(t *testing.T) {
 	unchanged, err := s.Get(ctx, d.ID)
 	if err != nil || unchanged.Name != "small" || len(unchanged.Widgets) != 1 {
 		t.Fatalf("dashboard rollback: %+v %v", unchanged, err)
+	}
+}
+
+func TestDashboardConcurrentCapsTransactionsAndCascade(t *testing.T) {
+	db, store := openStore(t, filepath.Join(t.TempDir(), "dashboards.db"))
+	defer db.Close()
+	db.DB().SetMaxOpenConns(4)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	var target Dashboard
+	for i := 0; i < 45; i++ {
+		d, err := store.SaveDashboard(ctx, 0, DashboardInput{Name: fmt.Sprintf("Board %d", i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		target = d
+	}
+
+	runConcurrent := func(count int, fn func(int) error) []error {
+		t.Helper()
+		var wg sync.WaitGroup
+		results := make(chan error, count)
+		for i := 0; i < count; i++ {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				results <- fn(i)
+			}(i)
+		}
+		wg.Wait()
+		close(results)
+		out := make([]error, 0, count)
+		for err := range results {
+			out = append(out, err)
+		}
+		return out
+	}
+
+	results := runConcurrent(10, func(i int) error {
+		_, err := store.SaveDashboard(ctx, 0, DashboardInput{Name: fmt.Sprintf("contender %d", i)})
+		return err
+	})
+	successes := 0
+	for _, err := range results {
+		switch {
+		case err == nil:
+			successes++
+		case errors.Is(err, ErrInvalid):
+		default:
+			t.Fatalf("concurrent dashboard write: %v", err)
+		}
+	}
+	if successes != 5 {
+		t.Fatalf("dashboard writes accepted = %d, want 5", successes)
+	}
+	list, err := store.List(ctx)
+	if err != nil || len(list) != 50 {
+		t.Fatalf("dashboard list = %d, %v", len(list), err)
+	}
+
+	in := WidgetInput{
+		Title: "Requests", Kind: "stat", Width: "third",
+		Query: aggregate.Spec{Signal: "logs", Agg: "count", Range: []byte(`"1h"`)},
+	}
+	for i := 0; i < 15; i++ {
+		if _, err := store.SaveWidget(ctx, target.ID, 0, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	results = runConcurrent(10, func(int) error {
+		_, err := store.SaveWidget(ctx, target.ID, 0, in)
+		return err
+	})
+	successes = 0
+	for _, err := range results {
+		switch {
+		case err == nil:
+			successes++
+		case errors.Is(err, ErrInvalid):
+		default:
+			t.Fatalf("concurrent widget write: %v", err)
+		}
+	}
+	if successes != 5 {
+		t.Fatalf("widget writes accepted = %d, want 5", successes)
+	}
+	detail, err := store.Get(ctx, target.ID)
+	if err != nil || len(detail.Widgets) != 20 {
+		t.Fatalf("target detail = %d widgets, %v", len(detail.Widgets), err)
+	}
+	if err := store.DeleteDashboard(ctx, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteWidget(ctx, detail.Widgets[0].ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("widget cascade: %v", err)
+	}
+}
+
+func TestDashboardTagResolutionDoesNotNestPoolAcquisition(t *testing.T) {
+	authStore, store := openStore(t, ":memory:")
+	defer authStore.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := store.registry.Replace(ctx, "api", map[string]string{"project": "one"}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := store.SaveDashboard(ctx, 0, DashboardInput{Name: "Grouped"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.SaveWidget(ctx, d.ID, 0, WidgetInput{
+		Title: "By project", Kind: "line", Width: "full",
+		Query: aggregate.Spec{
+			Signal: "logs", Agg: "count", Range: []byte(`"1h"`),
+			GroupBy: "tag:project",
+		},
+	})
+	if err != nil {
+		t.Fatalf("tag-group widget deadlocked on one-connection pool: %v", err)
 	}
 }
