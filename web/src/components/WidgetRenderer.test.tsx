@@ -155,4 +155,31 @@ describe("WidgetRenderer service diagnostics", () => {
     expect(await screen.findAllByText("No services match these tags")).toHaveLength(2);
     expect(serviceRequests).toBe(2);
   });
+
+  it("fetches fresh services when a remounted widget advances generations", async () => {
+    let serviceRequests = 0;
+    const serviceResolvers: Array<(value: Response) => void> = [];
+    vi.stubGlobal("fetch", vi.fn((url: RequestInfo | URL) => {
+      if (String(url) === "/api/v1/query") {
+        return Promise.resolve(jsonResponse({ value: null, previous: null, delta: null }));
+      }
+      if (String(url).startsWith("/api/v1/services")) {
+        serviceRequests += 1;
+        return new Promise<Response>((resolve) => { serviceResolvers.push(resolve); });
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`));
+    }));
+    const common = { input, range: "1h" as const, tags: { project: "one" }, onServices: vi.fn() };
+    const first = render(<WidgetRenderer {...common} revision={1} />);
+    await waitFor(() => expect(serviceRequests).toBe(1));
+    await act(async () => serviceResolvers[0](jsonResponse({
+      serviceDetails: [{ name: "old", lastSeen: null, tags: { project: "one" } }],
+    })));
+    first.unmount();
+
+    render(<WidgetRenderer {...common} revision={2} />);
+    await waitFor(() => expect(serviceRequests).toBe(2));
+    await act(async () => serviceResolvers[1](jsonResponse({ serviceDetails: [] })));
+    expect(await screen.findByText("No services match these tags")).toBeTruthy();
+  });
 });

@@ -133,6 +133,43 @@ describe("service lookup coalescing", () => {
     ]);
   });
 
+  it("starts a forced newer generation instead of relabeling an older request", async () => {
+    const resolvers: Array<(value: Response) => void> = [];
+    const signals: AbortSignal[] = [];
+    const fetchMock = vi.fn((_input, init) => {
+      signals.push(init?.signal as AbortSignal);
+      return new Promise<Response>((resolve) => { resolvers.push(resolve); });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const oldGeneration = fetchServices(new URLSearchParams(), undefined, {
+      generation: 1,
+    });
+    const newGeneration = fetchServices(new URLSearchParams(), undefined, {
+      force: true,
+      generation: 2,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(signals[0].aborted).toBe(true);
+    await expect(oldGeneration).rejects.toMatchObject({ name: "AbortError" });
+
+    resolvers[1](response([{ name: "fresh" }]));
+    await expect(newGeneration).resolves.toEqual([{ name: "fresh" }]);
+  });
+
+  it("does not give a newer generation a non-matching settled cache", async () => {
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => Promise.resolve(response([{ name: "old" }])))
+      .mockImplementationOnce(() => Promise.resolve(response([{ name: "fresh" }])));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchServices(new URLSearchParams(), undefined, { generation: 1 });
+    await expect(fetchServices(new URLSearchParams(), undefined, {
+      generation: 2,
+    })).resolves.toEqual([{ name: "fresh" }]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("shares a settled forced result within the same refresh generation", async () => {
     const fetchMock = vi.fn()
       .mockImplementationOnce(() => Promise.resolve(response([{ name: "old" }])))

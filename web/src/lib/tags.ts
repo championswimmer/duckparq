@@ -117,6 +117,18 @@ function subscribeToServiceRequest(request: ServiceRequest, signal?: AbortSignal
   });
 }
 
+function abortServiceRequest(request: ServiceRequest) {
+  request.controller.abort();
+  if (serviceRequests.get(request.key) === request) serviceRequests.delete(request.key);
+  for (const subscriber of request.subscribers.values()) {
+    if (subscriber.signal && subscriber.onAbort) {
+      subscriber.signal.removeEventListener("abort", subscriber.onAbort);
+    }
+    subscriber.reject(abortError());
+  }
+  request.subscribers.clear();
+}
+
 export function fetchServices(
   query: URLSearchParams,
   signal?: AbortSignal,
@@ -128,26 +140,18 @@ export function fetchServices(
   if (signal?.aborted) return Promise.reject(abortError());
   const key = serviceLookupKey(query);
   const activeRequest = serviceRequests.get(key);
-  if (activeRequest) {
-    if (force && generation !== undefined) activeRequest.generation = generation;
+  if (activeRequest && activeRequest.generation === generation) {
     return subscribeToServiceRequest(activeRequest, signal);
   }
-  if (force) {
-    const cached = serviceCache.get(key);
-    if (
-      generation === undefined ||
-      !cached ||
-      cached.generation !== generation
-    ) {
-      serviceCache.delete(key);
-    }
-  }
-  if (!force && serviceCache.has(key)) {
-    const cached = serviceCache.get(key)!;
-    if (Date.now() - cached.settledAt >= SERVICE_CACHE_TTL_MS) {
-      serviceCache.delete(key);
-      return subscribeToServiceRequest(startServiceRequest(key, generation), signal);
-    }
+  if (activeRequest) abortServiceRequest(activeRequest);
+
+  const cached = serviceCache.get(key);
+  const cachedGenerationMatches =
+    generation === undefined || cached?.generation === generation;
+  const cacheIsFresh =
+    cached !== undefined &&
+    Date.now() - cached.settledAt < SERVICE_CACHE_TTL_MS;
+  if ((!force || generation !== undefined) && cacheIsFresh && cachedGenerationMatches) {
     const epoch = serviceRequestEpoch;
     return new Promise<ServiceDetail[]>((resolve, reject) => {
       queueMicrotask(() => {
@@ -156,38 +160,14 @@ export function fetchServices(
       });
     });
   }
-  if (force && generation !== undefined) {
-    const cached = serviceCache.get(key);
-    if (
-      cached?.generation === generation &&
-      Date.now() - cached.settledAt < SERVICE_CACHE_TTL_MS
-    ) {
-      const epoch = serviceRequestEpoch;
-      return new Promise<ServiceDetail[]>((resolve, reject) => {
-        queueMicrotask(() => {
-          if (signal?.aborted || epoch !== serviceRequestEpoch) reject(abortError());
-          else resolve(cached.services);
-        });
-      });
-    }
-    serviceCache.delete(key);
-  }
+  serviceCache.delete(key);
   return subscribeToServiceRequest(startServiceRequest(key, generation), signal);
 }
 
 export function invalidateServiceLookups() {
   serviceRequestEpoch += 1;
   serviceCache.clear();
-  for (const request of serviceRequests.values()) {
-    request.controller.abort();
-    for (const subscriber of request.subscribers.values()) {
-      if (subscriber.signal && subscriber.onAbort) {
-        subscriber.signal.removeEventListener("abort", subscriber.onAbort);
-      }
-      subscriber.reject(abortError());
-    }
-    request.subscribers.clear();
-  }
+  for (const request of serviceRequests.values()) abortServiceRequest(request);
   serviceRequests.clear();
 }
 
