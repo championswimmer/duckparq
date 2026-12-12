@@ -81,11 +81,11 @@ func TestAPIStatsReportsPoolsAndStorageDiagnostics(t *testing.T) {
 	mustUnmarshal(t, rec.Body.Bytes(), &out)
 	for _, name := range []string{"metadata", "duckdb"} {
 		pool, ok := out.Pools[name]
-		if !ok || pool.Scope != "cumulative" || pool.Open == 0 {
+		if !ok || pool.Gauges.Open == 0 {
 			t.Fatalf("%s pool = %+v", name, pool)
 		}
 	}
-	if out.Storage.Pool.Scope != "cumulative" {
+	if out.Storage.Pool.Gauges.Open == 0 {
 		t.Fatalf("storage diagnostics = %+v", out.Storage)
 	}
 

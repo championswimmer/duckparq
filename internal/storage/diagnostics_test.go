@@ -94,7 +94,7 @@ func TestDuckLakeReportsFlushAndMaintenanceTiming(t *testing.T) {
 			t.Fatalf("%s diagnostics = %+v", operation, got)
 		}
 	}
-	if stats.Pool.Scope != "cumulative" || stats.Pool.Open == 0 {
+	if stats.Pool.Gauges.Open == 0 {
 		t.Fatalf("pool diagnostics = %+v", stats.Pool)
 	}
 }

@@ -57,7 +57,7 @@ func TestBufferFlushAndRequeue(t *testing.T) {
 		t.Fatalf("unexpected flushed batches: %+v", flusher.batches)
 	}
 	stats := buf.Stats()
-	if stats.FlushCount != 2 || stats.FlushRecords != 6 || stats.FlushErrors != 1 || stats.FlushInProgress != 0 {
+	if stats.FlushCount != 1 || stats.FlushRecords != 3 || stats.FlushAttempts != 2 || stats.FlushErrors != 1 || stats.FlushInProgress != 0 {
 		t.Fatalf("unexpected flush diagnostics: %+v", stats)
 	}
 	if stats.FlushDurationMS < 0 || stats.LastFlushMS < 0 {
@@ -81,7 +81,7 @@ func TestBufferReportsCanceledFlush(t *testing.T) {
 		t.Fatalf("Flush error = %v, want canceled", err)
 	}
 	stats := buf.Stats()
-	if stats.FlushCount != 1 || stats.FlushCanceled != 1 || stats.FlushErrors != 1 || stats.BufferedRecords != 1 {
+	if stats.FlushCount != 0 || stats.FlushRecords != 0 || stats.FlushAttempts != 1 || stats.FlushCanceled != 1 || stats.FlushErrors != 1 || stats.BufferedRecords != 1 {
 		t.Fatalf("canceled flush diagnostics = %+v", stats)
 	}
 }

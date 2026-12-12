@@ -85,7 +85,8 @@ Timing logs never include credentials, paths with parameters, service names,
 query strings, result data, error messages or raw SQL.
 
 Authenticated `GET /api/v1/stats` includes cumulative `database/sql` pool
-counters for the metadata and DuckDB pools. It also reports buffer flush totals
+counters for the metadata and DuckDB pools, split into `gauges` (open/in-use/idle)
+and cumulative counters. It also reports buffer flush totals
 and separate DuckLake flush, service-discovery and maintenance admission/lock
 ownership counters. Pool counters remain point-in-time/cumulative diagnostics;
 they are not request duration estimates. The unauthenticated health endpoint

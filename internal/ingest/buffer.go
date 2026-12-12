@@ -29,6 +29,7 @@ type Stats struct {
 	AcceptedLogs    uint64     `json:"accepted_logs"`
 	DroppedRecords  uint64     `json:"dropped_records"`
 	FlushErrors     uint64     `json:"flush_errors"`
+	FlushAttempts   uint64     `json:"flush_attempts"`
 	BufferedRecords int        `json:"buffered_records"`
 	MaxRecords      int        `json:"max_records"`
 	LastIngestAt    *time.Time `json:"last_ingest_at,omitempty"`
@@ -58,6 +59,7 @@ type Buffer struct {
 	acceptedLogs       atomic.Uint64
 	droppedRecords     atomic.Uint64
 	flushErrors        atomic.Uint64
+	flushAttempts      atomic.Uint64
 	lastIngestUnixNano atomic.Int64
 	flushCount         atomic.Uint64
 	flushRecords       atomic.Uint64
@@ -177,6 +179,7 @@ func (b *Buffer) Stats() Stats {
 		AcceptedLogs:    b.acceptedLogs.Load(),
 		DroppedRecords:  b.droppedRecords.Load(),
 		FlushErrors:     b.flushErrors.Load(),
+		FlushAttempts:   b.flushAttempts.Load(),
 		FlushCount:      b.flushCount.Load(),
 		FlushRecords:    b.flushRecords.Load(),
 		FlushDurationMS: float64(b.flushDurationNano.Load()) / float64(time.Millisecond),
@@ -227,11 +230,10 @@ func (b *Buffer) Flush(ctx context.Context) (retErr error) {
 
 	start := time.Now()
 	b.flushInProgress.Add(1)
+	b.flushAttempts.Add(1)
 	defer func() {
 		duration := time.Since(start)
 		b.flushInProgress.Add(-1)
-		b.flushCount.Add(1)
-		b.flushRecords.Add(uint64(batch.Total()))
 		b.flushDurationNano.Add(duration.Nanoseconds())
 		b.lastFlushNano.Store(duration.Nanoseconds())
 		if retErr != nil && (errors.Is(retErr, context.Canceled) || errors.Is(retErr, context.DeadlineExceeded)) {
@@ -247,6 +249,8 @@ func (b *Buffer) Flush(ctx context.Context) (retErr error) {
 		b.requeue(batch)
 		return err
 	}
+	b.flushCount.Add(1)
+	b.flushRecords.Add(uint64(batch.Total()))
 	return nil
 }
 
