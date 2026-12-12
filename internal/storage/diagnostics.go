@@ -10,12 +10,13 @@ import (
 )
 
 type OperationDiagnostics struct {
-	Acquisitions   uint64  `json:"acquisitions"`
-	WaitDurationMS float64 `json:"wait_duration_ms"`
-	HeldDurationMS float64 `json:"held_duration_ms"`
-	InProgress     int     `json:"in_progress"`
-	Errors         uint64  `json:"errors"`
-	Cancellations  uint64  `json:"cancellations"`
+	Acquisitions   uint64     `json:"acquisitions"`
+	WaitDurationMS float64    `json:"wait_duration_ms"`
+	HeldDurationMS float64    `json:"held_duration_ms"`
+	InProgress     int        `json:"in_progress"`
+	Errors         uint64     `json:"errors"`
+	Cancellations  uint64     `json:"cancellations"`
+	LastSuccessAt  *time.Time `json:"last_success_at,omitempty"`
 }
 
 type EngineDiagnostics struct {
@@ -31,6 +32,7 @@ type operationTotals struct {
 	inProgress    int
 	errors        uint64
 	cancellations uint64
+	lastSuccessAt time.Time
 }
 
 type engineDiagnosticState struct {
@@ -62,6 +64,12 @@ func (s *engineDiagnosticState) finished(operation string, held time.Duration, e
 			t.cancellations++
 		}
 	}
+	s.mu.Unlock()
+}
+
+func (s *engineDiagnosticState) recordSuccess(operation string) {
+	s.mu.Lock()
+	s.operationLocked(operation).lastSuccessAt = time.Now().UTC()
 	s.mu.Unlock()
 }
 
@@ -110,7 +118,7 @@ func (s *engineDiagnosticState) snapshot() map[string]OperationDiagnostics {
 	defer s.mu.Unlock()
 	result := make(map[string]OperationDiagnostics, len(s.operations))
 	for operation, t := range s.operations {
-		result[operation] = OperationDiagnostics{
+		snapshot := OperationDiagnostics{
 			Acquisitions:   t.acquisitions,
 			WaitDurationMS: float64(t.wait) / float64(time.Millisecond),
 			HeldDurationMS: float64(t.held) / float64(time.Millisecond),
@@ -118,6 +126,11 @@ func (s *engineDiagnosticState) snapshot() map[string]OperationDiagnostics {
 			Errors:         t.errors,
 			Cancellations:  t.cancellations,
 		}
+		if !t.lastSuccessAt.IsZero() {
+			lastSuccess := t.lastSuccessAt
+			snapshot.LastSuccessAt = &lastSuccess
+		}
+		result[operation] = snapshot
 	}
 	return result
 }

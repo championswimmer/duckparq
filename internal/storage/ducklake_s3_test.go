@@ -874,6 +874,7 @@ func TestDuckLakeS3SevenPlusDaysZeroListCallsAndPartitionPruning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewDuckLakeEngine: %v", err)
 	}
+
 	t.Cleanup(func() { _ = engine.Close() })
 	if !engine.S3Ready() {
 		t.Fatal("expected S3Ready() = true")
@@ -1062,6 +1063,112 @@ func TestDuckLakeS3SevenPlusDaysZeroListCallsAndPartitionPruning(t *testing.T) {
 	}
 	if got := s3.listCalls.Load(); got != 0 {
 		t.Fatalf("exact trace query issued %d S3 LIST calls, want 0", got)
+	}
+}
+
+func TestDuckLakeS3SixHourCompactionReducesColdReads(t *testing.T) {
+	ctx := t.Context()
+	s3 := newMockS3Server(t, "compaction-bucket")
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:           filepath.Join(t.TempDir(), "catalog.ducklake"),
+		S3:                    s3.s3Config("telemetry"),
+		CompactionMinFiles:    8,
+		CompactionMaxFileSize: 4096,
+		CompactionMaxFiles:    128,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	dayStart := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for day := range 29 {
+		metric := ingest.MetricPoint{
+			Name: "requests", ServiceName: "api", Type: "gauge",
+			Timestamp: dayStart.AddDate(0, 0, day).Add(12 * time.Hour),
+			Value:     float64(day),
+		}
+		if err := engine.FlushBatch(ctx, ingest.Batch{Metrics: []ingest.MetricPoint{metric}}); err != nil {
+			t.Fatalf("FlushBatch(day %d): %v", day, err)
+		}
+	}
+	finalDay := dayStart.AddDate(0, 0, 29)
+	for minute := range 100 {
+		metric := ingest.MetricPoint{
+			Name: "requests", ServiceName: "api", Type: "gauge",
+			Timestamp: finalDay.Add(time.Duration(minute) * time.Minute),
+			Value:     float64(minute),
+		}
+		if err := engine.FlushBatch(ctx, ingest.Batch{Metrics: []ingest.MetricPoint{metric}}); err != nil {
+			t.Fatalf("FlushBatch(minute %d): %v", minute, err)
+		}
+	}
+
+	ranges := []struct {
+		name       string
+		start, end time.Time
+	}{
+		{"1m", finalDay.Add(50 * time.Minute), finalDay.Add(51 * time.Minute)},
+		{"1h", finalDay, finalDay.Add(time.Hour)},
+		{"30d", dayStart, finalDay.Add(2 * time.Hour)},
+	}
+	queryCounts := func() (map[string]int, map[string]int) {
+		t.Helper()
+		rows := make(map[string]int, len(ranges))
+		reads := make(map[string]int, len(ranges))
+		for _, window := range ranges {
+			s3.resetCounters()
+			metrics, err := engine.QueryMetrics(ctx, QueryParams{
+				MetricName: "requests", Start: window.start, End: window.end, Limit: 500,
+			})
+			if err != nil {
+				t.Fatalf("QueryMetrics(%s): %v", window.name, err)
+			}
+			if s3.listCalls.Load() != 0 {
+				t.Fatalf("QueryMetrics(%s) issued %d LIST calls", window.name, s3.listCalls.Load())
+			}
+			rows[window.name] = len(metrics)
+			reads[window.name] = len(s3.uniqueAccessedKeys(http.MethodGet))
+		}
+		return rows, reads
+	}
+
+	beforeRows, beforeReads := queryCounts()
+	report, err := engine.RunCompaction(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.FilesMerged == 0 || report.FilesCreated == 0 {
+		t.Fatalf("compaction report = %+v", report)
+	}
+	afterRows, afterReads := queryCounts()
+	if !reflect.DeepEqual(afterRows, beforeRows) {
+		t.Fatalf("query rows changed: before=%v after=%v", beforeRows, afterRows)
+	}
+	if beforeReads["30d"] == 0 {
+		t.Fatal("baseline 30d query unexpectedly read no objects")
+	}
+	reduction := 100 * (beforeReads["30d"] - afterReads["30d"]) / beforeReads["30d"]
+	if reduction < 70 {
+		t.Fatalf("30d object reads: before=%d after=%d reduction=%d%%, want >=70%% (report=%+v)",
+			beforeReads["30d"], afterReads["30d"], reduction, report)
+	}
+
+	late := ingest.MetricPoint{
+		Name: "requests", ServiceName: "api", Type: "gauge",
+		Timestamp: finalDay.Add(119*time.Minute + 30*time.Second), Value: 1000,
+	}
+	if err := engine.FlushBatch(ctx, ingest.Batch{Metrics: []ingest.MetricPoint{late}}); err != nil {
+		t.Fatal(err)
+	}
+	lateMetrics, err := engine.QueryMetrics(ctx, QueryParams{
+		MetricName: "requests", Start: finalDay.Add(119 * time.Minute), End: finalDay.Add(121 * time.Minute), Limit: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lateMetrics) != 1 || lateMetrics[0].Value != 1000 {
+		t.Fatalf("late metric query = %+v", lateMetrics)
 	}
 }
 

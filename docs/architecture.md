@@ -66,7 +66,27 @@ out-of-order arrivals. Exact service and tag selectors, tag-only services with
 null `lastSeen`, and bounded time queries retain the existing semantics. Any
 start or end bound continues to use the exact time-pruned SQL query.
 
-## 4. Daily Maintenance & Catalog Backup (`RunMaintenance`)
+## 4. Compaction, Daily Maintenance & Catalog Backup
+
+Every six hours (`DUCKPARQ_COMPACTION_INTERVAL`, aligned to UTC at 06:00,
+12:00, and 18:00), `RunCompaction` performs a bounded merge-only pass:
+
+1. It reads active file counts and sizes from `ducklake_list_files` without an
+   object-store `LIST`.
+2. Tables with fewer than 8 small files skip the pass. Inputs are limited to
+   files below 4 KiB and each call considers at most 64 candidate groups.
+3. `ducklake_merge_adjacent_files` runs with exclusive engine admission so it
+   cannot overlap reads, flushes, or daily maintenance. Failed or timed-out
+   passes retry with exponential backoff from 30 seconds to 30 minutes.
+4. Diagnostics and logs expose queue wait, elapsed time, input/output file
+   counts, bytes, and the last successful pass.
+
+The interval, count trigger, input size ceiling, and per-table bound are
+configurable. Set the interval to `12h` to favor lower write amplification, or
+`0` to disable periodic compaction. Daily maintenance is still responsible for
+full retention, cleanup, and catalog backup.
+
+### Daily maintenance (`RunMaintenance`)
 
 A background scheduler triggers `DuckLakeEngine.RunMaintenance` once daily (at `00:30 UTC` via `DefaultMaintenanceOffset = 30 * time.Minute`):
 

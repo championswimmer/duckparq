@@ -64,13 +64,16 @@ func main() {
 	}
 
 	engine, err := storage.NewDuckLakeEngine(storage.DuckLakeOptions{
-		CatalogPath:        cfg.DuckLakeCatalogPath,
-		DataPath:           cfg.DuckLakeDataPath,
-		S3:                 cfg.S3,
-		ExtensionDir:       cfg.DuckDBExtensionDir,
-		Retention:          cfg.Retention,
-		CatalogBackupStore: backupStore,
-		MaxConcurrentReads: cfg.DuckDBReadConcurrency,
+		CatalogPath:           cfg.DuckLakeCatalogPath,
+		DataPath:              cfg.DuckLakeDataPath,
+		S3:                    cfg.S3,
+		ExtensionDir:          cfg.DuckDBExtensionDir,
+		Retention:             cfg.Retention,
+		CatalogBackupStore:    backupStore,
+		MaxConcurrentReads:    cfg.DuckDBReadConcurrency,
+		CompactionMinFiles:    cfg.CompactionMinFiles,
+		CompactionMaxFileSize: cfg.CompactionMaxFileSize,
+		CompactionMaxFiles:    cfg.CompactionMaxFiles,
 	})
 	if err != nil {
 		log.Fatalf("error initializing ducklake engine (%s): %v", cfg.DuckLakeCatalogPath, err)
@@ -121,6 +124,47 @@ func main() {
 			}
 		}
 	}()
+
+	if cfg.CompactionInterval > 0 {
+		bgWG.Add(1)
+		go func() {
+			defer bgWG.Done()
+			retryWait := storage.DefaultCompactionRetryWait
+			compactionTimer := time.NewTimer(time.Until(storage.NextCompactionTime(time.Now(), cfg.CompactionInterval)))
+			defer compactionTimer.Stop()
+
+			for {
+				select {
+				case <-bgCtx.Done():
+					return
+				case <-compactionTimer.C:
+					compactionCtx, cancel := context.WithTimeout(bgCtx, storage.DefaultCompactionTimeout)
+					report, err := engine.RunCompaction(compactionCtx)
+					cancel()
+					if err != nil {
+						if !errors.Is(err, context.Canceled) {
+							log.Printf("ducklake compaction error (retry_in=%s): %v", retryWait, err)
+						}
+						compactionTimer.Reset(retryWait)
+						retryWait *= 2
+						if retryWait > storage.MaxCompactionRetryWait {
+							retryWait = storage.MaxCompactionRetryWait
+						}
+						continue
+					}
+
+					retryWait = storage.DefaultCompactionRetryWait
+					log.Printf(
+						"ducklake compaction completed (tables=%d, considered=%d, merged=%d, created=%d, input_bytes=%d, output_bytes=%d, considered_bytes=%d, admission_wait=%s, elapsed=%s)",
+						report.TablesCompacted, report.FilesConsidered, report.FilesMerged,
+						report.FilesCreated, report.BytesMerged, report.BytesCreated,
+						report.BytesConsidered, report.AdmissionWait, report.Elapsed,
+					)
+					compactionTimer.Reset(time.Until(storage.NextCompactionTime(time.Now(), cfg.CompactionInterval)))
+				}
+			}
+		}()
+	}
 
 	authStore, err := auth.NewSQLiteStore(cfg.AuthDBPath)
 	if err != nil {

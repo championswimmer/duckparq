@@ -22,6 +22,13 @@ import (
 // daily DuckLake maintenance runs.
 const DefaultMaintenanceOffset = 30 * time.Minute
 
+const (
+	DefaultCompactionInterval  = 6 * time.Hour
+	DefaultCompactionTimeout   = 5 * time.Minute
+	DefaultCompactionRetryWait = 30 * time.Second
+	MaxCompactionRetryWait     = 30 * time.Minute
+)
+
 // QueryParams filters telemetry queries from the REST API.
 type QueryParams struct {
 	Service string
@@ -224,11 +231,31 @@ func NextDailyMaintenanceTime(now time.Time, offset time.Duration) time.Time {
 	if offset <= 0 {
 		offset = DefaultMaintenanceOffset
 	}
+
 	utc := now.UTC()
 	dayStart := time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)
 	next := dayStart.Add(offset)
 	if !next.After(utc) {
 		next = dayStart.Add(24 * time.Hour).Add(offset)
+	}
+	return next
+}
+
+// NextCompactionTime returns the next aligned UTC compaction time strictly
+// after now. Midnight is reserved for the daily 00:30 maintenance pass.
+func NextCompactionTime(now time.Time, interval time.Duration) time.Time {
+	if interval <= 0 {
+		interval = DefaultCompactionInterval
+	}
+	utc := now.UTC()
+	dayStart := time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)
+	dayEnd := dayStart.Add(24 * time.Hour)
+	next := dayStart.Add(interval)
+	for !next.After(utc) && next.Before(dayEnd) {
+		next = next.Add(interval)
+	}
+	if !next.Before(dayEnd) {
+		next = dayEnd.Add(interval)
 	}
 	return next
 }
