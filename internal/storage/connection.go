@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"sync/atomic"
+	"time"
 
 	"github.com/duckdb/duckdb-go/v2"
 )
@@ -20,39 +21,55 @@ type duckDBConnectionSetup struct {
 }
 
 func (e *DuckLakeEngine) beginRead(ctx context.Context) (context.Context, func(), error) {
+	start := time.Now()
 	if err := e.poolStateError(); err != nil {
+		e.diagnostics.failedAdmission("read", time.Since(start), err)
 		return nil, nil, err
 	}
 	readCtx, cancel := context.WithTimeout(ctx, QueryTimeout)
 	release, err := e.admission.acquireRead(readCtx)
 	if err != nil {
+		e.diagnostics.failedAdmission("read", time.Since(start), err)
 		cancel()
 		return nil, nil, err
 	}
 	if err := e.poolStateError(); err != nil {
 		release()
+		e.diagnostics.failedAdmission("read", time.Since(start), err)
 		cancel()
 		return nil, nil, err
 	}
+	e.diagnostics.acquired("read", time.Since(start))
+	acquired := time.Now()
 	return readCtx, func() {
 		release()
+		e.diagnostics.finished("read", time.Since(acquired), nil)
 		cancel()
 	}, nil
 }
 
 func (e *DuckLakeEngine) beginWrite(ctx context.Context) (func(), error) {
+	start := time.Now()
 	if err := e.poolStateError(); err != nil {
+		e.diagnostics.failedAdmission("write", time.Since(start), err)
 		return nil, err
 	}
 	release, err := e.admission.acquireWrite(ctx)
 	if err != nil {
+		e.diagnostics.failedAdmission("write", time.Since(start), err)
 		return nil, err
 	}
 	if err := e.poolStateError(); err != nil {
 		release()
+		e.diagnostics.failedAdmission("write", time.Since(start), err)
 		return nil, err
 	}
-	return release, nil
+	e.diagnostics.acquired("write", time.Since(start))
+	acquired := time.Now()
+	return func() {
+		release()
+		e.diagnostics.finished("write", time.Since(acquired), nil)
+	}, nil
 }
 
 func (e *DuckLakeEngine) beginExclusive(ctx context.Context) (func(), error) {

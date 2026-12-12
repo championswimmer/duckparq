@@ -526,13 +526,15 @@ func (e *DuckLakeEngine) FlushBatch(ctx context.Context, batch ingest.Batch) (re
 	if batch.Total() == 0 {
 		return nil
 	}
+	admissionStart := time.Now()
 	release, err := e.beginWrite(ctx)
+	admissionWait := time.Since(admissionStart)
 	if err != nil {
-		e.diagnostics.failedAdmission("flush", 0, err)
+		e.diagnostics.failedAdmission("flush", admissionWait, err)
 		return err
 	}
 	started := time.Now()
-	e.diagnostics.acquired("flush", 0)
+	e.diagnostics.acquired("flush", admissionWait)
 	defer func() {
 		e.diagnostics.finished("flush", time.Since(started), retErr)
 		release()
@@ -819,14 +821,16 @@ func (e *DuckLakeEngine) ServicesWithParams(ctx context.Context, params QueryPar
 
 func (e *DuckLakeEngine) ServiceLastSeen(ctx context.Context, params QueryParams) (seen map[string]time.Time, retErr error) {
 	admissionDone := diagnostics.StartStage(ctx, diagnostics.StageEngineAdmission)
+	admissionStart := time.Now()
 	ctx, release, err := e.beginRead(ctx)
+	admissionWait := time.Since(admissionStart)
 	admissionDone()
 	if err != nil {
-		e.diagnostics.failedAdmission("service_discovery", 0, err)
+		e.diagnostics.failedAdmission("service_discovery", admissionWait, err)
 		return nil, err
 	}
 	started := time.Now()
-	e.diagnostics.acquired("service_discovery", 0)
+	e.diagnostics.acquired("service_discovery", admissionWait)
 	defer func() {
 		e.diagnostics.finished("service_discovery", time.Since(started), retErr)
 		release()
@@ -1500,8 +1504,10 @@ func queryLakeRows[T any](
 // RunMaintenance executes retention pruning, delete-file rewrites, small-file
 // compaction, snapshot expiration, physical file cleanup, and optional catalog backup.
 func (e *DuckLakeEngine) RunMaintenance(ctx context.Context, now time.Time) (MaintenanceReport, error) {
+	admissionStart := time.Now()
 	finish, err := e.beginOperation(ctx)
 	if err != nil {
+		e.diagnostics.failedAdmission("maintenance", time.Since(admissionStart), err)
 		return MaintenanceReport{}, err
 	}
 	defer finish()
@@ -1531,13 +1537,15 @@ func (e *DuckLakeEngine) RunMaintenance(ctx context.Context, now time.Time) (Mai
 }
 
 func (e *DuckLakeEngine) runMaintenanceExclusive(ctx context.Context, nowUTC time.Time) (report MaintenanceReport, backupTmpPath string, retErr error) {
+	admissionStart := time.Now()
 	release, err := e.beginExclusive(ctx)
+	admissionWait := time.Since(admissionStart)
 	if err != nil {
-		e.diagnostics.failedAdmission("maintenance", 0, err)
+		e.diagnostics.failedAdmission("maintenance", admissionWait, err)
 		return MaintenanceReport{}, "", err
 	}
 	started := time.Now()
-	e.diagnostics.acquired("maintenance", 0)
+	e.diagnostics.acquired("maintenance", admissionWait)
 	defer func() {
 		e.diagnostics.finished("maintenance", time.Since(started), retErr)
 		release()
