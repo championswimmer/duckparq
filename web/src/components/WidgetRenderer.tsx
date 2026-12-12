@@ -29,12 +29,18 @@ export function WidgetRenderer({ input, range, tags, revision = 0, actions, onSe
   const [retry, setRetry] = useState(0);
   const [noServices, setNoServices] = useState(false);
   const requestSeq = useRef(0);
+  const previousRequest = useRef<{ revision: number; retry: number } | null>(null);
   const tagKey = JSON.stringify(tags);
   const inputKey = JSON.stringify(input);
 
   useEffect(() => {
     const controller = new AbortController();
     const sequence = ++requestSeq.current;
+    const force =
+      previousRequest.current !== null &&
+      (previousRequest.current.revision !== revision ||
+        previousRequest.current.retry !== retry);
+    previousRequest.current = { revision, retry };
     setLoading(true);
     setError("");
     setNoServices(false);
@@ -47,7 +53,7 @@ export function WidgetRenderer({ input, range, tags, revision = 0, actions, onSe
         try {
           const params = new URLSearchParams();
           for (const [axis, value] of Object.entries(tags)) params.append("tag", `${axis}:${value}`);
-          void fetchServices(params, controller.signal)
+          void fetchServices(params, controller.signal, { force })
             .then((services) => {
               if (!controller.signal.aborted && sequence === requestSeq.current) {
                 setNoServices(services.length === 0);

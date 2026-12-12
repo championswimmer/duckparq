@@ -84,4 +84,41 @@ describe("WidgetRenderer service diagnostics", () => {
     });
     expect(screen.queryByText("99")).toBeNull();
   });
+
+  it("forces fresh diagnostics on dashboard refresh and still shares identical widgets", async () => {
+    let serviceRequests = 0;
+    const serviceResolvers: Array<(value: Response) => void> = [];
+    vi.stubGlobal("fetch", vi.fn((url: RequestInfo | URL) => {
+      if (String(url) === "/api/v1/query") {
+        return Promise.resolve(jsonResponse({ value: null, previous: null, delta: null }));
+      }
+      if (String(url).startsWith("/api/v1/services")) {
+        serviceRequests += 1;
+        return new Promise<Response>((resolve) => { serviceResolvers.push(resolve); });
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`));
+    }));
+    const common = { input, range: "1h" as const, tags: { project: "one" }, onServices: vi.fn() };
+    const view = render(
+      <>
+        <WidgetRenderer {...common} />
+        <WidgetRenderer {...common} input={{ ...input, title: "Other requests" }} />
+      </>,
+    );
+    await waitFor(() => expect(serviceRequests).toBe(1));
+    await act(async () => serviceResolvers[0](jsonResponse({
+      serviceDetails: [{ name: "first", lastSeen: null, tags: { project: "one" } }],
+    })));
+    expect(await screen.findAllByText("No data in this range")).toHaveLength(2);
+
+    view.rerender(
+      <>
+        <WidgetRenderer {...common} revision={1} />
+        <WidgetRenderer {...common} input={{ ...input, title: "Other requests" }} revision={1} />
+      </>,
+    );
+    await waitFor(() => expect(serviceRequests).toBe(2));
+    await act(async () => serviceResolvers[1](jsonResponse({ serviceDetails: [] })));
+    expect(await screen.findAllByText("No services match these tags")).toHaveLength(2);
+  });
 });

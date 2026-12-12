@@ -26,6 +26,27 @@ describe("service lookup coalescing", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("expires settled entries so a repeat visit observes fresh telemetry", async () => {
+    let now = 1_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => Promise.resolve(response([{ name: "first" }])))
+      .mockImplementationOnce(() => Promise.resolve(response([{ name: "fresh" }])));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await expect(fetchServices(new URLSearchParams())).resolves.toEqual([{ name: "first" }]);
+      now += 29_999;
+      await expect(fetchServices(new URLSearchParams())).resolves.toEqual([{ name: "first" }]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      now += 1;
+      await expect(fetchServices(new URLSearchParams())).resolves.toEqual([{ name: "fresh" }]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it("does not abort a shared lookup until its final subscriber leaves", async () => {
     let resolve!: (value: Response) => void;
     const captured = { signal: null as AbortSignal | null };

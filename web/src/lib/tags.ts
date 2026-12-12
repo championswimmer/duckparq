@@ -22,7 +22,8 @@ interface ServiceRequest {
 
 let serviceRequestEpoch = 0;
 let nextSubscriber = 0;
-const serviceCache = new Map<string, ServiceDetail[]>();
+const SERVICE_CACHE_TTL_MS = 30_000;
+const serviceCache = new Map<string, { services: ServiceDetail[]; settledAt: number }>();
 const serviceRequests = new Map<string, ServiceRequest>();
 
 function abortError() {
@@ -64,7 +65,7 @@ function settleServiceRequest(request: ServiceRequest, services?: ServiceDetail[
   if (active) serviceRequests.delete(request.key);
   const current = active && request.epoch === serviceRequestEpoch;
   if (services && current) {
-    serviceCache.set(request.key, services);
+    serviceCache.set(request.key, { services, settledAt: Date.now() });
     while (serviceCache.size > 32) {
       const oldest = serviceCache.keys().next().value;
       if (oldest === undefined) break;
@@ -117,12 +118,16 @@ export function fetchServices(
   if (force) serviceCache.delete(key);
   if (activeRequest) return subscribeToServiceRequest(activeRequest, signal);
   if (!force && serviceCache.has(key)) {
+    const cached = serviceCache.get(key)!;
+    if (Date.now() - cached.settledAt >= SERVICE_CACHE_TTL_MS) {
+      serviceCache.delete(key);
+      return subscribeToServiceRequest(startServiceRequest(key), signal);
+    }
     const epoch = serviceRequestEpoch;
-    const services = serviceCache.get(key)!;
     return new Promise<ServiceDetail[]>((resolve, reject) => {
       queueMicrotask(() => {
         if (signal?.aborted || epoch !== serviceRequestEpoch) reject(abortError());
-        else resolve(services);
+        else resolve(cached.services);
       });
     });
   }
