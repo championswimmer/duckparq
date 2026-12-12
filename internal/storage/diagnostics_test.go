@@ -14,8 +14,9 @@ import (
 
 func TestServiceLastSeenReportsAdmissionCancellationWithoutSQL(t *testing.T) {
 	engine, err := NewDuckLakeEngine(DuckLakeOptions{
-		CatalogPath: filepath.Join(t.TempDir(), "catalog.ducklake"),
-		DataPath:    filepath.Join(t.TempDir(), "data"),
+		CatalogPath:        filepath.Join(t.TempDir(), "catalog.ducklake"),
+		DataPath:           filepath.Join(t.TempDir(), "data"),
+		MaxConcurrentReads: 1,
 	})
 	if err != nil {
 		t.Fatalf("NewDuckLakeEngine: %v", err)
@@ -32,7 +33,10 @@ func TestServiceLastSeenReportsAdmissionCancellationWithoutSQL(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(diagnostics.WithTrace(t.Context(), trace))
 
-	engine.mu.Lock()
+	block, err := engine.admission.acquireRead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	result := make(chan error, 1)
 	go func() {
 		_, err := engine.ServiceLastSeen(ctx, QueryParams{})
@@ -42,7 +46,7 @@ func TestServiceLastSeenReportsAdmissionCancellationWithoutSQL(t *testing.T) {
 	<-admitted
 	cancel()
 	err = <-result
-	engine.mu.Unlock()
+	block()
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("ServiceLastSeen error = %v, want context canceled", err)
 	}

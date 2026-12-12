@@ -26,6 +26,8 @@ func widgetError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		writeError(w, http.StatusGatewayTimeout, "query timed out")
+	case errors.Is(err, context.Canceled):
+		writeError(w, http.StatusServiceUnavailable, "query canceled")
 	case errors.Is(err, storage.ErrQueryRowLimit):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	default:

@@ -1,0 +1,470 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/championswimmer/duckparq/internal/config"
+	"github.com/championswimmer/duckparq/internal/ingest"
+)
+
+func waitForAdmission(t *testing.T, admission *lakeAdmission, predicate func() bool) {
+	t.Helper()
+	deadline := time.NewTimer(time.Second)
+	defer deadline.Stop()
+	for {
+		admission.mu.Lock()
+		ready := predicate()
+		changed := admission.changed
+		admission.mu.Unlock()
+		if ready {
+			return
+		}
+		select {
+		case <-changed:
+		case <-deadline.C:
+			t.Fatal("timed out waiting for admission state")
+		}
+	}
+}
+
+func TestBoundedReadDoesNotWaitForOtherRead(t *testing.T) {
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        ":memory:",
+		MaxConcurrentReads: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	paused, err := engine.admission.acquireRead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer paused()
+
+	result := make(chan error, 1)
+	go func() {
+		_, err := engine.ServiceLastSeen(t.Context(), QueryParams{})
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("short read with paused read: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("short read did not finish while the first read remained paused")
+	}
+}
+
+func TestCanceledQueuedReadReturnsWithoutReleasingBlocker(t *testing.T) {
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        ":memory:",
+		MaxConcurrentReads: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	paused, err := engine.admission.acquireRead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer paused()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	result := make(chan error, 1)
+	go func() {
+		_, err := engine.ServiceLastSeen(ctx, QueryParams{})
+		result <- err
+	}()
+	waitForAdmission(t, engine.admission, func() bool {
+		return engine.admission.waitingReaders == 1
+	})
+	cancel()
+
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("queued read error = %v, want context canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("canceled queued read waited for the blocker")
+	}
+}
+
+func verifyInitializedConnection(t *testing.T, conn *sql.Conn, withSecret bool) {
+	t.Helper()
+	var loaded int
+	if err := conn.QueryRowContext(t.Context(), `
+		SELECT count(*) FROM duckdb_extensions()
+		WHERE extension_name IN ('ducklake', 'httpfs') AND loaded`).Scan(&loaded); err != nil {
+		t.Fatal(err)
+	}
+	wantLoaded := 1
+	if withSecret {
+		wantLoaded = 2
+	}
+	if loaded != wantLoaded {
+		t.Fatalf("loaded extensions = %d, want %d", loaded, wantLoaded)
+	}
+	var attached int
+	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM duckdb_databases() WHERE database_name = 'lake'").Scan(&attached); err != nil {
+		t.Fatal(err)
+	}
+	if attached != 1 {
+		t.Fatalf("lake attachments = %d, want 1", attached)
+	}
+	if withSecret {
+		var secrets int
+		if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM duckdb_secrets() WHERE name = 'duckparq_s3'").Scan(&secrets); err != nil {
+			t.Fatal(err)
+		}
+		if secrets != 1 {
+			t.Fatalf("S3 secrets = %d, want 1", secrets)
+		}
+	}
+}
+
+func TestEveryPhysicalConnectionIsInitializedAndReconnects(t *testing.T) {
+	dir := t.TempDir()
+	catalogPath := filepath.Join(dir, "catalog.ducklake")
+	dataPath := filepath.Join(dir, "data")
+	if err := os.MkdirAll(dataPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	secretSQL, err := BuildS3SecretSQL(config.S3Config{
+		Endpoint:        "http://127.0.0.1:9000",
+		AccessKeyID:     "test",
+		SecretAccessKey: "test",
+		Region:          "auto",
+		ForcePathStyle:  true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attachSQL := "ATTACH 'ducklake:" + filepath.ToSlash(catalogPath) +
+		"' AS lake (DATA_PATH '" + filepath.ToSlash(dataPath) + "', DATA_INLINING_ROW_LIMIT 0)"
+	connector, err := newInitializingDuckDBConnector(duckDBConnectionSetup{
+		attachSQL: attachSQL,
+		secretSQL: secretSQL,
+		s3Ready:   true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := sql.OpenDB(connector)
+	db.SetMaxOpenConns(2)
+	db.SetMaxIdleConns(2)
+	t.Cleanup(func() { _ = db.Close() })
+
+	first, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifyInitializedConnection(t, first, true)
+	verifyInitializedConnection(t, second, true)
+	_ = first.Close()
+	_ = second.Close()
+
+	db.SetMaxIdleConns(0)
+	reconnected, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifyInitializedConnection(t, reconnected, true)
+	_ = reconnected.Close()
+}
+
+func TestFlushWaitsForReadAndWriterHasPriority(t *testing.T) {
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        ":memory:",
+		MaxConcurrentReads: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	paused, err := engine.admission.acquireRead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	flushDone := make(chan error, 1)
+	go func() {
+		flushDone <- engine.FlushBatch(t.Context(), ingest.Batch{
+			Logs: []ingest.LogRecord{{Timestamp: time.Now().UTC(), ServiceName: "api", Body: "hello"}},
+		})
+	}()
+	waitForAdmission(t, engine.admission, func() bool {
+		return engine.admission.waitingWriters == 1
+	})
+
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	_, readErr := engine.QueryLogs(ctx, QueryParams{})
+	cancel()
+	if !errors.Is(readErr, context.DeadlineExceeded) {
+		t.Fatalf("read bypassed waiting writer: %v", readErr)
+	}
+	select {
+	case err := <-flushDone:
+		t.Fatalf("flush completed while read was active: %v", err)
+	default:
+	}
+
+	paused()
+	if err := <-flushDone; err != nil {
+		t.Fatalf("FlushBatch: %v", err)
+	}
+	logs, err := engine.QueryLogs(t.Context(), QueryParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(logs) != 1 || logs[0].Body != "hello" {
+		t.Fatalf("flushed logs = %+v", logs)
+	}
+}
+
+func TestConcurrentWritesSerializeLogSequences(t *testing.T) {
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        ":memory:",
+		MaxConcurrentReads: 4,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	const writers = 12
+	start := make(chan struct{})
+	errs := make(chan error, writers)
+	var wg sync.WaitGroup
+	for i := 0; i < writers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			errs <- engine.InsertLogs(t.Context(), []ingest.LogRecord{{
+				Timestamp:   time.Now().UTC(),
+				ServiceName: "api",
+				Body:        fmt.Sprintf("log-%d", i),
+			}})
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	logs, err := engine.QueryLogs(t.Context(), QueryParams{Limit: writers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(logs) != writers {
+		t.Fatalf("written logs = %d, want %d", len(logs), writers)
+	}
+	seen := make(map[uint64]bool, writers)
+	for _, log := range logs {
+		if log.Sequence == 0 || log.Sequence > writers || seen[log.Sequence] {
+			t.Fatalf("invalid or duplicate log sequence %d in %+v", log.Sequence, logs)
+		}
+		seen[log.Sequence] = true
+	}
+}
+
+func TestMaintenanceBlocksNewWorkAndShutdownDrains(t *testing.T) {
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        ":memory:",
+		MaxConcurrentReads: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	paused, err := engine.admission.acquireRead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	maintenanceDone := make(chan error, 1)
+	go func() {
+		_, err := engine.RunMaintenance(t.Context(), time.Now())
+		maintenanceDone <- err
+	}()
+	waitForAdmission(t, engine.admission, func() bool {
+		return engine.admission.waitingExclusives == 1
+	})
+
+	queuedCtx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	_, err = engine.ServiceLastSeen(queuedCtx, QueryParams{})
+	cancel()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("read during maintenance queue = %v, want deadline", err)
+	}
+	paused()
+	if err := <-maintenanceDone; err != nil {
+		t.Fatalf("RunMaintenance: %v", err)
+	}
+
+	paused, err = engine.admission.acquireRead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeDone := make(chan error, 1)
+	go func() {
+		closeDone <- engine.Close()
+	}()
+	waitForAdmission(t, engine.admission, func() bool {
+		return engine.admission.closing
+	})
+	if _, err := engine.ServiceLastSeen(t.Context(), QueryParams{}); !errors.Is(err, errEngineClosed) {
+		t.Fatalf("read after close began = %v, want engine closed", err)
+	}
+	select {
+	case err := <-closeDone:
+		t.Fatalf("Close completed before active read drained: %v", err)
+	default:
+	}
+	paused()
+	if err := <-closeDone; err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}
+
+type blockingObjectStore struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (s *blockingObjectStore) PutObject(ctx context.Context, _ string, _ io.Reader, _ int64) error {
+	s.once.Do(func() { close(s.started) })
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.release:
+		return nil
+	}
+}
+
+func (s *blockingObjectStore) GetObject(context.Context, string) (io.ReadCloser, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (s *blockingObjectStore) ListObjects(context.Context, string) ([]ObjectInfo, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (s *blockingObjectStore) DeleteObject(context.Context, string) error {
+	return errors.New("not implemented")
+}
+
+func TestCatalogBackupUploadIsOutsideLifecycleExclusion(t *testing.T) {
+	dir := t.TempDir()
+	store := &blockingObjectStore{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        filepath.Join(dir, "catalog.ducklake"),
+		DataPath:           filepath.Join(dir, "data"),
+		MaxConcurrentReads: 2,
+		CatalogBackupStore: store,
+		CatalogBackupKey:   "catalog.ducklake",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	conns := make([]*sql.Conn, 0, 2)
+	for range 2 {
+		conn, err := engine.db.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns = append(conns, conn)
+	}
+	for _, conn := range conns {
+		_ = conn.Close()
+	}
+
+	maintenanceDone := make(chan error, 1)
+	go func() {
+		_, err := engine.RunMaintenance(t.Context(), time.Now())
+		maintenanceDone <- err
+	}()
+	select {
+	case <-store.started:
+	case <-time.After(time.Second):
+		t.Fatal("catalog backup upload did not start")
+	}
+
+	engine.db.SetMaxIdleConns(0)
+	readDone := make(chan error, 1)
+	go func() {
+		_, err := engine.ServiceLastSeen(t.Context(), QueryParams{})
+		readDone <- err
+	}()
+	select {
+	case err := <-readDone:
+		if err != nil {
+			t.Fatalf("read during backup upload: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("backup upload retained lifecycle exclusion")
+	}
+	close(store.release)
+	if err := <-maintenanceDone; err != nil {
+		t.Fatalf("RunMaintenance: %v", err)
+	}
+}
+
+func BenchmarkDuckLakeConcurrentReadCapacity(b *testing.B) {
+	for _, readers := range []int{1, 2, 4} {
+		b.Run(fmt.Sprintf("readers-%d", readers), func(b *testing.B) {
+			engine, err := NewDuckLakeEngine(DuckLakeOptions{
+				CatalogPath:        ":memory:",
+				MaxConcurrentReads: readers,
+			})
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.Cleanup(func() { _ = engine.Close() })
+			b.ReportAllocs()
+			b.ResetTimer()
+			b.RunParallel(func(pb *testing.PB) {
+				for pb.Next() {
+					var value int64
+					err := engine.widgetRead(context.Background(), `
+						SELECT sum(i % 17) FROM range(250000) AS sample(i)`,
+						nil, func(rows *sql.Rows) error {
+							return rows.Scan(&value)
+						})
+					if err != nil {
+						b.Error(err)
+						return
+					}
+				}
+			})
+		})
+	}
+}

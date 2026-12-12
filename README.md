@@ -132,6 +132,7 @@ See [docs/mcp.md](docs/mcp.md) for Codex and agy setup, the stdio proxy (`duckpa
 | `DUCKPARQ_DUCKLAKE_CATALOG_PATH` | `<dir(DUCKPARQ_DB_PATH)>/catalog.ducklake` | Embedded DuckLake metadata catalog path (`:memory:` when `DUCKPARQ_DB_PATH=:memory:`) |
 | `DUCKPARQ_DUCKLAKE_DATA_PATH` | `<dir(catalogPath)>/ducklake_data` | Local Parquet data directory when S3 is unconfigured (S3 uses `s3://<bucket>/<prefix>/`) |
 | `DUCKPARQ_DUCKDB_EXTENSION_DIR` | `""` (`/app/extensions` in Docker) | Pre-installed DuckDB `httpfs` + `ducklake` extension directory |
+| `DUCKPARQ_DUCKDB_READ_CONCURRENCY` | `2` | Maximum concurrent DuckLake reads (bounded to 8); writers remain serialized and exclusive with reads |
 | `DUCKPARQ_AUTH_DB_PATH` | `<dir(DUCKPARQ_DB_PATH)>/duckparq_auth.db` | Embedded SQLite path for salted password hashes and sessions |
 | `DUCKPARQ_ADMIN_PASSWORD` | `""` | Optional initial admin password (insecure plaintext env var; leave unset for recommended Trust-on-First-Use UI setup) |
 | `DUCKPARQ_SESSION_TTL` | `168h` (`7d`) | Admin session cookie lifetime |

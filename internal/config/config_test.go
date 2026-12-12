@@ -14,6 +14,7 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	t.Setenv("DUCKPARQ_DUCKLAKE_CATALOG_PATH", "")
 	t.Setenv("DUCKPARQ_DUCKLAKE_DATA_PATH", "")
 	t.Setenv("DUCKPARQ_DUCKDB_EXTENSION_DIR", "")
+	t.Setenv("DUCKPARQ_DUCKDB_READ_CONCURRENCY", "")
 	t.Setenv("DUCKPARQ_AUTH_DB_PATH", "")
 	t.Setenv("DUCKPARQ_ADMIN_PASSWORD", "")
 	t.Setenv("DUCKPARQ_SESSION_TTL", "")
@@ -41,6 +42,9 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	}
 	if cfg.DuckDBExtensionDir != "" {
 		t.Fatalf("expected empty DuckDBExtensionDir, got %q", cfg.DuckDBExtensionDir)
+	}
+	if cfg.DuckDBReadConcurrency != 2 {
+		t.Fatalf("expected 2 DuckDB read connections, got %d", cfg.DuckDBReadConcurrency)
 	}
 	if cfg.AdminPassword != "" {
 		t.Fatalf("expected empty AdminPassword, got %q", cfg.AdminPassword)
@@ -129,6 +133,7 @@ func TestLoadFromEnvDuckLakePathsAndFlushInterval(t *testing.T) {
 		t.Setenv("DUCKPARQ_DUCKLAKE_CATALOG_PATH", "/var/lib/duckparq/meta.ducklake")
 		t.Setenv("DUCKPARQ_DUCKLAKE_DATA_PATH", "/mnt/parquet")
 		t.Setenv("DUCKPARQ_DUCKDB_EXTENSION_DIR", "/app/extensions")
+		t.Setenv("DUCKPARQ_DUCKDB_READ_CONCURRENCY", "4")
 		t.Setenv("DUCKPARQ_FLUSH_INTERVAL", "5s")
 		cfg := LoadFromEnv()
 		if cfg.DuckLakeCatalogPath != "/var/lib/duckparq/meta.ducklake" {
@@ -139,6 +144,9 @@ func TestLoadFromEnvDuckLakePathsAndFlushInterval(t *testing.T) {
 		}
 		if cfg.DuckDBExtensionDir != "/app/extensions" {
 			t.Fatalf("DuckDBExtensionDir = %q", cfg.DuckDBExtensionDir)
+		}
+		if cfg.DuckDBReadConcurrency != 4 {
+			t.Fatalf("DuckDBReadConcurrency = %d, want 4", cfg.DuckDBReadConcurrency)
 		}
 		if cfg.FlushInterval != 5*time.Second {
 			t.Fatalf("FlushInterval = %v, want 5s", cfg.FlushInterval)

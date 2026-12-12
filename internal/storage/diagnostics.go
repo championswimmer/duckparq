@@ -120,25 +120,38 @@ type operationLease struct {
 	engine    *DuckLakeEngine
 	operation string
 	acquired  time.Time
+	release   func()
 	once      sync.Once
 }
 
 func (l *operationLease) finish(err error) {
 	l.once.Do(func() {
 		held := time.Since(l.acquired)
-		l.engine.mu.Unlock()
+		l.release()
 		l.engine.diagnostics.finished(l.operation, held, err)
 	})
 }
 
 func (e *DuckLakeEngine) acquireOperation(ctx context.Context, operation string) (*operationLease, error) {
 	start := time.Now()
-	if err := e.mu.lockContext(ctx); err != nil {
+	var release func()
+	var err error
+	switch operation {
+	case "flush":
+		release, err = e.beginWrite(ctx)
+	case "service_discovery":
+		_, release, err = e.beginRead(ctx)
+	case "maintenance":
+		release, err = e.beginExclusive(ctx)
+	default:
+		release, err = e.beginExclusive(ctx)
+	}
+	if err != nil {
 		e.diagnostics.failedAdmission(operation, time.Since(start), err)
 		return nil, err
 	}
 	e.diagnostics.acquired(operation, time.Since(start))
-	return &operationLease{engine: e, operation: operation, acquired: time.Now()}, nil
+	return &operationLease{engine: e, operation: operation, acquired: time.Now(), release: release}, nil
 }
 
 func (e *DuckLakeEngine) PoolStats() diagnostics.PoolSnapshot {

@@ -11,21 +11,22 @@ import (
 // Config holds runtime configuration for the duckparq server, ingest buffer,
 // embedded DuckLake storage, authentication store, and S3-compatible object storage.
 type Config struct {
-	HTTPAddr            string
-	StaticDir           string
-	DuckDBPath          string
-	DuckLakeCatalogPath string
-	DuckLakeDataPath    string
-	DuckDBExtensionDir  string
-	AuthDBPath          string
-	AdminPassword       string
-	SessionTTL          time.Duration
-	FlushInterval       time.Duration
-	FlushMaxBatch       int
-	BufferMaxRecords    int
-	CORSAllowedOrigins  []string
-	Retention           time.Duration
-	S3                  S3Config
+	HTTPAddr              string
+	StaticDir             string
+	DuckDBPath            string
+	DuckLakeCatalogPath   string
+	DuckLakeDataPath      string
+	DuckDBExtensionDir    string
+	DuckDBReadConcurrency int
+	AuthDBPath            string
+	AdminPassword         string
+	SessionTTL            time.Duration
+	FlushInterval         time.Duration
+	FlushMaxBatch         int
+	BufferMaxRecords      int
+	CORSAllowedOrigins    []string
+	Retention             time.Duration
+	S3                    S3Config
 }
 
 // S3Config configures an S3-compatible object store (Tigris, R2, S3, or MinIO).
@@ -82,20 +83,21 @@ func LoadFromEnv() Config {
 	}
 
 	return Config{
-		HTTPAddr:            httpAddr,
-		StaticDir:           firstEnvDefault("./web/dist", "DUCKPARQ_STATIC_DIR"),
-		DuckDBPath:          duckDBPath,
-		DuckLakeCatalogPath: catalogPath,
-		DuckLakeDataPath:    dataPath,
-		DuckDBExtensionDir:  firstEnv("DUCKPARQ_DUCKDB_EXTENSION_DIR"),
-		AuthDBPath:          authDBPath,
-		AdminPassword:       adminPassword,
-		SessionTTL:          envDuration("DUCKPARQ_SESSION_TTL", 7*24*time.Hour),
-		FlushInterval:       envDuration("DUCKPARQ_FLUSH_INTERVAL", time.Minute),
-		FlushMaxBatch:       envInt("DUCKPARQ_FLUSH_MAX_BATCH", 5000),
-		BufferMaxRecords:    envInt("DUCKPARQ_BUFFER_MAX_RECORDS", 100000),
-		CORSAllowedOrigins:  loadCORSAllowedOrigins(),
-		Retention:           envNonNegativeDuration("DUCKPARQ_RETENTION", 720*time.Hour),
+		HTTPAddr:              httpAddr,
+		StaticDir:             firstEnvDefault("./web/dist", "DUCKPARQ_STATIC_DIR"),
+		DuckDBPath:            duckDBPath,
+		DuckLakeCatalogPath:   catalogPath,
+		DuckLakeDataPath:      dataPath,
+		DuckDBExtensionDir:    firstEnv("DUCKPARQ_DUCKDB_EXTENSION_DIR"),
+		DuckDBReadConcurrency: envInt("DUCKPARQ_DUCKDB_READ_CONCURRENCY", 2),
+		AuthDBPath:            authDBPath,
+		AdminPassword:         adminPassword,
+		SessionTTL:            envDuration("DUCKPARQ_SESSION_TTL", 7*24*time.Hour),
+		FlushInterval:         envDuration("DUCKPARQ_FLUSH_INTERVAL", time.Minute),
+		FlushMaxBatch:         envInt("DUCKPARQ_FLUSH_MAX_BATCH", 5000),
+		BufferMaxRecords:      envInt("DUCKPARQ_BUFFER_MAX_RECORDS", 100000),
+		CORSAllowedOrigins:    loadCORSAllowedOrigins(),
+		Retention:             envNonNegativeDuration("DUCKPARQ_RETENTION", 720*time.Hour),
 		S3: S3Config{
 			Endpoint:        firstEnv("DUCKPARQ_S3_ENDPOINT", "AWS_ENDPOINT_URL", "ENDPOINT"),
 			Bucket:          firstEnv("DUCKPARQ_S3_BUCKET", "AWS_S3_BUCKET", "BUCKET"),

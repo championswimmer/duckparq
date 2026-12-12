@@ -1,7 +1,9 @@
 package query
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -47,7 +49,6 @@ func TestHandleServicesRecordsAllStages(t *testing.T) {
 			t.Fatalf("%s timing = %+v", stage, stages[stage])
 		}
 	}
-
 }
 
 func TestAPIStatsReportsPoolsAndStorageDiagnostics(t *testing.T) {
@@ -94,6 +95,20 @@ func TestAPIStatsReportsPoolsAndStorageDiagnostics(t *testing.T) {
 	mustUnmarshal(t, health.Body.Bytes(), &healthBody)
 	if _, exposed := healthBody["pools"]; exposed {
 		t.Fatalf("unauthenticated health exposed pool diagnostics: %+v", healthBody)
+	}
+}
+
+func TestStorageReadErrorDistinguishesTimeout(t *testing.T) {
+	rec := httptest.NewRecorder()
+	storageReadError(rec, context.DeadlineExceeded)
+	if rec.Code != http.StatusGatewayTimeout {
+		t.Fatalf("timeout status = %d, want %d", rec.Code, http.StatusGatewayTimeout)
+	}
+
+	rec = httptest.NewRecorder()
+	storageReadError(rec, errors.New("internal failure"))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("internal status = %d, want %d", rec.Code, http.StatusInternalServerError)
 	}
 }
 
