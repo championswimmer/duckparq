@@ -19,8 +19,9 @@ type OperationDiagnostics struct {
 }
 
 type EngineDiagnostics struct {
-	Pool       diagnostics.PoolSnapshot        `json:"pool"`
-	Operations map[string]OperationDiagnostics `json:"operations"`
+	Pool         diagnostics.PoolSnapshot        `json:"pool"`
+	Operations   map[string]OperationDiagnostics `json:"operations"`
+	ServiceIndex ServiceIndexDiagnostics         `json:"service_index"`
 }
 
 type operationTotals struct {
@@ -88,6 +89,11 @@ func (s *engineDiagnosticState) recordOutcome(operation string, err error) {
 		t.cancellations++
 	}
 	s.mu.Unlock()
+}
+
+func (s *engineDiagnosticState) fastOperation(operation string) {
+	s.acquired(operation, 0)
+	s.finished(operation, 0, nil)
 }
 
 func (s *engineDiagnosticState) operationLocked(operation string) *operationTotals {
@@ -166,7 +172,8 @@ func (e *DuckLakeEngine) PoolStats() diagnostics.PoolSnapshot {
 
 func (e *DuckLakeEngine) Diagnostics() EngineDiagnostics {
 	return EngineDiagnostics{
-		Pool:       e.PoolStats(),
-		Operations: e.diagnostics.snapshot(),
+		Pool:         e.PoolStats(),
+		Operations:   e.diagnostics.snapshot(),
+		ServiceIndex: e.serviceIndex.diagnostics(),
 	}
 }

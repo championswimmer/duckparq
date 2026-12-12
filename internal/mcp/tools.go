@@ -227,10 +227,11 @@ const (
 type noInput struct{}
 
 type listServicesInput struct {
-	Since string   `json:"since,omitempty" jsonschema:"Relative window ending now: a duration such as 30m, 6h, 7d. Default 1h. Services that sent nothing in the window are not listed, so use a longer window (for example 7d) to see quiet services."`
-	Start Instant  `json:"start,omitempty" jsonschema:"Window start in UTC: RFC3339 or Unix seconds. Inclusive."`
-	End   Instant  `json:"end,omitempty" jsonschema:"Window end in UTC: RFC3339 or Unix seconds. Defaults to now."`
-	Tags  []string `json:"tags,omitempty" jsonschema:"Global service-tag filters, each 'axis:value'; several are ANDed."`
+	Since   string   `json:"since,omitempty" jsonschema:"Relative window ending now: a duration such as 30m, 6h, 7d. Default 1h. Services that sent nothing in the window are not listed, so use a longer window (for example 7d) to see quiet services."`
+	Start   Instant  `json:"start,omitempty" jsonschema:"Window start in UTC: RFC3339 or Unix seconds. Inclusive."`
+	End     Instant  `json:"end,omitempty" jsonschema:"Window end in UTC: RFC3339 or Unix seconds. Defaults to now."`
+	Tags    []string `json:"tags,omitempty" jsonschema:"Global service-tag filters, each 'axis:value'; several are ANDed."`
+	AllTime bool     `json:"all_time,omitempty" jsonschema:"Return all retained services using the catalog-backed last-seen index. Cannot be combined with since, start or end."`
 }
 
 type discoverMetricsInput struct {
@@ -348,14 +349,22 @@ var toolServices = toolDef[listServicesInput]{
 	name:  "list_services",
 	title: "List services",
 	description: "List the services (service.name values) that reported telemetry in a time window, with last-seen time and global tags. " +
-		"Returns data.services (sorted names) and data.serviceDetails [{name, lastSeen (UTC), tags}]. Default window is the last 1h; widen with since=\"7d\" to include quiet services. " +
+		"Returns data.services (sorted names) and data.serviceDetails [{name, lastSeen (UTC), tags}]. Default window is the last 1h; widen with since=\"7d\" or use all_time=true for all retained services. " +
 		"Typical first step: list_services -> discover_metrics(service=...) -> query_metrics, or search_logs(service=...).",
 	shape: shape{primary: "services", secondary: []string{"serviceDetails"}},
 	build: func(tk *toolkit, in listServicesInput) (call, error) {
 		q := url.Values{}
-		w, err := tk.windowQuery(q, in.Since, in.Start, in.End)
-		if err != nil {
-			return call{}, err
+		var w *resolvedWindow
+		if in.AllTime {
+			if strings.TrimSpace(in.Since) != "" || in.Start != "" || in.End != "" {
+				return call{}, errors.New("all_time cannot be combined with since, start or end")
+			}
+		} else {
+			var err error
+			w, err = tk.windowQuery(q, in.Since, in.Start, in.End)
+			if err != nil {
+				return call{}, err
+			}
 		}
 		addTags(q, in.Tags)
 		return call{req: get(pathServices, q), win: w}, nil

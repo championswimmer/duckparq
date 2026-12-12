@@ -48,6 +48,24 @@ The Go server requires a named ingest key (`dpq_`) for both direct HTTP requests
   - Because `catalog.ducklake` tracks every active Parquet file path, partition boundary, and column min/max metadata locally, time-range and service queries resolve exact object keys from local metadata and issue **zero S3 `LIST` calls**. Only matching day Parquet files are fetched via `GET` / byte-range requests.
 - **Provider Support**: Works identically with Railway Buckets (Tigris), Cloudflare R2, AWS S3, and local MinIO.
 
+### Durable service last-seen index
+
+Unbounded `GET /api/v1/services` reads a compact
+`catalog.ducklake.service-index.json` snapshot instead of scanning telemetry.
+The JSON is replaced atomically after a successful telemetry commit and records
+the current DuckLake catalog snapshot generation, so a crash between the
+telemetry and index writes is detected on reopen. A missing or stale snapshot
+is rebuilt asynchronously with one coalesced full scan; requests continue with
+the exact SQL result while it rebuilds. The index is a rebuildable cache, not
+the source of truth, and catalog restores therefore trigger a rebuild if the
+companion file is absent. Retention invalidates it before deletion and rebuilds
+it before the maintenance catalog backup.
+
+Every successful flush merges only the batch maxima, including late and
+out-of-order arrivals. Exact service and tag selectors, tag-only services with
+null `lastSeen`, and bounded time queries retain the existing semantics. Any
+start or end bound continues to use the exact time-pruned SQL query.
+
 ## 4. Daily Maintenance & Catalog Backup (`RunMaintenance`)
 
 A background scheduler triggers `DuckLakeEngine.RunMaintenance` once daily (at `00:30 UTC` via `DefaultMaintenanceOffset = 30 * time.Minute`):
@@ -88,13 +106,16 @@ Authenticated `GET /api/v1/stats` includes cumulative `database/sql` pool
 counters for the metadata and DuckDB pools, split into `gauges` (open/in-use/idle)
 and cumulative counters. It also reports buffer flush totals
 and separate DuckLake flush, service-discovery and maintenance admission/lock
-ownership counters. Pool counters remain point-in-time/cumulative diagnostics;
+ownership counters, plus service-index validity, generation, size, rebuild
+counts and in-progress state. Pool counters remain point-in-time/cumulative diagnostics;
 they are not request duration estimates. The unauthenticated health endpoint
 does not expose these diagnostics.
 
 The reproducible mock-S3 benchmark uses 100 alternating-service, one-minute
 batches in one UTC day (300 Parquet objects), simulated network latency and a
-larger-history variant. It reports cold, warm, concurrent dashboard, and flush
+larger-history variant. Valid-index reopen and warm discovery perform zero
+telemetry GETs; bounded discovery still reads only the exact day objects. It
+reports cold, warm, concurrent dashboard, and flush
 samples, p50/p95, allocations, transferred bytes, total unique GET objects and
 LIST prefixes, and GET/HEAD/LIST/PUT/multipart request counts without embedding
 performance thresholds in CI. Benchmark-wide uniqueness is a total, not a

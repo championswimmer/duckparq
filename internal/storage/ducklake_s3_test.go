@@ -1188,4 +1188,14 @@ func TestDuckLakeS3MaintenanceAndCatalogBackupRestore(t *testing.T) {
 	if got := s3.listCalls.Load(); got != 0 {
 		t.Fatalf("restored queries issued %d S3 LIST calls, want 0", got)
 	}
+	waitForServiceIndex(t, restoredEngine)
+	t.Logf("restored catalog service index diagnostics: %+v", restoredEngine.Diagnostics().ServiceIndex)
+	s3.resetCounters()
+	afterRebuild, err := restoredEngine.Services(ctx)
+	if err != nil || !reflect.DeepEqual(afterRebuild, []string{"active-svc"}) {
+		t.Fatalf("rebuilt restored Services = (%v, %v), want [active-svc]", afterRebuild, err)
+	}
+	if got := s3.counters(); got.GET != 0 || got.LIST != 0 {
+		t.Fatalf("rebuilt restored service index touched S3: %+v", got)
+	}
 }

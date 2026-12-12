@@ -124,17 +124,23 @@ func TestMockS3ServiceDiscovery300ObjectFixture(t *testing.T) {
 	t.Logf("300-object cold counters: %+v", cold)
 
 	fixture.s3.resetCounters()
-	seen, err = engine.ServiceLastSeen(t.Context(), params)
+	release, err := engine.admission.acquireRead(t.Context())
 	if err != nil {
-		t.Fatalf("warm ServiceLastSeen: %v", err)
+		t.Fatal(err)
+	}
+	seen, err = engine.ServiceLastSeen(t.Context(), params)
+	release()
+	if err != nil {
+		t.Fatalf("unrelated-read ServiceLastSeen: %v", err)
 	}
 	if len(seen) != 2 {
 		t.Fatalf("warm services = %v", seen)
 	}
 	warm := fixture.s3.counters()
 	t.Logf("300-object warm counters: %+v", warm)
-	if cold.GET != fixtureObjects || cold.UniqueGET != fixtureObjects || cold.GETBytes == 0 {
-		t.Fatalf("cold fixture did not record object reads: %+v", cold)
+	t.Logf("300-object service index diagnostics: %+v", engine.Diagnostics().ServiceIndex)
+	if cold.GET != 0 || cold.UniqueGET != 0 || cold.GETBytes != 0 {
+		t.Fatalf("valid reopened index read telemetry objects: %+v", cold)
 	}
 	if warm.GET != 0 || warm.UniqueGET != 0 || warm.GETBytes != 0 || warm.LIST != 0 || cold.LIST != 0 {
 		t.Fatalf("unexpected fixture counters: cold=%+v warm=%+v", cold, warm)

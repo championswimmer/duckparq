@@ -1,0 +1,298 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/championswimmer/duckparq/internal/ingest"
+)
+
+func newLocalServiceIndexEngine(t *testing.T, retention time.Duration) (*DuckLakeEngine, string) {
+	t.Helper()
+	dir := t.TempDir()
+	catalog := filepath.Join(dir, "catalog.ducklake")
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath: catalog,
+		DataPath:    filepath.Join(dir, "data"),
+		Retention:   retention,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return engine, catalog
+}
+
+func waitForServiceIndex(t *testing.T, engine *DuckLakeEngine) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		diag := engine.Diagnostics().ServiceIndex
+		if diag.Valid && !diag.Rebuilding {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("service index did not become valid: %+v", engine.Diagnostics().ServiceIndex)
+}
+
+func TestServiceIndexIncrementalExactFiltersAndReopen(t *testing.T) {
+	engine, catalog := newLocalServiceIndexEngine(t, 0)
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	if err := engine.FlushBatch(t.Context(), ingest.Batch{
+		Spans: []ingest.Span{{
+			TraceID: "old", SpanID: "old", ServiceName: "alpha", Name: "op",
+			StartTime: now.Add(-time.Hour), EndTime: now, DurationMs: 1,
+		}},
+		Metrics: []ingest.MetricPoint{{
+			Name: "m", ServiceName: "beta", Timestamp: now.Add(-2 * time.Hour), Value: 1,
+		}},
+		Logs: []ingest.LogRecord{{
+			Timestamp: now, ServiceName: "alpha", Body: "latest",
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Late, out-of-order telemetry must merge maxima rather than use arrival order.
+	if err := engine.InsertMetrics(t.Context(), []ingest.MetricPoint{{
+		Name: "m", ServiceName: "alpha", Timestamp: now.Add(-30 * time.Minute), Value: 2,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.InsertLogs(t.Context(), []ingest.LogRecord{{
+		Timestamp: now.Add(-4 * time.Hour), ServiceName: "beta", Body: "late old",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	seen, err := engine.ServiceLastSeen(t.Context(), QueryParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !seen["alpha"].Equal(now.Truncate(time.Microsecond)) ||
+		!seen["beta"].Equal(now.Add(-2*time.Hour).Truncate(time.Microsecond)) {
+		t.Fatalf("incremental maxima = %v", seen)
+	}
+	filtered, err := engine.ServiceLastSeen(t.Context(), QueryParams{
+		Service: "alpha", TaggedServices: []string{"beta", "gamma"},
+	})
+	if err != nil || len(filtered) != 0 {
+		t.Fatalf("contradictory exact filters = %v, %v", filtered, err)
+	}
+	exact, err := engine.serviceLastSeenExact(t.Context(), QueryParams{})
+	if err != nil || !mapsEqualTimes(exact, seen) {
+		t.Fatalf("indexed/exact mismatch: indexed=%v exact=%v err=%v", seen, exact, err)
+	}
+
+	if err := engine.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath: catalog,
+		DataPath:    filepath.Join(filepath.Dir(catalog), "data"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	if got := reopened.Diagnostics().ServiceIndex; !got.Valid || got.Services != 2 {
+		t.Fatalf("reopened index = %+v", got)
+	}
+	// A valid snapshot never queues behind unrelated catalog work.
+	release, err := reopened.admission.acquireRead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := reopened.ServiceLastSeen(t.Context(), QueryParams{})
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		release()
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(100 * time.Millisecond):
+		release()
+		t.Fatal("valid index waited for lake lock")
+	}
+}
+
+func TestServiceIndexRollbackStaleRebuildAndEmptyTags(t *testing.T) {
+	engine, catalog := newLocalServiceIndexEngine(t, 0)
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	batch := ingest.Batch{Logs: []ingest.LogRecord{{
+		Timestamp: now, ServiceName: "committed", Body: "ok",
+	}}}
+	if err := engine.FlushBatch(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
+	generation := engine.Diagnostics().ServiceIndex.Generation
+
+	engine.serviceIndexHook = func() error { return errors.New("forced index update failure") }
+	err := engine.FlushBatch(t.Context(), ingest.Batch{Logs: []ingest.LogRecord{{
+		Timestamp: now.Add(time.Minute), ServiceName: "rolled-back", Body: "must roll back",
+	}}})
+	engine.serviceIndexHook = nil
+	if err == nil {
+		t.Fatal("forced batch flush unexpectedly succeeded")
+	}
+	if got := engine.Diagnostics().ServiceIndex.Generation; got != generation {
+		t.Fatalf("generation advanced after rollback: %d -> %d", generation, got)
+	}
+	rows, err := engine.QueryLogs(t.Context(), QueryParams{Service: "rolled-back"})
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("rolled-back telemetry = %v, %v", rows, err)
+	}
+
+	release, err := engine.admission.acquireRead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := engine.ServiceLastSeen(t.Context(), QueryParams{TaggedServices: []string{}})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		release()
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(100 * time.Millisecond):
+		release()
+		t.Fatal("empty tag match touched storage")
+	}
+
+	// Corrupt/missing durable state is invalid, but exact discovery remains usable.
+	if err := engine.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(catalog+".service-index.json", []byte(`{"version":1,"valid":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath: catalog,
+		DataPath:    filepath.Join(filepath.Dir(catalog), "data"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	if reopened.Diagnostics().ServiceIndex.Valid {
+		t.Fatal("corrupt index was accepted")
+	}
+	seen, err := reopened.ServiceLastSeen(t.Context(), QueryParams{})
+	if err != nil || len(seen) != 1 || seen["committed"].IsZero() {
+		t.Fatalf("exact fallback = %v, %v", seen, err)
+	}
+	waitForServiceIndex(t, reopened)
+	seen, err = reopened.ServiceLastSeen(t.Context(), QueryParams{})
+	if err != nil || len(seen) != 1 {
+		t.Fatalf("rebuilt index = %v, %v", seen, err)
+	}
+}
+
+func TestServiceIndexInterruptedRebuildAndMaintenance(t *testing.T) {
+	engine, catalog := newLocalServiceIndexEngine(t, 24*time.Hour)
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	if err := engine.FlushBatch(t.Context(), ingest.Batch{
+		Spans: []ingest.Span{
+			{TraceID: "old", SpanID: "old", ServiceName: "expired", Name: "old",
+				StartTime: now.Add(-48 * time.Hour), EndTime: now.Add(-48*time.Hour + time.Millisecond)},
+		},
+		Logs: []ingest.LogRecord{
+			{Timestamp: now, ServiceName: "active", Body: "keep"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := engine.invalidateServiceIndexLocked(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 8; i++ {
+		engine.startServiceIndexRebuild()
+	}
+	waitForServiceIndex(t, engine)
+	if got := engine.Diagnostics().ServiceIndex.Rebuilds; got != 1 {
+		t.Fatalf("concurrent rebuild starts = %d, want 1", got)
+	}
+	if err := engine.invalidateServiceIndexLocked(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := engine.rebuildServiceIndexLocked(canceled); err == nil {
+		t.Fatal("canceled rebuild unexpectedly succeeded")
+	}
+	if engine.Diagnostics().ServiceIndex.Valid {
+		t.Fatal("interrupted rebuild published a snapshot")
+	}
+
+	seen, err := engine.ServiceLastSeen(t.Context(), QueryParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := sortedKeys(seen)
+	if !slices.Equal(names, []string{"active", "expired"}) {
+		t.Fatalf("fallback before maintenance = %v", names)
+	}
+	if _, err := engine.RunMaintenance(t.Context(), now); err != nil {
+		t.Fatal(err)
+	}
+	seen, err = engine.ServiceLastSeen(t.Context(), QueryParams{})
+	if err != nil || !slices.Equal(sortedKeys(seen), []string{"active"}) {
+		t.Fatalf("post-maintenance index = %v, %v", seen, err)
+	}
+
+	if err := engine.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath: catalog,
+		DataPath:    filepath.Join(filepath.Dir(catalog), "data"),
+		Retention:   24 * time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	seen, err = reopened.ServiceLastSeen(t.Context(), QueryParams{})
+	if err != nil || !slices.Equal(sortedKeys(seen), []string{"active"}) {
+		t.Fatalf("reopened maintenance index = %v, %v", seen, err)
+	}
+}
+
+func mapsEqualTimes(a, b map[string]time.Time) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if !v.Equal(b[k]) {
+			return false
+		}
+	}
+	return true
+}
+
+func mapsKeys(m map[string]time.Time) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+func sortedKeys(m map[string]time.Time) []string {
+	out := mapsKeys(m)
+	slices.Sort(out)
+	return out
+}

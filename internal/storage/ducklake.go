@@ -83,6 +83,8 @@ type DuckLakeEngine struct {
 	diagnostics        engineDiagnosticState
 	appenderClose      func(context.Context, *duckdb.Appender) error
 	reattachCatalog    func(context.Context, *sql.Conn, string) error
+	serviceIndex       serviceLastSeenIndex
+	serviceIndexHook   func() error
 }
 
 // InstallDuckDBExtensions installs and verifies the httpfs and ducklake extensions
@@ -291,10 +293,20 @@ func NewDuckLakeEngine(opts DuckLakeOptions) (*DuckLakeEngine, error) {
 		diagnostics:        newEngineDiagnosticState(),
 	}
 
+	hadTelemetry, err := engine.telemetryTablesPresent(ctx)
+	if err != nil {
+		_ = engine.Close()
+		return nil, err
+	}
 	if err := engine.initSchema(ctx); err != nil {
 		_ = engine.Close()
 		return nil, err
 	}
+	if err := engine.initServiceLastSeenIndex(ctx, hadTelemetry); err != nil {
+		_ = engine.Close()
+		return nil, err
+	}
+	engine.startServiceIndexRebuild()
 	return engine, nil
 }
 
@@ -549,37 +561,47 @@ func (e *DuckLakeEngine) FlushBatch(ctx context.Context, batch ingest.Batch) (re
 	}
 	defer func() { _ = conn.Close() }()
 
-	return e.runTransaction(ctx, conn, func() error {
+	var indexCommit serviceIndexCommit
+	err = e.runTransaction(ctx, conn, func() error {
 		if err := e.appendSpansOnConn(ctx, conn, batch.Spans); err != nil {
 			return err
 		}
 		if err := e.appendMetricsOnConn(ctx, conn, batch.Metrics); err != nil {
 			return err
 		}
-		return e.appendLogsOnConn(ctx, conn, batch.Logs)
+		if err := e.appendLogsOnConn(ctx, conn, batch.Logs); err != nil {
+			return err
+		}
+		var err error
+		indexCommit, err = e.updateServiceIndexInTx(ctx, batch)
+		return err
 	})
+	if err == nil {
+		e.publishServiceIndexCommit(indexCommit)
+	}
+	return err
 }
 
 func (e *DuckLakeEngine) InsertSpans(ctx context.Context, spans []ingest.Span) error {
-	return e.insertWithConn(ctx, len(spans), func(conn *sql.Conn) error {
+	return e.insertWithConn(ctx, ingest.Batch{Spans: spans}, func(conn *sql.Conn) error {
 		return e.appendSpansOnConn(ctx, conn, spans)
 	})
 }
 
 func (e *DuckLakeEngine) InsertMetrics(ctx context.Context, metrics []ingest.MetricPoint) error {
-	return e.insertWithConn(ctx, len(metrics), func(conn *sql.Conn) error {
+	return e.insertWithConn(ctx, ingest.Batch{Metrics: metrics}, func(conn *sql.Conn) error {
 		return e.appendMetricsOnConn(ctx, conn, metrics)
 	})
 }
 
 func (e *DuckLakeEngine) InsertLogs(ctx context.Context, logs []ingest.LogRecord) error {
-	return e.insertWithConn(ctx, len(logs), func(conn *sql.Conn) error {
+	return e.insertWithConn(ctx, ingest.Batch{Logs: logs}, func(conn *sql.Conn) error {
 		return e.appendLogsOnConn(ctx, conn, logs)
 	})
 }
 
-func (e *DuckLakeEngine) insertWithConn(ctx context.Context, count int, fn func(*sql.Conn) error) error {
-	if count == 0 {
+func (e *DuckLakeEngine) insertWithConn(ctx context.Context, batch ingest.Batch, fn func(*sql.Conn) error) (retErr error) {
+	if batch.Total() == 0 {
 		return nil
 	}
 	release, err := e.beginWrite(ctx)
@@ -596,9 +618,19 @@ func (e *DuckLakeEngine) insertWithConn(ctx context.Context, count int, fn func(
 		return fmt.Errorf("acquire duckdb conn: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
-	return e.runTransaction(ctx, conn, func() error {
-		return fn(conn)
+	var indexCommit serviceIndexCommit
+	err = e.runTransaction(ctx, conn, func() error {
+		if err := fn(conn); err != nil {
+			return err
+		}
+		var err error
+		indexCommit, err = e.updateServiceIndexInTx(ctx, batch)
+		return err
 	})
+	if err == nil {
+		e.publishServiceIndexCommit(indexCommit)
+	}
+	return err
 }
 
 func (e *DuckLakeEngine) withLakeAppender(ctx context.Context, conn *sql.Conn, table string, fn func(*duckdb.Appender) error) error {
@@ -821,6 +853,45 @@ func (e *DuckLakeEngine) ServicesWithParams(ctx context.Context, params QueryPar
 
 func (e *DuckLakeEngine) ServiceLastSeen(ctx context.Context, params QueryParams) (seen map[string]time.Time, retErr error) {
 	admissionDone := diagnostics.StartStage(ctx, diagnostics.StageEngineAdmission)
+	if params.TaggedServices != nil && len(params.TaggedServices) == 0 {
+		finish, err := e.beginOperation(ctx)
+		if err != nil {
+			admissionDone()
+			e.diagnostics.failedAdmission("service_discovery", 0, err)
+			return nil, err
+		}
+		finish()
+		admissionDone()
+		e.serviceIndex.snapshotHits.Add(1)
+		e.diagnostics.fastOperation("service_discovery")
+		return map[string]time.Time{}, nil
+	}
+	if params.Start.IsZero() && params.End.IsZero() {
+		finish, err := e.beginOperation(ctx)
+		if err != nil {
+			admissionDone()
+			e.diagnostics.failedAdmission("service_discovery", 0, err)
+			return nil, err
+		}
+		if snapshot, generation, valid := e.serviceIndex.snapshot(); valid {
+			finish()
+			admissionDone()
+			e.serviceIndex.snapshotHits.Add(1)
+			e.diagnostics.fastOperation("service_discovery")
+			result := make(map[string]time.Time, len(snapshot))
+			for service, lastSeen := range snapshot {
+				if params.MatchesService(service) {
+					result[service] = lastSeen
+				}
+			}
+			_ = generation
+			return result, nil
+		}
+		finish()
+		e.serviceIndex.fallbacks.Add(1)
+		e.startServiceIndexRebuild()
+	}
+
 	admissionStart := time.Now()
 	ctx, release, err := e.beginRead(ctx)
 	admissionWait := time.Since(admissionStart)
@@ -836,6 +907,10 @@ func (e *DuckLakeEngine) ServiceLastSeen(ctx context.Context, params QueryParams
 		release()
 	}()
 
+	return e.serviceLastSeenExact(ctx, params)
+}
+
+func (e *DuckLakeEngine) serviceLastSeenExact(ctx context.Context, params QueryParams) (map[string]time.Time, error) {
 	var parts []string
 	var args []any
 	for _, sig := range allSignals {
@@ -1558,6 +1633,9 @@ func (e *DuckLakeEngine) runMaintenanceExclusive(ctx context.Context, nowUTC tim
 	defer func() { _ = conn.Close() }()
 
 	if e.retention > 0 {
+		if err := e.invalidateServiceIndexLocked(ctx); err != nil {
+			return report, "", fmt.Errorf("invalidate service last-seen index: %w", err)
+		}
 		cutoff := nowUTC.Add(-e.retention).Truncate(time.Microsecond)
 		for _, sig := range allSignals {
 			spec := signalSpecs[sig]
@@ -1606,6 +1684,11 @@ func (e *DuckLakeEngine) runMaintenanceExclusive(ctx context.Context, nowUTC tim
 		return report, "", fmt.Errorf("ducklake cleanup old files: %w", err)
 	}
 	report.FilesCleaned = cleaned
+	if e.retention > 0 {
+		if err := e.rebuildServiceIndexLocked(ctx); err != nil {
+			return report, "", fmt.Errorf("rebuild service last-seen index: %w", err)
+		}
+	}
 
 	if e.catalogBackupStore != nil && !e.isMemory {
 		backupTmpPath, err = e.snapshotCatalog(ctx, conn)
@@ -1771,6 +1854,7 @@ func (e *DuckLakeEngine) uploadCatalogBackup(ctx context.Context, tmpPath string
 // Close closes the underlying embedded DuckDB database idempotently and cleans up
 // any ephemeral directories created for ":memory:" catalogs.
 func (e *DuckLakeEngine) Close() error {
+	e.serviceIndex.cancelRebuild()
 	if !e.admission.beginClose() {
 		return e.admission.waitClosed()
 	}
@@ -1800,6 +1884,7 @@ func (e *DuckLakeEngine) Close() error {
 			errs = append(errs, rmErr)
 		}
 	}
+	e.serviceIndex.waitRebuild()
 	err := errors.Join(errs...)
 	e.admission.finishClose(err)
 	return err
