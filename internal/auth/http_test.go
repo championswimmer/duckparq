@@ -1,12 +1,17 @@
 package auth
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/championswimmer/duckparq/internal/diagnostics"
 )
 
 func newTestAuthMux(t *testing.T) (*Handler, *Service, *http.ServeMux) {
@@ -15,6 +20,7 @@ func newTestAuthMux(t *testing.T) (*Handler, *Service, *http.ServeMux) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStore error: %v", err)
 	}
+
 	t.Cleanup(func() { _ = store.Close() })
 
 	svc := NewService(store, time.Hour)
@@ -44,6 +50,150 @@ func newTestAuthMux(t *testing.T) (*Handler, *Service, *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]string{"username": u.Username})
 	}))
 	return h, svc, mux
+}
+
+func TestRequireReadAuthTimingLogIsPrivacySafe(t *testing.T) {
+	h, svc, _ := newTestAuthMux(t)
+	_, token, _, err := svc.SetupInitialAdmin(t.Context(), "super-secret-pw")
+	if err != nil {
+		t.Fatalf("SetupInitialAdmin: %v", err)
+	}
+
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	const service = "private-customer-service"
+	handler := h.RequireReadAuth(func(w http.ResponseWriter, r *http.Request) {
+		for _, stage := range []string{
+			diagnostics.StageQueryParams,
+			diagnostics.StageRegistry,
+			diagnostics.StageEngineAdmission,
+			diagnostics.StageConnection,
+			diagnostics.StageSQL,
+			diagnostics.StageRows,
+			diagnostics.StageMerge,
+			diagnostics.StageResponse,
+		} {
+			diagnostics.StartStage(r.Context(), stage)()
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/services?service="+service, nil)
+	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: token})
+	rec := httptest.NewRecorder()
+	handler(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	output := log.String()
+	for _, secret := range []string{token, service, "service=" + service, "SELECT ", req.URL.RawQuery} {
+		if strings.Contains(output, secret) {
+			t.Fatalf("timing log exposed %q: %s", secret, output)
+		}
+	}
+	for _, safe := range []string{"operation=service_discovery", "outcome=ok", "auth=session", "stage.auth.count=1", "stage.sql.count=1"} {
+		if !strings.Contains(output, safe) {
+			t.Fatalf("timing log missing %q: %s", safe, output)
+		}
+	}
+}
+
+func TestRequireReadAuthLogsRejectedAndVerificationOutcomes(t *testing.T) {
+	next := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }
+
+	t.Run("unauthorized", func(t *testing.T) {
+		h, svc, _ := newTestAuthMux(t)
+		if _, _, _, err := svc.SetupInitialAdmin(t.Context(), "super-secret-pw"); err != nil {
+			t.Fatal(err)
+		}
+		output, rec := captureReadAuthLog(t, h, "", func() *http.Request {
+			return httptest.NewRequest(http.MethodGet, "/api/v1/services", nil)
+		}, next)
+		assertReadAuthLog(t, output, rec.Code, http.StatusUnauthorized, "outcome=unauthorized", "auth=none")
+	})
+
+	t.Run("forbidden", func(t *testing.T) {
+		h, svc, _ := newTestAuthMux(t)
+		if _, _, _, err := svc.SetupInitialAdmin(t.Context(), "super-secret-pw"); err != nil {
+			t.Fatal(err)
+		}
+		_, token, err := svc.CreateAgentKey(t.Context(), "review-agent")
+		if err != nil {
+			t.Fatal(err)
+		}
+		output, rec := captureReadAuthLog(t, h, token, func() *http.Request {
+			return httptest.NewRequest(http.MethodPut, "/api/v1/services", nil)
+		}, next)
+		assertReadAuthLog(t, output, rec.Code, http.StatusForbidden, "outcome=forbidden", "auth=agent_key")
+		if strings.Contains(output, token) {
+			t.Fatalf("credential leaked in log: %s", output)
+		}
+	})
+
+	t.Run("verification error", func(t *testing.T) {
+		store, err := NewSQLiteStore(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := NewHandler(NewService(store, time.Hour))
+		_ = store.Close()
+		output, rec := captureReadAuthLog(t, h, "dpqa_invalid", func() *http.Request {
+			return httptest.NewRequest(http.MethodGet, "/api/v1/services", nil)
+		}, next)
+		assertReadAuthLog(t, output, rec.Code, http.StatusInternalServerError, "outcome=error", "auth=agent_key")
+	})
+
+	t.Run("verification canceled", func(t *testing.T) {
+		h, _, _ := newTestAuthMux(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		output, rec := captureReadAuthLog(t, h, "dpqa_canceled", func() *http.Request {
+			return httptest.NewRequest(http.MethodGet, "/api/v1/services", nil).WithContext(ctx)
+		}, next)
+		assertReadAuthLog(t, output, rec.Code, http.StatusInternalServerError, "outcome=canceled", "auth=agent_key")
+	})
+}
+
+func captureReadAuthLog(
+	t *testing.T,
+	h *Handler,
+	token string,
+	request func() *http.Request,
+	next http.HandlerFunc,
+) (string, *httptest.ResponseRecorder) {
+	t.Helper()
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	r := request()
+	if token != "" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	h.RequireReadAuth(next)(rec, r)
+	return log.String(), rec
+}
+
+func assertReadAuthLog(t *testing.T, output string, gotStatus, wantStatus int, attrs ...string) {
+	t.Helper()
+	if gotStatus != wantStatus {
+		t.Fatalf("status = %d, want %d; log=%s", gotStatus, wantStatus, output)
+	}
+	for _, attr := range attrs {
+		if !strings.Contains(output, attr) {
+			t.Fatalf("log missing %q: %s", attr, output)
+		}
+	}
+	if strings.Count(output, "duckparq authenticated request timing") != 1 {
+		t.Fatalf("expected exactly one timing log: %s", output)
+	}
+	if !strings.Contains(output, "stage.auth.count=1") {
+		t.Fatalf("auth stage missing: %s", output)
+	}
 }
 
 func TestHTTPAuthLifecycleAndCookies(t *testing.T) {

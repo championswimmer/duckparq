@@ -15,6 +15,7 @@ import (
 	"github.com/duckdb/duckdb-go/v2"
 
 	"github.com/championswimmer/duckparq/internal/config"
+	"github.com/championswimmer/duckparq/internal/diagnostics"
 	"github.com/championswimmer/duckparq/internal/ingest"
 )
 
@@ -66,6 +67,7 @@ type DuckLakeEngine struct {
 	catalogBackupKey   string
 	nowFunc            func() time.Time
 	nextLogSequence    uint64
+	diagnostics        engineDiagnosticState
 }
 
 // InstallDuckDBExtensions installs and verifies the httpfs and ducklake extensions
@@ -275,6 +277,7 @@ func NewDuckLakeEngine(opts DuckLakeOptions) (*DuckLakeEngine, error) {
 		catalogBackupStore: opts.CatalogBackupStore,
 		catalogBackupKey:   backupKey,
 		nowFunc:            nowFunc,
+		diagnostics:        newEngineDiagnosticState(),
 	}
 
 	if err := engine.initSchema(ctx); err != nil {
@@ -437,12 +440,15 @@ func (e *DuckLakeEngine) logColumnNames(ctx context.Context) (map[string]bool, e
 }
 
 // FlushBatch satisfies ingest.Flusher by atomically appending buffered signals into DuckLake.
-func (e *DuckLakeEngine) FlushBatch(ctx context.Context, batch ingest.Batch) error {
+func (e *DuckLakeEngine) FlushBatch(ctx context.Context, batch ingest.Batch) (retErr error) {
 	if batch.Total() == 0 {
 		return nil
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	lease, err := e.acquireOperation(ctx, "flush")
+	if err != nil {
+		return fmt.Errorf("admit ducklake batch flush: %w", err)
+	}
+	defer func() { lease.finish(retErr) }()
 	if e.closed {
 		return errEngineClosed
 	}
@@ -668,9 +674,14 @@ func (e *DuckLakeEngine) ServicesWithParams(ctx context.Context, params QueryPar
 	return serviceNames(e.ServiceLastSeen(ctx, params))
 }
 
-func (e *DuckLakeEngine) ServiceLastSeen(ctx context.Context, params QueryParams) (map[string]time.Time, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+func (e *DuckLakeEngine) ServiceLastSeen(ctx context.Context, params QueryParams) (seen map[string]time.Time, retErr error) {
+	admissionDone := diagnostics.StartStage(ctx, diagnostics.StageEngineAdmission)
+	lease, err := e.acquireOperation(ctx, "service_discovery")
+	admissionDone()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { lease.finish(retErr) }()
 	if e.closed {
 		return nil, errEngineClosed
 	}
@@ -684,13 +695,25 @@ func (e *DuckLakeEngine) ServiceLastSeen(ctx context.Context, params QueryParams
 		args = append(args, bindings...)
 		parts = append(parts, fmt.Sprintf("SELECT service_name, max(%s) AS last_seen FROM lake.%s WHERE %s GROUP BY service_name", spec.tsCol, spec.table, strings.Join(conds, " AND ")))
 	}
+	connectionDone := diagnostics.StartStage(ctx, diagnostics.StageConnection)
+	conn, err := e.db.Conn(ctx)
+	connectionDone()
+	if err != nil {
+		return nil, fmt.Errorf("acquire duckdb conn for services: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+
 	q := fmt.Sprintf("SELECT service_name, max(last_seen) FROM (%s) GROUP BY service_name", strings.Join(parts, " UNION ALL "))
-	rows, err := e.db.QueryContext(ctx, q, args...)
+	sqlDone := diagnostics.StartStage(ctx, diagnostics.StageSQL)
+	rows, err := conn.QueryContext(ctx, q, args...)
+	sqlDone()
 	if err != nil {
 		return nil, fmt.Errorf("query ducklake services: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
+	rowsDone := diagnostics.StartStage(ctx, diagnostics.StageRows)
+	defer rowsDone()
 	services := map[string]time.Time{}
 	for rows.Next() {
 		var svc string
@@ -1304,6 +1327,7 @@ func (e *DuckLakeEngine) RunMaintenance(ctx context.Context, now time.Time) (Mai
 
 	if backupTmpPath != "" && e.catalogBackupStore != nil {
 		if err := e.uploadCatalogBackup(ctx, backupTmpPath); err != nil {
+			e.diagnostics.recordOutcome("maintenance", err)
 			return report, err
 		}
 		report.CatalogBackedUp = true
@@ -1312,14 +1336,15 @@ func (e *DuckLakeEngine) RunMaintenance(ctx context.Context, now time.Time) (Mai
 	return report, nil
 }
 
-func (e *DuckLakeEngine) runMaintenanceLocked(ctx context.Context, nowUTC time.Time) (MaintenanceReport, string, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+func (e *DuckLakeEngine) runMaintenanceLocked(ctx context.Context, nowUTC time.Time) (report MaintenanceReport, backupTmpPath string, retErr error) {
+	lease, err := e.acquireOperation(ctx, "maintenance")
+	if err != nil {
+		return MaintenanceReport{}, "", err
+	}
+	defer func() { lease.finish(retErr) }()
 	if e.closed {
 		return MaintenanceReport{}, "", errEngineClosed
 	}
-
-	var report MaintenanceReport
 
 	if e.retention > 0 {
 		cutoff := nowUTC.Add(-e.retention).Truncate(time.Microsecond)
@@ -1368,7 +1393,6 @@ func (e *DuckLakeEngine) runMaintenanceLocked(ctx context.Context, nowUTC time.T
 	}
 	report.FilesCleaned = cleaned
 
-	var backupTmpPath string
 	if e.catalogBackupStore != nil && !e.isMemory {
 		backupTmpPath, err = e.snapshotCatalogLocked(ctx)
 		if err != nil {

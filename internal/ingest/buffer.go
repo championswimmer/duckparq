@@ -29,9 +29,16 @@ type Stats struct {
 	AcceptedLogs    uint64     `json:"accepted_logs"`
 	DroppedRecords  uint64     `json:"dropped_records"`
 	FlushErrors     uint64     `json:"flush_errors"`
+	FlushAttempts   uint64     `json:"flush_attempts"`
 	BufferedRecords int        `json:"buffered_records"`
 	MaxRecords      int        `json:"max_records"`
 	LastIngestAt    *time.Time `json:"last_ingest_at,omitempty"`
+	FlushCount      uint64     `json:"flush_count"`
+	FlushRecords    uint64     `json:"flush_records"`
+	FlushDurationMS float64    `json:"flush_duration_ms"`
+	LastFlushMS     float64    `json:"last_flush_ms"`
+	FlushInProgress int64      `json:"flush_in_progress"`
+	FlushCanceled   uint64     `json:"flush_canceled"`
 }
 
 // Buffer is a thread-safe in-memory staging buffer that absorbs telemetry
@@ -52,7 +59,14 @@ type Buffer struct {
 	acceptedLogs       atomic.Uint64
 	droppedRecords     atomic.Uint64
 	flushErrors        atomic.Uint64
+	flushAttempts      atomic.Uint64
 	lastIngestUnixNano atomic.Int64
+	flushCount         atomic.Uint64
+	flushRecords       atomic.Uint64
+	flushDurationNano  atomic.Int64
+	lastFlushNano      atomic.Int64
+	flushInProgress    atomic.Int64
+	flushCanceled      atomic.Uint64
 }
 
 // NewBuffer constructs a Buffer that flushes to flusher with DefaultBufferMaxRecords capacity.
@@ -165,6 +179,13 @@ func (b *Buffer) Stats() Stats {
 		AcceptedLogs:    b.acceptedLogs.Load(),
 		DroppedRecords:  b.droppedRecords.Load(),
 		FlushErrors:     b.flushErrors.Load(),
+		FlushAttempts:   b.flushAttempts.Load(),
+		FlushCount:      b.flushCount.Load(),
+		FlushRecords:    b.flushRecords.Load(),
+		FlushDurationMS: float64(b.flushDurationNano.Load()) / float64(time.Millisecond),
+		LastFlushMS:     float64(b.lastFlushNano.Load()) / float64(time.Millisecond),
+		FlushInProgress: b.flushInProgress.Load(),
+		FlushCanceled:   b.flushCanceled.Load(),
 		BufferedRecords: b.Len(),
 		MaxRecords:      b.maxRecords,
 	}
@@ -201,12 +222,24 @@ func (b *Buffer) Start(ctx context.Context) error {
 
 // Flush drains all currently buffered records and forwards them to the Flusher.
 // If the Flusher returns an error, the drained records are re-queued up to maxRecords.
-func (b *Buffer) Flush(ctx context.Context) error {
+func (b *Buffer) Flush(ctx context.Context) (retErr error) {
 	batch := b.drain()
 	if batch.Total() == 0 || b.flusher == nil {
 		return nil
 	}
 
+	start := time.Now()
+	b.flushInProgress.Add(1)
+	b.flushAttempts.Add(1)
+	defer func() {
+		duration := time.Since(start)
+		b.flushInProgress.Add(-1)
+		b.flushDurationNano.Add(duration.Nanoseconds())
+		b.lastFlushNano.Store(duration.Nanoseconds())
+		if retErr != nil && (errors.Is(retErr, context.Canceled) || errors.Is(retErr, context.DeadlineExceeded)) {
+			b.flushCanceled.Add(1)
+		}
+	}()
 	if err := b.flusher.FlushBatch(ctx, batch); err != nil {
 		b.flushErrors.Add(1)
 		slog.Warn("ingest buffer flush failed, requeueing batch",
@@ -216,6 +249,8 @@ func (b *Buffer) Flush(ctx context.Context) error {
 		b.requeue(batch)
 		return err
 	}
+	b.flushCount.Add(1)
+	b.flushRecords.Add(uint64(batch.Total()))
 	return nil
 }
 

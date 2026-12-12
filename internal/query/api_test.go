@@ -11,10 +11,91 @@ import (
 	"time"
 
 	"github.com/championswimmer/duckparq/internal/auth"
+	"github.com/championswimmer/duckparq/internal/diagnostics"
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/storage"
 	"github.com/championswimmer/duckparq/internal/tags"
 )
+
+func TestHandleServicesRecordsAllStages(t *testing.T) {
+	engine := storage.NewMemoryStubEngine()
+	now := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	if err := engine.FlushBatch(t.Context(), ingest.Batch{Spans: []ingest.Span{{
+		TraceID: "trace", SpanID: "span", ServiceName: "orders",
+		StartTime: now, EndTime: now.Add(time.Millisecond),
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	api := NewAPI(engine, false, testRegistry(t))
+	trace := diagnostics.NewTrace()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/services?service=orders", nil)
+	req = req.WithContext(diagnostics.WithTrace(req.Context(), trace))
+	rec := httptest.NewRecorder()
+	api.HandleServices(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	stages := trace.Snapshot().Stages
+	for _, stage := range []string{
+		diagnostics.StageQueryParams,
+		diagnostics.StageRegistry,
+		diagnostics.StageMerge,
+		diagnostics.StageResponse,
+	} {
+		if stages[stage].Count != 1 {
+			t.Fatalf("%s timing = %+v", stage, stages[stage])
+		}
+	}
+
+}
+
+func TestAPIStatsReportsPoolsAndStorageDiagnostics(t *testing.T) {
+	metadata, err := auth.NewSQLiteStore(filepath.Join(t.TempDir(), "auth.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = metadata.Close() })
+	registry, err := tags.NewRegistry(metadata.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine, err := storage.NewDuckLakeEngine(storage.DuckLakeOptions{
+		CatalogPath: filepath.Join(t.TempDir(), "catalog.ducklake"),
+		DataPath:    filepath.Join(t.TempDir(), "data"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	api := NewAPI(engine, false, registry)
+	api.SetPoolStats("metadata", metadata)
+	api.SetPoolStats("duckdb", engine)
+	api.SetStorageDiagnostics(engine)
+	rec := doQuery(t, api.HandleStats, "/api/v1/stats")
+	var out struct {
+		Pools   map[string]diagnostics.PoolSnapshot `json:"pools"`
+		Storage storage.EngineDiagnostics           `json:"storage"`
+	}
+	mustUnmarshal(t, rec.Body.Bytes(), &out)
+	for _, name := range []string{"metadata", "duckdb"} {
+		pool, ok := out.Pools[name]
+		if !ok || pool.Gauges.Open == 0 {
+			t.Fatalf("%s pool = %+v", name, pool)
+		}
+	}
+	if out.Storage.Pool.Gauges.Open == 0 {
+		t.Fatalf("storage diagnostics = %+v", out.Storage)
+	}
+
+	health := doQuery(t, api.HandleHealth, "/api/v1/health")
+	var healthBody map[string]any
+	mustUnmarshal(t, health.Body.Bytes(), &healthBody)
+	if _, exposed := healthBody["pools"]; exposed {
+		t.Fatalf("unauthenticated health exposed pool diagnostics: %+v", healthBody)
+	}
+}
 
 func TestAPIQueryFiltersAndTimestamps(t *testing.T) {
 	ctx := t.Context()

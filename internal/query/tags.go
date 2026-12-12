@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/championswimmer/duckparq/internal/diagnostics"
 	"github.com/championswimmer/duckparq/internal/storage"
 	"github.com/championswimmer/duckparq/internal/tags"
 )
@@ -71,27 +72,35 @@ func parseTags(raw []string) (map[string]string, error) {
 
 // Only service discovery and requests with active filters need SQLite.
 func (a *API) queryParams(w http.ResponseWriter, r *http.Request, includeRegistry bool) (storage.QueryParams, tags.Snapshot, bool) {
+	paramsDone := diagnostics.StartStage(r.Context(), diagnostics.StageQueryParams)
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid query string")
+		paramsDone()
+		writeTimedError(w, r, http.StatusBadRequest, "invalid query string")
 		return storage.QueryParams{}, nil, false
 	}
 	p, err := parseParams(q)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		paramsDone()
+		writeTimedError(w, r, http.StatusBadRequest, err.Error())
 		return p, nil, false
 	}
 	filter, err := parseTags(q["tag"])
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		paramsDone()
+		writeTimedError(w, r, http.StatusBadRequest, err.Error())
 		return p, nil, false
 	}
 	if !includeRegistry && len(filter) == 0 {
+		paramsDone()
 		return p, nil, true
 	}
+	paramsDone()
+	registryDone := diagnostics.StartStage(r.Context(), diagnostics.StageRegistry)
 	reg, err := a.registry.Snapshot(r.Context())
+	registryDone()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeTimedError(w, r, http.StatusInternalServerError, err.Error())
 		return p, nil, false
 	}
 	p.TaggedServices = reg.ResolveServices(filter)

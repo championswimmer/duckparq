@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/championswimmer/duckparq/internal/diagnostics"
 	"modernc.org/sqlite"
 )
 
@@ -30,6 +31,12 @@ const (
 
 // DB returns the shared connection pool for other application metadata tables.
 func (s *SQLiteStore) DB() *sql.DB { return s.db }
+
+// PoolStats returns cumulative database/sql counters for the shared metadata
+// pool without exposing any query text or customer identifiers.
+func (s *SQLiteStore) PoolStats() diagnostics.PoolSnapshot {
+	return diagnostics.SnapshotPool(s.db.Stats())
+}
 
 // NewSQLiteStore opens (or creates) the SQLite auth database at dbPath and
 // ensures the schema is initialized.
