@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/championswimmer/duckparq/internal/diagnostics"
 )
 
 const (
@@ -191,28 +193,95 @@ func (h *Handler) RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 // Missing, invalid, or revoked credentials (including ingest keys) get 401.
 func (h *Handler) RequireReadAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		trace := diagnostics.NewTrace()
+		traceCtx := diagnostics.WithTrace(r.Context(), trace)
+		r = r.WithContext(traceCtx)
+		authDone := trace.Start(diagnostics.StageAuth)
+		authMethod := ""
+
 		if user, ok := h.sessionUser(r); ok {
-			next(w, r.WithContext(context.WithValue(r.Context(), contextKey{}, user)))
+			authDone()
+			authMethod = "session"
+			h.serveReadAuthenticated(w, r.WithContext(context.WithValue(r.Context(), contextKey{}, user)), next, trace, authMethod)
 			return
 		}
 
 		if token := extractBearerToken(r); token != "" {
 			err := h.service.VerifyAgentToken(r.Context(), token)
 			if err == nil {
+				authDone()
 				if !agentMayAccess(r) {
 					writeAgentForbidden(w)
 					return
 				}
-				next(w, r)
+				authMethod = "agent_key"
+				h.serveReadAuthenticated(w, r, next, trace, authMethod)
 				return
 			}
 			if !errors.Is(err, ErrInvalidCredentials) {
+				authDone()
 				writeJSONError(w, http.StatusInternalServerError, "failed to verify agent credentials")
 				return
 			}
 		}
 
+		authDone()
 		h.writeUnauthorized(w, r, true)
+	}
+}
+
+type timingResponseWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *timingResponseWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *timingResponseWriter) Write(p []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (h *Handler) serveReadAuthenticated(
+	w http.ResponseWriter,
+	r *http.Request,
+	next http.HandlerFunc,
+	trace *diagnostics.Trace,
+	authMethod string,
+) {
+	tw := &timingResponseWriter{ResponseWriter: w}
+	next(tw, r)
+	status := tw.status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	outcome := requestOutcome(r.Context(), status)
+	trace.LogRequest(readOperation(r), outcome, authMethod)
+}
+
+func readOperation(r *http.Request) string {
+	if r.Method == http.MethodGet && r.URL.Path == "/api/v1/services" {
+		return "service_discovery"
+	}
+	return "read_request"
+}
+
+func requestOutcome(ctx context.Context, status int) string {
+	if ctx.Err() != nil {
+		return "canceled"
+	}
+	switch {
+	case status >= 200 && status < 400:
+		return "ok"
+	case status == http.StatusBadRequest, status == http.StatusUnauthorized, status == http.StatusForbidden:
+		return "rejected"
+	default:
+		return "error"
 	}
 }
 

@@ -199,6 +199,9 @@ func main() {
 	}
 	queryAPI := query.NewAPI(engine, s3Enabled, registry)
 	queryAPI.SetIngestStats(buffer)
+	queryAPI.SetPoolStats("metadata", authStore)
+	queryAPI.SetPoolStats("duckdb", engine)
+	queryAPI.SetStorageDiagnostics(engine)
 	authHandler := auth.NewHandler(authService)
 	handler := server.NewHandlerWithOptions(otlpHandler, queryAPI, authHandler, server.Options{
 		Dashboards:         dashboardStore,

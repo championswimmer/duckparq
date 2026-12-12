@@ -1,12 +1,16 @@
 package auth
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/championswimmer/duckparq/internal/diagnostics"
 )
 
 func newTestAuthMux(t *testing.T) (*Handler, *Service, *http.ServeMux) {
@@ -15,6 +19,7 @@ func newTestAuthMux(t *testing.T) (*Handler, *Service, *http.ServeMux) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStore error: %v", err)
 	}
+
 	t.Cleanup(func() { _ = store.Close() })
 
 	svc := NewService(store, time.Hour)
@@ -44,6 +49,55 @@ func newTestAuthMux(t *testing.T) (*Handler, *Service, *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]string{"username": u.Username})
 	}))
 	return h, svc, mux
+}
+
+func TestRequireReadAuthTimingLogIsPrivacySafe(t *testing.T) {
+	h, svc, _ := newTestAuthMux(t)
+	_, token, _, err := svc.SetupInitialAdmin(t.Context(), "super-secret-pw")
+	if err != nil {
+		t.Fatalf("SetupInitialAdmin: %v", err)
+	}
+
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	const service = "private-customer-service"
+	handler := h.RequireReadAuth(func(w http.ResponseWriter, r *http.Request) {
+		for _, stage := range []string{
+			diagnostics.StageQueryParams,
+			diagnostics.StageRegistry,
+			diagnostics.StageEngineAdmission,
+			diagnostics.StageConnection,
+			diagnostics.StageSQL,
+			diagnostics.StageRows,
+			diagnostics.StageMerge,
+			diagnostics.StageResponse,
+		} {
+			diagnostics.StartStage(r.Context(), stage)()
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/services?service="+service, nil)
+	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: token})
+	rec := httptest.NewRecorder()
+	handler(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	output := log.String()
+	for _, secret := range []string{token, service, "service=" + service, "SELECT ", req.URL.RawQuery} {
+		if strings.Contains(output, secret) {
+			t.Fatalf("timing log exposed %q: %s", secret, output)
+		}
+	}
+	for _, safe := range []string{"operation=service_discovery", "outcome=ok", "auth=session", "stage.auth.count=1", "stage.sql.count=1"} {
+		if !strings.Contains(output, safe) {
+			t.Fatalf("timing log missing %q: %s", safe, output)
+		}
+	}
 }
 
 func TestHTTPAuthLifecycleAndCookies(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,6 +37,7 @@ type s3AccessEvent struct {
 	Key    string
 	Query  string
 	Range  string
+	Bytes  int
 }
 
 type mockS3MultipartUpload struct {
@@ -55,6 +57,8 @@ type mockS3Server struct {
 	headCalls   atomic.Int64
 	putCalls    atomic.Int64
 	deleteCalls atomic.Int64
+	getBytes    atomic.Int64
+	latency     atomic.Int64
 
 	mu        sync.Mutex
 	objects   map[string]s3StoredObject
@@ -63,7 +67,7 @@ type mockS3Server struct {
 	accessLog []s3AccessEvent
 }
 
-func newMockS3Server(t *testing.T, bucket string) *mockS3Server {
+func newMockS3Server(t testing.TB, bucket string) *mockS3Server {
 	t.Helper()
 	m := &mockS3Server{
 		bucket:  bucket,
@@ -93,6 +97,7 @@ func (m *mockS3Server) resetCounters() {
 	m.headCalls.Store(0)
 	m.putCalls.Store(0)
 	m.deleteCalls.Store(0)
+	m.getBytes.Store(0)
 	m.mu.Lock()
 	m.accessLog = nil
 	m.mu.Unlock()
@@ -108,6 +113,41 @@ func (m *mockS3Server) accessedKeys(method string) []string {
 		}
 	}
 	return out
+}
+
+func (m *mockS3Server) uniqueAccessedKeys(method string) []string {
+	keys := m.accessedKeys(method)
+	seen := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		seen[key] = struct{}{}
+	}
+	unique := slices.Collect(maps.Keys(seen))
+	slices.Sort(unique)
+	return unique
+}
+
+type mockS3Counters struct {
+	GET        int64
+	UniqueGET  int
+	GETBytes   int64
+	HEAD       int64
+	LIST       int64
+	UniqueLIST int
+}
+
+func (m *mockS3Server) counters() mockS3Counters {
+	return mockS3Counters{
+		GET:        m.getCalls.Load(),
+		UniqueGET:  len(m.uniqueAccessedKeys(http.MethodGet)),
+		GETBytes:   m.getBytes.Load(),
+		HEAD:       m.headCalls.Load(),
+		LIST:       m.listCalls.Load(),
+		UniqueLIST: len(m.uniqueAccessedKeys("LIST")),
+	}
+}
+
+func (m *mockS3Server) setLatency(latency time.Duration) {
+	m.latency.Store(int64(latency))
 }
 
 func (m *mockS3Server) keys(prefix string) []string {
@@ -133,18 +173,22 @@ func (m *mockS3Server) getObjectBytes(key string) ([]byte, bool) {
 	return slices.Clone(obj.data), true
 }
 
-func (m *mockS3Server) recordAccess(method, key, rawQuery, rangeHdr string) {
+func (m *mockS3Server) recordAccess(method, key, rawQuery, rangeHdr string, bytes int) {
 	m.mu.Lock()
 	m.accessLog = append(m.accessLog, s3AccessEvent{
 		Method: method,
 		Key:    key,
 		Query:  rawQuery,
 		Range:  rangeHdr,
+		Bytes:  bytes,
 	})
 	m.mu.Unlock()
 }
 
 func (m *mockS3Server) handle(w http.ResponseWriter, r *http.Request) {
+	if latency := time.Duration(m.latency.Load()); latency > 0 {
+		time.Sleep(latency)
+	}
 	bucketPrefix := "/" + m.bucket
 	if r.URL.Path != bucketPrefix && !strings.HasPrefix(r.URL.Path, bucketPrefix+"/") {
 		writeS3Error(w, http.StatusNotFound, "NoSuchBucket", "The specified bucket does not exist", "")
@@ -212,7 +256,7 @@ func (m *mockS3Server) handlePut(w http.ResponseWriter, r *http.Request, key str
 		return
 	}
 	m.putCalls.Add(1)
-	m.recordAccess(http.MethodPut, key, r.URL.RawQuery, "")
+	m.recordAccess(http.MethodPut, key, r.URL.RawQuery, "", len(body))
 
 	etag := storeETag(body)
 	ct := r.Header.Get("Content-Type")
@@ -235,7 +279,7 @@ func (m *mockS3Server) handlePut(w http.ResponseWriter, r *http.Request, key str
 
 func (m *mockS3Server) handleHead(w http.ResponseWriter, r *http.Request, key string) {
 	m.headCalls.Add(1)
-	m.recordAccess(http.MethodHead, key, r.URL.RawQuery, "")
+	m.recordAccess(http.MethodHead, key, r.URL.RawQuery, "", 0)
 
 	m.mu.Lock()
 	obj, ok := m.objects[key]
@@ -256,12 +300,12 @@ func (m *mockS3Server) handleHead(w http.ResponseWriter, r *http.Request, key st
 func (m *mockS3Server) handleGet(w http.ResponseWriter, r *http.Request, key string) {
 	m.getCalls.Add(1)
 	rangeHdr := r.Header.Get("Range")
-	m.recordAccess(http.MethodGet, key, r.URL.RawQuery, rangeHdr)
 
 	m.mu.Lock()
 	obj, ok := m.objects[key]
 	m.mu.Unlock()
 	if !ok {
+		m.recordAccess(http.MethodGet, key, r.URL.RawQuery, rangeHdr, 0)
 		writeS3Error(w, http.StatusNotFound, "NoSuchKey", "The specified key does not exist.", key)
 		return
 	}
@@ -274,11 +318,14 @@ func (m *mockS3Server) handleGet(w http.ResponseWriter, r *http.Request, key str
 	if rangeHdr != "" {
 		start, end, ok := parseByteRange(rangeHdr, len(obj.data))
 		if !ok {
+			m.recordAccess(http.MethodGet, key, r.URL.RawQuery, rangeHdr, 0)
 			w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", len(obj.data)))
 			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
 			return
 		}
 		slice := obj.data[start : end+1]
+		m.getBytes.Add(int64(len(slice)))
+		m.recordAccess(http.MethodGet, key, r.URL.RawQuery, rangeHdr, len(slice))
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(obj.data)))
 		w.Header().Set("Content-Length", strconv.Itoa(len(slice)))
 		w.WriteHeader(http.StatusPartialContent)
@@ -287,13 +334,15 @@ func (m *mockS3Server) handleGet(w http.ResponseWriter, r *http.Request, key str
 	}
 
 	w.Header().Set("Content-Length", strconv.Itoa(len(obj.data)))
+	m.getBytes.Add(int64(len(obj.data)))
+	m.recordAccess(http.MethodGet, key, r.URL.RawQuery, rangeHdr, len(obj.data))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(obj.data)
 }
 
 func (m *mockS3Server) handleDelete(w http.ResponseWriter, r *http.Request, key string) {
 	m.deleteCalls.Add(1)
-	m.recordAccess(http.MethodDelete, key, r.URL.RawQuery, "")
+	m.recordAccess(http.MethodDelete, key, r.URL.RawQuery, "", 0)
 
 	m.mu.Lock()
 	delete(m.objects, key)
@@ -359,7 +408,7 @@ func (m *mockS3Server) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	m.listCalls.Add(1)
-	m.recordAccess("LIST", prefix, r.URL.RawQuery, "")
+	m.recordAccess("LIST", prefix, r.URL.RawQuery, "", 0)
 
 	m.mu.Lock()
 	allKeys := make([]string, 0, len(m.objects))
@@ -533,7 +582,7 @@ func (m *mockS3Server) handleCompleteMultipart(w http.ResponseWriter, _ *http.Re
 	etag := storeETag(data)
 
 	m.putCalls.Add(1)
-	m.recordAccess(http.MethodPut, key, "multipart-complete", "")
+	m.recordAccess(http.MethodPut, key, "multipart-complete", "", len(data))
 
 	m.mu.Lock()
 	m.objects[key] = s3StoredObject{

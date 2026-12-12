@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/championswimmer/duckparq/internal/diagnostics"
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/storage"
 	"github.com/championswimmer/duckparq/internal/tags"
@@ -30,12 +31,22 @@ type IngestStatsProvider interface {
 	Stats() ingest.Stats
 }
 
+type PoolStatsProvider interface {
+	PoolStats() diagnostics.PoolSnapshot
+}
+
+type StorageDiagnosticsProvider interface {
+	Diagnostics() storage.EngineDiagnostics
+}
+
 // API exposes REST endpoints for the React + uPlot dashboard.
 type API struct {
 	registry  *tags.Registry
 	engine    storage.Engine
 	s3Enabled bool
 	stats     IngestStatsProvider
+	pools     map[string]PoolStatsProvider
+	storage   StorageDiagnosticsProvider
 	nowFunc   func() time.Time
 }
 
@@ -46,6 +57,7 @@ func NewAPI(engine storage.Engine, s3Enabled bool, registry *tags.Registry) *API
 		engine:    engine,
 		s3Enabled: s3Enabled,
 		nowFunc:   func() time.Time { return time.Now().UTC() },
+		pools:     make(map[string]PoolStatsProvider, 2),
 	}
 }
 
@@ -54,15 +66,25 @@ func (a *API) SetIngestStats(provider IngestStatsProvider) {
 	a.stats = provider
 }
 
+func (a *API) SetPoolStats(name string, provider PoolStatsProvider) {
+	if provider != nil {
+		a.pools[name] = provider
+	}
+}
+
+func (a *API) SetStorageDiagnostics(provider StorageDiagnosticsProvider) {
+	a.storage = provider
+}
+
 func (a *API) HandleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, a.statusPayload())
+	writeJSON(w, http.StatusOK, a.statusPayload(false))
 }
 
 func (a *API) HandleStats(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, a.statusPayload())
+	writeJSON(w, http.StatusOK, a.statusPayload(true))
 }
 
-func (a *API) statusPayload() map[string]any {
+func (a *API) statusPayload(includeDiagnostics bool) map[string]any {
 	payload := map[string]any{
 		"status":    "ok",
 		"service":   "duckparq",
@@ -71,6 +93,16 @@ func (a *API) statusPayload() map[string]any {
 	}
 	if a.stats != nil {
 		payload["ingest"] = a.stats.Stats()
+	}
+	if includeDiagnostics {
+		pools := make(map[string]diagnostics.PoolSnapshot, len(a.pools))
+		for name, provider := range a.pools {
+			pools[name] = provider.PoolStats()
+		}
+		payload["pools"] = pools
+		if a.storage != nil {
+			payload["storage"] = a.storage.Diagnostics()
+		}
 	}
 	return payload
 }
@@ -82,9 +114,10 @@ func (a *API) HandleServices(w http.ResponseWriter, r *http.Request) {
 	}
 	seen, err := a.engine.ServiceLastSeen(r.Context(), params)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeTimedError(w, r, http.StatusInternalServerError, err.Error())
 		return
 	}
+	mergeDone := diagnostics.StartStage(r.Context(), diagnostics.StageMerge)
 	all := make(map[string]bool, len(seen))
 	for name := range seen {
 		all[name] = true
@@ -116,7 +149,20 @@ func (a *API) HandleServices(w http.ResponseWriter, r *http.Request) {
 		}
 		details = append(details, d)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"services": names, "serviceDetails": details})
+	mergeDone()
+	writeTimedJSON(w, r, http.StatusOK, map[string]any{"services": names, "serviceDetails": details})
+}
+
+func writeTimedJSON(w http.ResponseWriter, r *http.Request, status int, payload any) {
+	done := diagnostics.StartStage(r.Context(), diagnostics.StageResponse)
+	writeJSON(w, status, payload)
+	done()
+}
+
+func writeTimedError(w http.ResponseWriter, r *http.Request, status int, message string) {
+	done := diagnostics.StartStage(r.Context(), diagnostics.StageResponse)
+	writeError(w, status, message)
+	done()
 }
 
 func (a *API) HandleTraces(w http.ResponseWriter, r *http.Request) {

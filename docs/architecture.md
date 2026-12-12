@@ -74,6 +74,36 @@ A background scheduler triggers `DuckLakeEngine.RunMaintenance` once daily (at `
 - **Query API (`/api/v1/*`)**: Exposes health, service list, trace search, metric time-series, and log queries.
 - **Frontend (`web/`)**: React + TypeScript + Tailwind CSS + **uPlot** (`uplot`). Columnar JSON responses map cleanly to uPlot's `[timestamps[], series1[], ...]` data model so rendering tens of thousands of points stays at 60fps.
 
+### Performance diagnostics
+
+Authenticated read requests emit one structured timing log with fixed,
+low-cardinality `operation`, `outcome`, and `auth` values. Service discovery
+records authentication, parameter parsing, registry snapshot, engine admission,
+DuckDB connection acquisition, SQL execution, row consumption, result merge and
+response encoding. Engine-lock waiting and SQL execution are separate stages.
+Timing logs never include credentials, paths with parameters, service names,
+query strings, result data, error messages or raw SQL.
+
+Authenticated `GET /api/v1/stats` includes cumulative `database/sql` pool
+counters for the metadata and DuckDB pools. It also reports buffer flush totals
+and separate DuckLake flush, service-discovery and maintenance admission/lock
+ownership counters. Pool counters remain point-in-time/cumulative diagnostics;
+they are not request duration estimates. The unauthenticated health endpoint
+does not expose these diagnostics.
+
+The reproducible mock-S3 benchmark uses 100 alternating-service, one-minute
+batches in one UTC day (300 Parquet objects), simulated network latency and a
+larger-history variant. It reports cold, warm, concurrent dashboard, and flush
+samples, p50/p95, allocations, bytes transferred, unique GET objects, and
+GET/HEAD/LIST request counts without embedding performance thresholds in CI:
+
+```sh
+go test ./internal/storage \
+  -run '^$' \
+  -bench 'BenchmarkDuckLakeS3(ServiceDiscovery|Flush)$' \
+  -benchmem
+```
+
 ### Agent access (MCP)
 
 Local AI agents query the same API through a read-only MCP server (`internal/mcp`, mounted at `/mcp`, or the stdio proxy `cmd/duckparq-mcp`). They authenticate with revocable agent keys (`dpqa_...`, SQLite `agent_keys` table; there are no env-based keys) that `RequireReadAuth` accepts only for `GET` query routes and `POST /api/v1/query`. See [mcp.md](mcp.md).

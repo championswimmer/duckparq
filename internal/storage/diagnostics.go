@@ -1,0 +1,153 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/championswimmer/duckparq/internal/diagnostics"
+)
+
+type OperationDiagnostics struct {
+	Acquisitions   uint64  `json:"acquisitions"`
+	WaitDurationMS float64 `json:"wait_duration_ms"`
+	HeldDurationMS float64 `json:"held_duration_ms"`
+	InProgress     int     `json:"in_progress"`
+	Errors         uint64  `json:"errors"`
+	Cancellations  uint64  `json:"cancellations"`
+}
+
+type EngineDiagnostics struct {
+	Pool       diagnostics.PoolSnapshot        `json:"pool"`
+	Operations map[string]OperationDiagnostics `json:"operations"`
+}
+
+type operationTotals struct {
+	acquisitions  uint64
+	wait          time.Duration
+	held          time.Duration
+	inProgress    int
+	errors        uint64
+	cancellations uint64
+}
+
+type engineDiagnosticState struct {
+	mu         sync.Mutex
+	operations map[string]*operationTotals
+}
+
+func newEngineDiagnosticState() engineDiagnosticState {
+	return engineDiagnosticState{operations: make(map[string]*operationTotals, 3)}
+}
+
+func (s *engineDiagnosticState) acquired(operation string, waited time.Duration) {
+	s.mu.Lock()
+	t := s.operationLocked(operation)
+	t.acquisitions++
+	t.wait += waited
+	t.inProgress++
+	s.mu.Unlock()
+}
+
+func (s *engineDiagnosticState) finished(operation string, held time.Duration, err error) {
+	s.mu.Lock()
+	t := s.operationLocked(operation)
+	t.held += held
+	t.inProgress--
+	if err != nil {
+		t.errors++
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			t.cancellations++
+		}
+	}
+	s.mu.Unlock()
+}
+
+func (s *engineDiagnosticState) failedAdmission(operation string, waited time.Duration, err error) {
+	s.mu.Lock()
+	t := s.operationLocked(operation)
+	t.wait += waited
+	if err != nil {
+		t.errors++
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			t.cancellations++
+		}
+	}
+	s.mu.Unlock()
+}
+
+func (s *engineDiagnosticState) recordOutcome(operation string, err error) {
+	if err == nil {
+		return
+	}
+	s.mu.Lock()
+	t := s.operationLocked(operation)
+	t.errors++
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		t.cancellations++
+	}
+	s.mu.Unlock()
+}
+
+func (s *engineDiagnosticState) operationLocked(operation string) *operationTotals {
+	t := s.operations[operation]
+	if t == nil {
+		t = &operationTotals{}
+		s.operations[operation] = t
+	}
+	return t
+}
+
+func (s *engineDiagnosticState) snapshot() map[string]OperationDiagnostics {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result := make(map[string]OperationDiagnostics, len(s.operations))
+	for operation, t := range s.operations {
+		result[operation] = OperationDiagnostics{
+			Acquisitions:   t.acquisitions,
+			WaitDurationMS: float64(t.wait) / float64(time.Millisecond),
+			HeldDurationMS: float64(t.held) / float64(time.Millisecond),
+			InProgress:     t.inProgress,
+			Errors:         t.errors,
+			Cancellations:  t.cancellations,
+		}
+	}
+	return result
+}
+
+type operationLease struct {
+	engine    *DuckLakeEngine
+	operation string
+	acquired  time.Time
+	once      sync.Once
+}
+
+func (l *operationLease) finish(err error) {
+	l.once.Do(func() {
+		held := time.Since(l.acquired)
+		l.engine.mu.Unlock()
+		l.engine.diagnostics.finished(l.operation, held, err)
+	})
+}
+
+func (e *DuckLakeEngine) acquireOperation(ctx context.Context, operation string) (*operationLease, error) {
+	start := time.Now()
+	if err := e.mu.lockContext(ctx); err != nil {
+		e.diagnostics.failedAdmission(operation, time.Since(start), err)
+		return nil, err
+	}
+	e.diagnostics.acquired(operation, time.Since(start))
+	return &operationLease{engine: e, operation: operation, acquired: time.Now()}, nil
+}
+
+func (e *DuckLakeEngine) PoolStats() diagnostics.PoolSnapshot {
+	return diagnostics.SnapshotPool(e.db.Stats())
+}
+
+func (e *DuckLakeEngine) Diagnostics() EngineDiagnostics {
+	return EngineDiagnostics{
+		Pool:       e.PoolStats(),
+		Operations: e.diagnostics.snapshot(),
+	}
+}
