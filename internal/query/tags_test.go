@@ -134,6 +134,7 @@ func TestTagValidationAndCaps(t *testing.T) {
 		{strings.Repeat("a", 25): "v"}, {"a": strings.Repeat("v", 33)}, {" X ": "v", "x": "v2"}} {
 		putTags(t, api, "a", invalid, 400)
 	}
+
 	putTags(t, api, "other", map[string]string{"two": "v", "three": "v", "four": "v", "five": "v"}, 204)
 	putTags(t, api, "other", map[string]string{"two": "v", "three": "v", "four": "v", "five": "v", "six": "v"}, 400)
 	for i := 0; i < 19; i++ {
@@ -151,5 +152,50 @@ func TestTagValidationAndCaps(t *testing.T) {
 		if rec := doQuery(t, api.HandleLogs, "/api/v1/logs?"+q); rec.Code != 400 {
 			t.Fatalf("%s => %d", q, rec.Code)
 		}
+	}
+}
+
+func TestAtomicServiceTagEdit(t *testing.T) {
+	api := NewAPI(storage.NewMemoryStubEngine(), false, testRegistry(t))
+	putTags(t, api, "future", map[string]string{"project": "one", "role": "old"}, 204)
+	value := "worker"
+	body, err := json.Marshal(map[string]any{"service": "future", "axis": "role", "value": value})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	api.HandleReplaceTags(rec, httptest.NewRequest(http.MethodPut, "/api/v1/service-tags", bytes.NewReader(body)))
+	if rec.Code != 204 {
+		t.Fatalf("atomic update => %d: %s", rec.Code, rec.Body.String())
+	}
+	removeBody := []byte(`{"service":"future","axis":"role","value":null}`)
+	rec = httptest.NewRecorder()
+	api.HandleReplaceTags(rec, httptest.NewRequest(http.MethodPut, "/api/v1/service-tags", bytes.NewReader(removeBody)))
+	if rec.Code != 204 {
+		t.Fatalf("atomic remove => %d: %s", rec.Code, rec.Body.String())
+	}
+	snapshot, err := api.registry.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot["future"]["project"] != "one" || len(snapshot["future"]) != 1 {
+		t.Fatalf("atomic edit did not preserve other axes: %v", snapshot)
+	}
+
+	rec = httptest.NewRecorder()
+	api.HandleReplaceTags(
+		rec,
+		httptest.NewRequest(http.MethodPut, "/api/v1/service-tags", strings.NewReader(`{"service":"future","axis":"role"}`)),
+	)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("omitted atomic value => %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	api.HandleReplaceTags(
+		rec,
+		httptest.NewRequest(http.MethodPut, "/api/v1/service-tags", strings.NewReader(`{"service":"future","axis":"role","value":12}`)),
+	)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("non-string atomic value => %d, want 400: %s", rec.Code, rec.Body.String())
 	}
 }

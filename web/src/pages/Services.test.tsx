@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServiceDetail, TagAxes } from "../lib/tags";
 import { Services } from "./Services";
@@ -12,7 +13,7 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 let services: ServiceDetail[];
-let puts: { service: string; tags: Record<string, string> }[];
+let puts: { service: string; axis: string; value: string | null }[];
 let lookups: string[];
 let putStatus: number;
 
@@ -105,10 +106,11 @@ describe("Services TagInput", () => {
 
     await user.keyboard("{Enter}");
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-    expect(lookups).toEqual(["api"]);
+    expect(lookups).toEqual([]);
     expect(puts).toEqual([{
       service: "api",
-      tags: { team: "infra", role: "worker" },
+      axis: "role",
+      value: "worker",
     }]);
   });
 
@@ -127,10 +129,11 @@ describe("Services TagInput", () => {
     await user.type(tag, "Role:Worker");
     await user.keyboard("{Enter}");
     await waitFor(() => expect(puts).toHaveLength(1));
-    expect(lookups).toEqual(["billing"]);
+    expect(lookups).toEqual([]);
     expect(puts[0]).toEqual({
       service: "billing",
-      tags: { project: "onepixel", role: "worker" },
+      axis: "role",
+      value: "worker",
     });
   });
 
@@ -214,7 +217,7 @@ describe("Services TagInput", () => {
     expect(screen.getByRole("option", { name: "worker" }).getAttribute("aria-selected")).toBe("true");
     await user.keyboard("{Enter}");
     await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0].tags).toEqual({ team: "infra", role: "worker" });
+    expect(puts[0]).toEqual({ service: "api", axis: "role", value: "worker" });
   });
 
   it("dismisses suggestions with Escape while preserving a new prefix value for Enter submission", async () => {
@@ -228,7 +231,7 @@ describe("Services TagInput", () => {
     expect(tag.getAttribute("aria-expanded")).toBe("false");
     await user.keyboard("{Enter}");
     await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0].tags.role).toBe("work");
+    expect(puts[0]).toEqual({ service: "api", axis: "role", value: "work" });
   });
 
   it("lets Tab and Shift+Tab leave an empty field instead of trapping focus", async () => {
@@ -327,7 +330,7 @@ describe("Services TagInput", () => {
     fireEvent.submit(form!);
     fireEvent.submit(form!);
     await waitFor(() => expect(puts).toHaveLength(1));
-    expect(lookups).toEqual(["api"]);
+    expect(lookups).toEqual([]);
   });
 
   it("does not let a stale save completion close a newer editor", async () => {
@@ -383,10 +386,11 @@ describe("Services TagInput", () => {
     await user.type(tag, "duckparq");
     await user.click(screen.getByRole("button", { name: "Save tag" }));
     await waitFor(() => expect(puts).toHaveLength(1));
-    expect(lookups).toEqual(["billing"]);
+    expect(lookups).toEqual([]);
     expect(puts[0]).toEqual({
       service: "billing",
-      tags: { project: "duckparq" },
+      axis: "project",
+      value: "duckparq",
     });
   });
 
@@ -397,10 +401,11 @@ describe("Services TagInput", () => {
     await user.click(await screen.findByRole("button", { name: "Edit role:api for billing" }));
     await user.click(screen.getByRole("button", { name: "Remove tag" }));
     await waitFor(() => expect(puts).toHaveLength(1));
-    expect(lookups).toEqual(["billing"]);
+    expect(lookups).toEqual([]);
     expect(puts[0]).toEqual({
       service: "billing",
-      tags: { project: "onepixel" },
+      axis: "role",
+      value: null,
     });
   });
 
@@ -418,5 +423,104 @@ describe("Services TagInput", () => {
     const option = within(listbox).getByRole("option", { name: "role" });
     expect(tag.getAttribute("aria-activedescendant")).toBe(option.id);
     expect(option.className).toContain("bg-dp-mist-soft");
+  });
+
+  it("atomically tags a tag-only service hidden by the current filter", async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    render(
+      <Services axes={{ role: ["worker"] }} query="tag=project:visible" revision={0} refresh={refresh} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Tag a service" }));
+    await user.type(screen.getByLabelText("Service name"), "future");
+    await user.keyboard("{Tab}");
+    await user.paste("role:worker");
+    await user.click(screen.getByRole("button", { name: "Save tag" }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toEqual({ service: "future", axis: "role", value: "worker" });
+    expect(lookups).toEqual([]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Services request lifecycle", () => {
+  it("uses one initial lookup, retains rows during refresh, and renders the latest update", async () => {
+    let resolveRefresh!: (value: Response) => void;
+    const fetchMock = vi.mocked(fetch);
+    const originalFetch = fetchMock.getMockImplementation()!;
+    let serviceRequests = 0;
+    fetchMock.mockImplementation((input, init) => {
+      if (String(input).startsWith("/api/v1/services")) {
+        serviceRequests += 1;
+        if (serviceRequests > 1) {
+          return new Promise<Response>((resolve) => { resolveRefresh = resolve; });
+        }
+      }
+      return originalFetch(input, init);
+    });
+    const refresh = vi.fn();
+    const view = render(<Services axes={{}} query="" revision={0} refresh={refresh} />);
+    await screen.findByText("billing");
+    expect(serviceRequests).toBe(1);
+
+    view.rerender(<Services axes={{}} query="" revision={1} refresh={refresh} />);
+    expect(screen.getByText("billing")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("Updating services");
+    expect(serviceRequests).toBe(2);
+    await act(async () => {
+      resolveRefresh(jsonResponse({
+        serviceDetails: [{ name: "newest", lastSeen: null, tags: {} }],
+      }));
+    });
+    expect(await screen.findByText("newest")).toBeTruthy();
+    expect(screen.queryByText("billing")).toBeNull();
+  });
+
+  it("invalidates rows and responses across rapid filter epochs", async () => {
+    const resolvers = new Map<string, (value: Response) => void>();
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
+      const tag = new URLSearchParams(String(input).split("?")[1]).get("tag")!;
+      return new Promise<Response>((resolve) => { resolvers.set(tag, resolve); });
+    }));
+    const refresh = vi.fn();
+    const view = render(<Services axes={{}} query="tag=team:first" revision={0} refresh={refresh} />);
+    expect(screen.queryByRole("table")).not.toBeNull();
+    view.rerender(<Services axes={{}} query="tag=team:second" revision={0} refresh={refresh} />);
+    view.rerender(<Services axes={{}} query="tag=team:latest" revision={0} refresh={refresh} />);
+    await waitFor(() => expect(resolvers.size).toBe(3));
+    await act(async () => {
+      resolvers.get("team:latest")!(jsonResponse({
+        serviceDetails: [{ name: "latest", lastSeen: null, tags: { team: "latest" } }],
+      }));
+    });
+    expect(await screen.findByText("latest")).toBeTruthy();
+    await act(async () => {
+      resolvers.get("team:first")!(jsonResponse({
+        serviceDetails: [{ name: "first", lastSeen: null, tags: {} }],
+      }));
+      resolvers.get("team:second")!(jsonResponse({
+        serviceDetails: [{ name: "second", lastSeen: null, tags: {} }],
+      }));
+    });
+    expect(screen.queryByText("first")).toBeNull();
+    expect(screen.queryByText("second")).toBeNull();
+  });
+
+  it("preserves an error row path and retries with one fresh request", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ error: "nope" }, 500))
+      .mockResolvedValueOnce(jsonResponse({
+        serviceDetails: [{ name: "recovered", lastSeen: null, tags: {} }],
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+    function RetryHarness() {
+      const [revision, setRevision] = useState(0);
+      return <Services axes={{}} query="" revision={revision} refresh={() => setRevision((value) => value + 1)} />;
+    }
+    render(<RetryHarness />);
+    expect((await screen.findByRole("alert")).textContent).toContain("Unable to load services");
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("recovered")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

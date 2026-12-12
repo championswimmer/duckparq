@@ -160,3 +160,39 @@ func TestRegistryConcurrentCapsAndImmediateVisibility(t *testing.T) {
 		t.Fatalf("latest successful replacement not visible: %v", after[winner])
 	}
 }
+
+func TestRegistryAtomicallyUpdatesOneAxis(t *testing.T) {
+	store, err := auth.NewSQLiteStore(filepath.Join(t.TempDir(), "auth.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	reg, err := tags.NewRegistry(store.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Replace(t.Context(), "api", map[string]string{"project": "one", "role": "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	next := "api"
+	if err := reg.Update(t.Context(), "api", " role ", &next); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := reg.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot["api"]["project"] != "one" || snapshot["api"]["role"] != "api" {
+		t.Fatalf("atomic update overwrote unrelated tags: %v", snapshot)
+	}
+	if err := reg.Update(t.Context(), "api", "role", nil); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err = reg.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := snapshot["api"]["role"]; exists || snapshot["api"]["project"] != "one" {
+		t.Fatalf("atomic removal changed the wrong tags: %v", snapshot)
+	}
+}

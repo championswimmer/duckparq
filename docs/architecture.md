@@ -115,7 +115,7 @@ Local AI agents query the same API through a read-only MCP server (`internal/mcp
 
 The Services page lets an admin tag an exact service name, including one that has yet to send data. The registry lives in the auth SQLite database (`DUCKPARQ_AUTH_DB_PATH`). Back up this file separately to retain tags and auth state when replacing the volume.
 
-- `PUT /api/v1/service-tags` replaces the service's tags. For example, send `{"service":"backend/api","tags":{"project":"onepixel","lang":"go"}}`. An empty tags object clears the service. The registry allows five axes and twenty distinct values per axis.
+- `PUT /api/v1/service-tags` replaces the service's tags. For example, send `{"service":"backend/api","tags":{"project":"onepixel","lang":"go"}}`. An empty tags object clears the service. It can also atomically set one axis with `{"service":"backend/api","axis":"lang","value":"go"}` or remove one axis with a `null` value, preserving every other axis. The registry allows five axes and twenty distinct values per axis.
 - `GET /api/v1/tags` returns dropdown choices such as `{"axes":{"lang":["go"],"project":["onepixel"]}}`.
 - `GET /api/v1/services` returns sorted names in `services` and matching `{name,lastSeen,tags}` records in `serviceDetails`. A pre-tagged service has a null `lastSeen`. With a start or end time, discovery includes services observed within that range.
 - The services, traces, metrics and logs endpoints accept repeated filters such as `?tag=project:onepixel&tag=lang:go`. All tags and any exact `service` parameter must match. DuckLake receives the resolved names as bound parameters, so edits apply to historical telemetry immediately.

@@ -12,6 +12,7 @@ import {
   type MetricMetadata,
 } from "../lib/metrics";
 import { Metrics } from "./Metrics";
+import { Services } from "./Services";
 
 vi.mock("../components/TimeSeriesChart", () => ({
   TimeSeriesChart: ({
@@ -189,6 +190,35 @@ describe("metric URL and contract helpers", () => {
     expect(shared.searchParams.get("metric")).toBe(requests.name);
     expect(shared.searchParams.get("start")).toBe(location.start);
     expect(shared.searchParams.get("trace_id")).toBe("x");
+  });
+
+  describe("metric service lookup sharing", () => {
+    it("reuses the session's first Services navigation lookup", async () => {
+      let serviceRequests = 0;
+      vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith("/api/v1/services")) {
+          serviceRequests += 1;
+          return Promise.resolve(jsonResponse({
+            serviceDetails: [{ name: "shared-registry", lastSeen: null, tags: {} }],
+          }));
+        }
+        if (url.includes("/metrics/discover")) {
+          return Promise.resolve(jsonResponse({ metrics: [] }));
+        }
+        return Promise.reject(new Error(`unexpected fetch ${url}`));
+      }));
+
+      const first = render(
+        <Services axes={{}} query="" revision={0} refresh={vi.fn()} />,
+      );
+      expect(await screen.findByText("shared-registry")).toBeTruthy();
+      first.unmount();
+
+      render(<Harness />);
+      await screen.findByRole("heading", { name: "Metric catalog" });
+      expect(serviceRequests).toBe(1);
+    });
   });
 
   it("builds the current exact metric query and preserves repeated global tags", () => {
@@ -382,6 +412,32 @@ describe("Metrics", () => {
       />,
     );
     expect(await screen.findByRole("heading", { name: "No services match these tags" })).toBeTruthy();
+  });
+
+  it("preserves the primary empty state while service diagnostics are pending or fail", async () => {
+    let rejectServices!: (error: Error) => void;
+    vi.mocked(fetch).mockImplementation((input) => {
+      if (String(input).includes("/discover")) return Promise.resolve(jsonResponse({ metrics: [] }));
+      if (String(input).includes("/services")) {
+        return new Promise<Response>((_resolve, reject) => { rejectServices = reject; });
+      }
+      return Promise.reject(new Error(`unexpected fetch ${input}`));
+    });
+
+    render(
+      <Metrics
+        location={baseLocation}
+        tagQuery="tag=environment:prod"
+        onLocationChange={vi.fn()}
+        onConnect={vi.fn()}
+      />,
+    );
+    expect(await screen.findByRole("heading", { name: "No metrics match this range" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "No services match these tags" })).toBeNull();
+
+    await act(async () => rejectServices(new Error("registry unavailable")));
+    expect(screen.getByRole("heading", { name: "No metrics match this range" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "No services match these tags" })).toBeNull();
   });
 
   it("renders 422 and load failures with retry, then recovers from empty queries", async () => {

@@ -7,17 +7,175 @@ export interface ServiceDetail {
   tags: Record<string, string>;
 }
 
-export async function fetchServices(query: URLSearchParams, signal?: AbortSignal) {
-  const response = await fetch(`/api/v1/services?${query}`, { signal });
-  if (!response.ok) throw new Error("Unable to load services.");
-  return (await response.json()).serviceDetails as ServiceDetail[];
+interface ServiceRequest {
+  key: string;
+  epoch: number;
+  generation?: string | number;
+  controller: AbortController;
+  subscribers: Map<number, {
+    resolve: (services: ServiceDetail[]) => void;
+    reject: (error: Error) => void;
+    signal?: AbortSignal;
+    onAbort?: () => void;
+  }>;
+  promise: Promise<ServiceDetail[]>;
 }
 
-export async function replaceTags(name: string, tags: ServiceDetail["tags"]) {
+let serviceRequestEpoch = 0;
+let nextSubscriber = 0;
+const SERVICE_CACHE_TTL_MS = 30_000;
+const serviceCache = new Map<string, {
+  services: ServiceDetail[];
+  settledAt: number;
+  generation?: string | number;
+}>();
+const serviceRequests = new Map<string, ServiceRequest>();
+
+function abortError() {
+  return new DOMException("The operation was aborted.", "AbortError");
+}
+
+function serviceLookupKey(query: URLSearchParams) {
+  return [...query].sort(([leftAxis, leftValue], [rightAxis, rightValue]) =>
+    leftAxis === rightAxis
+      ? leftValue.localeCompare(rightValue)
+      : leftAxis.localeCompare(rightAxis),
+  ).map(([axis, value]) => `${encodeURIComponent(axis)}=${encodeURIComponent(value)}`).join("&");
+}
+
+function startServiceRequest(key: string, generation?: string | number) {
+  const controller = new AbortController();
+  const request: ServiceRequest = {
+    key,
+    epoch: serviceRequestEpoch,
+    generation,
+    controller,
+    subscribers: new Map(),
+    promise: Promise.resolve([]),
+  };
+  request.promise = fetch(`/api/v1/services?${key}`, { signal: controller.signal })
+    .then(async (response) => {
+      if (!response.ok) throw new Error("Unable to load services.");
+      return (await response.json()).serviceDetails as ServiceDetail[];
+    });
+  serviceRequests.set(key, request);
+  request.promise.then(
+    (services) => settleServiceRequest(request, services),
+    (error) => settleServiceRequest(request, undefined, error),
+  );
+  return request;
+}
+
+function settleServiceRequest(request: ServiceRequest, services?: ServiceDetail[], error?: unknown) {
+  const active = serviceRequests.get(request.key) === request;
+  if (active) serviceRequests.delete(request.key);
+  const current = active && request.epoch === serviceRequestEpoch;
+  if (services && current) {
+    serviceCache.set(request.key, {
+      services,
+      settledAt: Date.now(),
+      generation: request.generation,
+    });
+    while (serviceCache.size > 32) {
+      const oldest = serviceCache.keys().next().value;
+      if (oldest === undefined) break;
+      serviceCache.delete(oldest);
+    }
+  }
+  for (const subscriber of request.subscribers.values()) {
+    if (subscriber.signal && subscriber.onAbort) {
+      subscriber.signal.removeEventListener("abort", subscriber.onAbort);
+    }
+    if (subscriber.signal?.aborted || !current) subscriber.reject(abortError());
+    else if (services) subscriber.resolve(services);
+    else subscriber.reject(error instanceof Error ? error : new Error("Unable to load services."));
+  }
+  request.subscribers.clear();
+}
+
+function subscribeToServiceRequest(request: ServiceRequest, signal?: AbortSignal) {
+  return new Promise<ServiceDetail[]>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const id = ++nextSubscriber;
+    const release = () => {
+      if (!request.subscribers.delete(id)) return;
+      signal?.removeEventListener("abort", release);
+      if (request.subscribers.size === 0) {
+        request.controller.abort();
+        if (serviceRequests.get(request.key) === request) serviceRequests.delete(request.key);
+      }
+    };
+    const onAbort = () => {
+      release();
+      reject(abortError());
+    };
+    request.subscribers.set(id, { resolve, reject, signal, onAbort });
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function abortServiceRequest(request: ServiceRequest) {
+  request.controller.abort();
+  if (serviceRequests.get(request.key) === request) serviceRequests.delete(request.key);
+  for (const subscriber of request.subscribers.values()) {
+    if (subscriber.signal && subscriber.onAbort) {
+      subscriber.signal.removeEventListener("abort", subscriber.onAbort);
+    }
+    subscriber.reject(abortError());
+  }
+  request.subscribers.clear();
+}
+
+export function fetchServices(
+  query: URLSearchParams,
+  signal?: AbortSignal,
+  {
+    force = false,
+    generation,
+  }: { force?: boolean; generation?: string | number } = {},
+) {
+  if (signal?.aborted) return Promise.reject(abortError());
+  const key = serviceLookupKey(query);
+  const activeRequest = serviceRequests.get(key);
+  if (activeRequest && activeRequest.generation === generation) {
+    return subscribeToServiceRequest(activeRequest, signal);
+  }
+  if (activeRequest) abortServiceRequest(activeRequest);
+
+  const cached = serviceCache.get(key);
+  const cachedGenerationMatches =
+    generation === undefined || cached?.generation === generation;
+  const cacheIsFresh =
+    cached !== undefined &&
+    Date.now() - cached.settledAt < SERVICE_CACHE_TTL_MS;
+  if ((!force || generation !== undefined) && cacheIsFresh && cachedGenerationMatches) {
+    const epoch = serviceRequestEpoch;
+    return new Promise<ServiceDetail[]>((resolve, reject) => {
+      queueMicrotask(() => {
+        if (signal?.aborted || epoch !== serviceRequestEpoch) reject(abortError());
+        else resolve(cached.services);
+      });
+    });
+  }
+  serviceCache.delete(key);
+  return subscribeToServiceRequest(startServiceRequest(key, generation), signal);
+}
+
+export function invalidateServiceLookups() {
+  serviceRequestEpoch += 1;
+  serviceCache.clear();
+  for (const request of serviceRequests.values()) abortServiceRequest(request);
+  serviceRequests.clear();
+}
+
+export async function updateTag(name: string, axis: string, value: string | null) {
   const response = await fetch("/api/v1/service-tags", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ service: name, tags }),
+    body: JSON.stringify({ service: name, axis, value }),
   });
   if (!response.ok) {
     const body = await response.json();
@@ -66,7 +224,11 @@ export function useTagAxes(active: boolean, revision: number) {
   const [axes, setAxes] = useState<TagAxes>({});
   const [error, setError] = useState(false);
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      setAxes({});
+      setError(false);
+      return;
+    }
     const controller = new AbortController();
     setError(false);
     async function load() {

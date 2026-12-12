@@ -17,7 +17,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { Services } from "./pages/Services";
 import { TagFilters } from "./components/TagFilters";
-import { useTagAxes, useTagQuery } from "./lib/tags";
+import { invalidateServiceLookups, useTagAxes, useTagQuery } from "./lib/tags";
 import { DashboardList, DashboardView } from "./pages/Dashboards";
 import { Traces } from "./pages/Traces";
 import { Metrics } from "./pages/Metrics";
@@ -108,7 +108,10 @@ export function App() {
   const [traceLocation, setTraceLocation] = useState<TraceLocation>(readTraceLocation);
   const [logLocation, setLogLocation] = useState<LogLocation>(readLogLocation);
   const [metricLocation, setMetricLocation] = useState<MetricLocation>(readMetricLocation);
-  const refreshTags = () => setTagRevision((revision) => revision + 1);
+  const refreshTags = () => {
+    invalidateServiceLookups();
+    setTagRevision((revision) => revision + 1);
+  };
   const { query, select, clear: clearTagQuery } = useTagQuery();
   const tagAxes = useTagAxes(Boolean(auth?.authenticated), tagRevision);
   const requestSeqRef = useRef(0);
@@ -250,6 +253,7 @@ export function App() {
     try {
       const status = await fetchAuthStatus();
       if (requestSeqRef.current === seq) {
+        invalidateServiceLookups();
         setAuth(status);
         setAuthError(null);
       }
@@ -276,6 +280,7 @@ export function App() {
   }, [refreshAuth]);
 
   function handleAuthenticated(status: AuthStatus) {
+    invalidateServiceLookups();
     setAuth(status);
     setAuthError(null);
     setAuthLoading(false);
@@ -286,6 +291,7 @@ export function App() {
     setLoggingOut(true);
     try {
       await logoutAdmin();
+      invalidateServiceLookups();
       setAuth({ initialized: true, authenticated: false });
     } catch {
       await refreshAuth();
@@ -543,7 +549,7 @@ export function App() {
             onConnect={() => navigate("connect")}
           />
         )}
-        {tab === "services" && <Services key={query} axes={tagAxes.axes} query={query} revision={tagRevision} refresh={refreshTags} />}
+        {tab === "services" && <Services axes={tagAxes.axes} query={query} revision={tagRevision} refresh={refreshTags} />}
         {tab === "connect" && <Connect />}
       </main>
     </div>
