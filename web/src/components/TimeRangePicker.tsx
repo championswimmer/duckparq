@@ -98,7 +98,9 @@ export function TimeRangePicker({
   }
 
   return (
-    <div className="grid gap-2">
+    // Wraps naturally: the Custom panel sits beside the pills when there is
+    // room and drops to its own row on narrower screens.
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span id={`${id}-label`} className="text-xs text-dp-secondary">
           Time range
@@ -135,10 +137,13 @@ export function TimeRangePicker({
           >
             <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
             Custom
-            <ChevronDown className={`h-3 w-3 transition ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+            <ChevronDown
+              className={`h-3 w-3 transition ${open ? "rotate-180" : ""}`}
+              aria-hidden="true"
+            />
           </button>
         </div>
-        {value.kind === "fixed" && (
+        {value.kind === "fixed" && !open && (
           <p aria-label="Applied fixed window" className="font-mono text-[11px] tabular-nums text-dp-secondary">
             <time dateTime={value.start}>{formatUTCTimestamp(value.start)}</time>
             {" → "}
@@ -154,9 +159,9 @@ export function TimeRangePicker({
           role="group"
           aria-label="Custom time range"
           onKeyDown={onPanelKeyDown}
-          className="dp-inspector max-w-2xl p-3"
+          className="dp-inspector max-w-full p-2.5"
         >
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5">
             <DateTimeField
               id={fromID}
               inputRef={fromRef}
@@ -166,18 +171,20 @@ export function TimeRangePicker({
               onChange={setFromInput}
             />
             <DateTimeField id={toID} label="To" value={toInput} error={errors.to} onChange={setToInput} />
-          </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11px] text-dp-muted">
-              Times are UTC. Up to {Math.round(maxDurationMs / 86_400_000)} days.
-            </p>
-            <div className="flex gap-2">
-              <button type="button" className="dp-btn-secondary" onClick={cancel}>
-                Cancel
-              </button>
-              <button type="button" className="dp-btn-primary py-1.5 text-xs" onClick={apply}>
+            <div className="col-start-3 row-span-2 row-start-1 flex flex-col gap-1.5 pl-1">
+              <button type="button" className="dp-btn-primary py-1 text-xs" onClick={apply}>
                 Apply
               </button>
+              <button type="button" className="dp-btn-secondary py-1" onClick={cancel}>
+                Cancel
+              </button>
+            </div>
+            <div className="col-span-3 grid gap-1">
+              {errors.from && <FieldError id={`${fromID}-error`} message={errors.from} />}
+              {errors.to && <FieldError id={`${toID}-error`} message={errors.to} />}
+              <p className="text-[11px] text-dp-muted">
+                Times are UTC. Up to {Math.round(maxDurationMs / 86_400_000)} days.
+              </p>
             </div>
           </div>
         </div>
@@ -186,6 +193,7 @@ export function TimeRangePicker({
   );
 }
 
+/** Label and input as two cells of the panel's grid; errors render below it. */
 function DateTimeField({
   id,
   label,
@@ -201,31 +209,30 @@ function DateTimeField({
   onChange: (value: string) => void;
   inputRef?: Ref<HTMLInputElement>;
 }) {
-  const errorID = `${id}-error`;
   return (
-    <div className="grid gap-1">
+    <>
       <label htmlFor={id} className="text-xs text-dp-secondary">
         {label}
       </label>
-      <div className="flex items-center gap-2">
-        <input
-          ref={inputRef}
-          id={id}
-          type="datetime-local"
-          step={1}
-          className="dp-input font-mono tabular-nums"
-          value={value}
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? errorID : undefined}
-          onChange={(event) => onChange(event.target.value)}
-        />
-        <span className="font-mono text-[10px] text-dp-muted">UTC</span>
-      </div>
-      {error && (
-        <p id={errorID} role="alert" className="text-xs text-dp-err-ink">
-          {error}
-        </p>
-      )}
-    </div>
+      <input
+        ref={inputRef}
+        id={id}
+        type="datetime-local"
+        step={1}
+        className="dp-input py-1 font-mono text-xs tabular-nums"
+        value={value}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </>
+  );
+}
+
+function FieldError({ id, message }: { id: string; message: string }) {
+  return (
+    <p id={id} role="alert" className="text-xs text-dp-err-ink">
+      {message}
+    </p>
   );
 }
