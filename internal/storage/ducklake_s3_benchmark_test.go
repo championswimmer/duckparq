@@ -6,6 +6,7 @@ import (
 	"math"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -186,7 +187,9 @@ func BenchmarkDuckLakeS3ServiceDiscovery(b *testing.B) {
 			}
 			samples = append(samples, elapsed)
 		}
-		reportS3Benchmark(b, samples, fixture.s3.counters())
+		finalizeS3Benchmark(b.StopTimer, fixture.s3.counters, samples, func(samples []time.Duration, counters mockS3Counters) {
+			reportS3Benchmark(b, samples, counters)
+		})
 	})
 
 	b.Run("warm", func(b *testing.B) {
@@ -207,7 +210,9 @@ func BenchmarkDuckLakeS3ServiceDiscovery(b *testing.B) {
 				b.Fatal(err)
 			}
 		}
-		reportS3Benchmark(b, samples, fixture.s3.counters())
+		finalizeS3Benchmark(b.StopTimer, fixture.s3.counters, samples, func(samples []time.Duration, counters mockS3Counters) {
+			reportS3Benchmark(b, samples, counters)
+		})
 	})
 
 	b.Run("concurrent_dashboard_reads", func(b *testing.B) {
@@ -237,7 +242,9 @@ func BenchmarkDuckLakeS3ServiceDiscovery(b *testing.B) {
 				mu.Unlock()
 			}
 		})
-		reportS3Benchmark(b, samples, fixture.s3.counters())
+		finalizeS3Benchmark(b.StopTimer, fixture.s3.counters, samples, func(samples []time.Duration, counters mockS3Counters) {
+			reportS3Benchmark(b, samples, counters)
+		})
 	})
 }
 
@@ -267,7 +274,27 @@ func BenchmarkDuckLakeS3Flush(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	reportS3Benchmark(b, samples, s3.counters())
+	finalizeS3Benchmark(b.StopTimer, s3.counters, samples, func(samples []time.Duration, counters mockS3Counters) {
+		reportS3Benchmark(b, samples, counters)
+	})
+}
+
+func TestFinalizeS3BenchmarkStopsTimerBeforeSnapshotAndReport(t *testing.T) {
+	var events []string
+	finalizeS3Benchmark(
+		func() { events = append(events, "stop") },
+		func() mockS3Counters {
+			events = append(events, "snapshot")
+			return mockS3Counters{}
+		},
+		[]time.Duration{time.Millisecond},
+		func([]time.Duration, mockS3Counters) {
+			events = append(events, "report")
+		},
+	)
+	if got := strings.Join(events, ","); got != "stop,snapshot,report" {
+		t.Fatalf("benchmark finalization order = %s", got)
+	}
 }
 
 func TestS3BenchmarkMetricsKeepUniqueCardinalityTotal(t *testing.T) {
@@ -275,18 +302,21 @@ func TestS3BenchmarkMetricsKeepUniqueCardinalityTotal(t *testing.T) {
 		[]time.Duration{2 * time.Millisecond, 4 * time.Millisecond},
 		mockS3Counters{
 			GET: 6, UniqueGET: 5, GETBytes: 30,
-			HEAD: 2, LIST: 4, UniqueLIST: 3,
+			HEAD: 2, LIST: 4, UniqueListPrefixes: 3,
 			PUT: 8, PUTBytes: 40,
 			Multipart: 10, MultipartBytes: 50,
 			MultipartInitiates: 2, MultipartParts: 4,
 			MultipartCompletes: 3, MultipartAborts: 1,
 		},
 	)
-	if metrics["unique-get-total"] != 5 || metrics["unique-list-total"] != 3 {
+	if metrics["unique-get-total"] != 5 || metrics["unique-list-prefixes-total"] != 3 {
 		t.Fatalf("unique cardinality metrics = %+v", metrics)
 	}
 	if _, divided := metrics["unique-get/op"]; divided {
 		t.Fatalf("unique GET must not be reported as per-iteration: %+v", metrics)
+	}
+	if _, old := metrics["unique-list-total"]; old {
+		t.Fatalf("ambiguous unique LIST metric remains: %+v", metrics)
 	}
 	want := map[string]float64{
 		"get/op": 3, "get-bytes/op": 15, "head/op": 1, "list/op": 2,
@@ -307,6 +337,16 @@ func reportS3Benchmark(b *testing.B, samples []time.Duration, counters mockS3Cou
 	for name, value := range s3BenchmarkMetrics(samples, counters) {
 		b.ReportMetric(value, name)
 	}
+}
+
+func finalizeS3Benchmark(
+	stopTimer func(),
+	snapshot func() mockS3Counters,
+	samples []time.Duration,
+	report func([]time.Duration, mockS3Counters),
+) {
+	stopTimer()
+	report(samples, snapshot())
 }
 
 func s3BenchmarkMetrics(samples []time.Duration, counters mockS3Counters) map[string]float64 {
@@ -338,6 +378,6 @@ func s3BenchmarkMetrics(samples []time.Duration, counters mockS3Counters) map[st
 	metrics["multipart-complete/op"] = float64(counters.MultipartCompletes) / ops
 	metrics["multipart-abort/op"] = float64(counters.MultipartAborts) / ops
 	metrics["unique-get-total"] = float64(counters.UniqueGET)
-	metrics["unique-list-total"] = float64(counters.UniqueLIST)
+	metrics["unique-list-prefixes-total"] = float64(counters.UniqueListPrefixes)
 	return metrics
 }

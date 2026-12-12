@@ -144,7 +144,7 @@ type mockS3Counters struct {
 	GETBytes           int64
 	HEAD               int64
 	LIST               int64
-	UniqueLIST         int
+	UniqueListPrefixes int
 	PUT                int64
 	PUTBytes           int64
 	Multipart          int64
@@ -157,14 +157,14 @@ type mockS3Counters struct {
 
 func (m *mockS3Server) counters() mockS3Counters {
 	return mockS3Counters{
-		GET:        m.getCalls.Load(),
-		UniqueGET:  len(m.uniqueAccessedKeys(http.MethodGet)),
-		GETBytes:   m.getBytes.Load(),
-		HEAD:       m.headCalls.Load(),
-		LIST:       m.listCalls.Load(),
-		UniqueLIST: len(m.uniqueAccessedKeys("LIST")),
-		PUT:        m.putCalls.Load(),
-		PUTBytes:   m.putBytes.Load(),
+		GET:                m.getCalls.Load(),
+		UniqueGET:          len(m.uniqueAccessedKeys(http.MethodGet)),
+		GETBytes:           m.getBytes.Load(),
+		HEAD:               m.headCalls.Load(),
+		LIST:               m.listCalls.Load(),
+		UniqueListPrefixes: len(m.uniqueAccessedKeys("LIST")),
+		PUT:                m.putCalls.Load(),
+		PUTBytes:           m.putBytes.Load(),
 		Multipart: m.multipartInitiates.Load() + m.multipartParts.Load() +
 			m.multipartCompletes.Load() + m.multipartAborts.Load(),
 		MultipartBytes:     m.multipartPartBytes.Load(),
