@@ -122,7 +122,10 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
         : { query: tagQuery, status: "pending", services: [] },
     );
     previousServiceRequest.current = { query: tagQuery, revision };
-    fetchServices(new URLSearchParams(tagQuery), controller.signal, { force })
+    fetchServices(new URLSearchParams(tagQuery), controller.signal, {
+      force,
+      generation: revision,
+    })
       .then((nextServices) => {
         if (!controller.signal.aborted && sequence === serviceSeq.current) {
           setServiceState({ query: tagQuery, status: "success", services: nextServices });

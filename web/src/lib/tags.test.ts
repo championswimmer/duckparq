@@ -133,6 +133,24 @@ describe("service lookup coalescing", () => {
     ]);
   });
 
+  it("shares a settled forced result within the same refresh generation", async () => {
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => Promise.resolve(response([{ name: "old" }])))
+      .mockImplementationOnce(() => Promise.resolve(response([{ name: "fresh" }])));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchServices(new URLSearchParams());
+    await expect(fetchServices(new URLSearchParams(), undefined, {
+      force: true,
+      generation: 7,
+    })).resolves.toEqual([{ name: "fresh" }]);
+    await expect(fetchServices(new URLSearchParams(), undefined, {
+      force: true,
+      generation: 7,
+    })).resolves.toEqual([{ name: "fresh" }]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps bounded lookups distinct from all-time and retries errors", async () => {
     const fetchMock = vi.fn()
       .mockRejectedValueOnce(new Error("offline"))

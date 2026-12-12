@@ -38,7 +38,10 @@ export function Services({ axes, query, revision, refresh }: {
     if (!sameFilter) setRowState(null);
     setUpdating(Boolean(sameFilter && rows));
     setError("");
-    fetchServices(new URLSearchParams(query), controller.signal, { force })
+    fetchServices(new URLSearchParams(query), controller.signal, {
+      force,
+      generation: revision,
+    })
       .then((data) => {
         if (!controller.signal.aborted && sequence === requestSeq.current) {
           setRowState({ query, rows: data });

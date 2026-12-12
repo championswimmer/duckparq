@@ -53,7 +53,10 @@ export function WidgetRenderer({ input, range, tags, revision = 0, actions, onSe
         try {
           const params = new URLSearchParams();
           for (const [axis, value] of Object.entries(tags)) params.append("tag", `${axis}:${value}`);
-          void fetchServices(params, controller.signal, { force })
+          void fetchServices(params, controller.signal, {
+            force,
+            generation: `${revision}:${retry}`,
+          })
             .then((services) => {
               if (!controller.signal.aborted && sequence === requestSeq.current) {
                 setNoServices(services.length === 0);

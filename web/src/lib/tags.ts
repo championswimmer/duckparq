@@ -10,6 +10,7 @@ export interface ServiceDetail {
 interface ServiceRequest {
   key: string;
   epoch: number;
+  generation?: string | number;
   controller: AbortController;
   subscribers: Map<number, {
     resolve: (services: ServiceDetail[]) => void;
@@ -23,7 +24,11 @@ interface ServiceRequest {
 let serviceRequestEpoch = 0;
 let nextSubscriber = 0;
 const SERVICE_CACHE_TTL_MS = 30_000;
-const serviceCache = new Map<string, { services: ServiceDetail[]; settledAt: number }>();
+const serviceCache = new Map<string, {
+  services: ServiceDetail[];
+  settledAt: number;
+  generation?: string | number;
+}>();
 const serviceRequests = new Map<string, ServiceRequest>();
 
 function abortError() {
@@ -38,11 +43,12 @@ function serviceLookupKey(query: URLSearchParams) {
   ).map(([axis, value]) => `${encodeURIComponent(axis)}=${encodeURIComponent(value)}`).join("&");
 }
 
-function startServiceRequest(key: string) {
+function startServiceRequest(key: string, generation?: string | number) {
   const controller = new AbortController();
   const request: ServiceRequest = {
     key,
     epoch: serviceRequestEpoch,
+    generation,
     controller,
     subscribers: new Map(),
     promise: Promise.resolve([]),
@@ -65,7 +71,11 @@ function settleServiceRequest(request: ServiceRequest, services?: ServiceDetail[
   if (active) serviceRequests.delete(request.key);
   const current = active && request.epoch === serviceRequestEpoch;
   if (services && current) {
-    serviceCache.set(request.key, { services, settledAt: Date.now() });
+    serviceCache.set(request.key, {
+      services,
+      settledAt: Date.now(),
+      generation: request.generation,
+    });
     while (serviceCache.size > 32) {
       const oldest = serviceCache.keys().next().value;
       if (oldest === undefined) break;
@@ -110,18 +120,33 @@ function subscribeToServiceRequest(request: ServiceRequest, signal?: AbortSignal
 export function fetchServices(
   query: URLSearchParams,
   signal?: AbortSignal,
-  { force = false }: { force?: boolean } = {},
+  {
+    force = false,
+    generation,
+  }: { force?: boolean; generation?: string | number } = {},
 ) {
   if (signal?.aborted) return Promise.reject(abortError());
   const key = serviceLookupKey(query);
   const activeRequest = serviceRequests.get(key);
-  if (force) serviceCache.delete(key);
-  if (activeRequest) return subscribeToServiceRequest(activeRequest, signal);
+  if (activeRequest) {
+    if (force && generation !== undefined) activeRequest.generation = generation;
+    return subscribeToServiceRequest(activeRequest, signal);
+  }
+  if (force) {
+    const cached = serviceCache.get(key);
+    if (
+      generation === undefined ||
+      !cached ||
+      cached.generation !== generation
+    ) {
+      serviceCache.delete(key);
+    }
+  }
   if (!force && serviceCache.has(key)) {
     const cached = serviceCache.get(key)!;
     if (Date.now() - cached.settledAt >= SERVICE_CACHE_TTL_MS) {
       serviceCache.delete(key);
-      return subscribeToServiceRequest(startServiceRequest(key), signal);
+      return subscribeToServiceRequest(startServiceRequest(key, generation), signal);
     }
     const epoch = serviceRequestEpoch;
     return new Promise<ServiceDetail[]>((resolve, reject) => {
@@ -131,7 +156,23 @@ export function fetchServices(
       });
     });
   }
-  return subscribeToServiceRequest(startServiceRequest(key), signal);
+  if (force && generation !== undefined) {
+    const cached = serviceCache.get(key);
+    if (
+      cached?.generation === generation &&
+      Date.now() - cached.settledAt < SERVICE_CACHE_TTL_MS
+    ) {
+      const epoch = serviceRequestEpoch;
+      return new Promise<ServiceDetail[]>((resolve, reject) => {
+        queueMicrotask(() => {
+          if (signal?.aborted || epoch !== serviceRequestEpoch) reject(abortError());
+          else resolve(cached.services);
+        });
+      });
+    }
+    serviceCache.delete(key);
+  }
+  return subscribeToServiceRequest(startServiceRequest(key, generation), signal);
 }
 
 export function invalidateServiceLookups() {
