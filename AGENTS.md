@@ -48,10 +48,10 @@ make check       # run all Go + frontend checks
 
 ## Project Skills (`.agents/skills/`)
 
-Always load the `worktrunk` skill first for every repository task. Its worktree
+Always load the `worktrees` skill first for every repository task. Its worktree
 workflow is mandatory, not an optional or domain-specific skill. After that,
 activate any relevant skill before making deep changes in its area:
-- `worktrunk`: Mandatory Clove → Worktrunk → plain Git worktree workflow for every task
+- `worktrees`: Mandatory Clove → Worktrunk → Git worktree workflow for every task
 - `otel-datadog-ingest`: Collector config, Datadog/StatsD compatibility, and `internal/ingest/`
 - `duckdb-parquet-storage`: In-memory flush, DuckDB schema, Parquet export, and S3/Tigris/R2 integration
 - `frontend-charts`: `web/` React + Tailwind + uPlot components and Vite API proxy
