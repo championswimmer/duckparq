@@ -47,6 +47,7 @@ type serviceIndexCommit struct {
 
 type serviceLastSeenIndex struct {
 	mu           sync.RWMutex
+	fileMu       sync.Mutex
 	path         string
 	valid        bool
 	generation   int64
@@ -123,8 +124,14 @@ func (e *DuckLakeEngine) initServiceLastSeenIndex(ctx context.Context, hadTeleme
 }
 
 func (e *DuckLakeEngine) currentServiceIndexGeneration(ctx context.Context) (int64, error) {
+	return e.currentServiceIndexGenerationOn(ctx, e.db)
+}
+
+func (e *DuckLakeEngine) currentServiceIndexGenerationOn(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) (int64, error) {
 	var generation int64
-	err := e.db.QueryRowContext(ctx,
+	err := q.QueryRowContext(ctx,
 		`SELECT COALESCE(max(snapshot_id), 0) FROM ducklake_snapshots('lake')`,
 	).Scan(&generation)
 	if err != nil {
@@ -134,6 +141,8 @@ func (e *DuckLakeEngine) currentServiceIndexGeneration(ctx context.Context) (int
 }
 
 func (e *DuckLakeEngine) writeServiceIndexFile(valid bool, generation int64, services map[string]time.Time) error {
+	e.serviceIndex.fileMu.Lock()
+	defer e.serviceIndex.fileMu.Unlock()
 	if e.serviceIndex.path == "" {
 		return nil
 	}
@@ -289,17 +298,54 @@ func (e *DuckLakeEngine) invalidateServiceIndexLocked(_ context.Context) error {
 	return e.writeServiceIndexFile(false, generation, services)
 }
 
-func (e *DuckLakeEngine) rebuildServiceIndexLocked(ctx context.Context) error {
-	start := time.Now()
-	services, err := e.serviceMaximaExact(ctx, e.db)
+func (e *DuckLakeEngine) refreshServiceIndexGeneration(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) error {
+	generation, err := e.currentServiceIndexGenerationOn(ctx, q)
 	if err != nil {
 		return err
 	}
+	e.serviceIndex.mu.Lock()
+	valid := e.serviceIndex.valid
+	services := maps.Clone(e.serviceIndex.services)
+	if err := e.writeServiceIndexFile(valid, generation, services); err != nil {
+		e.serviceIndex.valid = false
+		e.serviceIndex.mu.Unlock()
+		return err
+	}
+	e.serviceIndex.generation = generation
+	e.serviceIndex.mu.Unlock()
+	return nil
+}
+
+func (e *DuckLakeEngine) rebuildServiceIndexLocked(ctx context.Context) error {
+	return e.rebuildServiceIndexOn(ctx, e.databaseMust())
+}
+
+func (e *DuckLakeEngine) publishExactServiceIndexRebuild(ctx context.Context, services map[string]time.Time) error {
+	start := time.Now()
 	generation, err := e.currentServiceIndexGeneration(ctx)
 	if err != nil {
 		return err
 	}
+	snapshot := make(map[string]time.Time, len(services))
+	for service, lastSeen := range services {
+		if service != "" {
+			snapshot[service] = lastSeen.UTC().Truncate(time.Microsecond)
+		}
+	}
+	if err := e.persistServiceIndexRebuild(generation, snapshot); err != nil {
+		return err
+	}
+	e.serviceIndex.lastRebuild.Store(time.Since(start).Nanoseconds())
+	return nil
+}
+
+func (e *DuckLakeEngine) persistServiceIndexRebuild(generation int64, services map[string]time.Time) error {
 	if err := e.writeServiceIndexFile(true, generation, services); err != nil {
+		e.serviceIndex.mu.Lock()
+		e.serviceIndex.valid = false
+		e.serviceIndex.mu.Unlock()
 		return fmt.Errorf("persist rebuilt service index: %w", err)
 	}
 	e.serviceIndex.mu.Lock()
@@ -307,6 +353,41 @@ func (e *DuckLakeEngine) rebuildServiceIndexLocked(ctx context.Context) error {
 	e.serviceIndex.generation = generation
 	e.serviceIndex.services = services
 	e.serviceIndex.mu.Unlock()
+	return nil
+}
+
+func (e *DuckLakeEngine) rebuildServiceIndexOn(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) error {
+	start := time.Now()
+	if e.serviceIndexRebuildHook != nil {
+		if err := e.serviceIndexRebuildHook(ctx); err != nil {
+			return err
+		}
+	}
+	e.serviceIndex.mu.RLock()
+	valid := e.serviceIndex.valid
+	e.serviceIndex.mu.RUnlock()
+	if valid {
+		return nil
+	}
+	if e.serviceIndexScanHook != nil {
+		if err := e.serviceIndexScanHook(); err != nil {
+			return err
+		}
+	}
+	services, err := e.serviceMaximaExact(ctx, q)
+	if err != nil {
+		return err
+	}
+	generation, err := e.currentServiceIndexGenerationOn(ctx, q)
+	if err != nil {
+		return err
+	}
+	if err := e.persistServiceIndexRebuild(generation, services); err != nil {
+		return err
+	}
 	e.serviceIndex.lastRebuild.Store(time.Since(start).Nanoseconds())
 	return nil
 }
@@ -370,7 +451,11 @@ func (e *DuckLakeEngine) startServiceIndexRebuild() {
 			e.recordServiceIndexRebuild(err)
 			return
 		}
-		err = e.rebuildServiceIndexLocked(ctx)
+		rebuildCtx := ctx
+		if lease.ctx != nil {
+			rebuildCtx = lease.ctx
+		}
+		err = e.rebuildServiceIndexLocked(rebuildCtx)
 		lease.finish(err)
 		e.recordServiceIndexRebuild(err)
 	}()

@@ -259,6 +259,140 @@ func TestServiceIndexRollbackStaleRebuildAndEmptyTags(t *testing.T) {
 	}
 }
 
+func TestServiceIndexRebuildReadLeaseCoexistsWithExactFallback(t *testing.T) {
+	dir := t.TempDir()
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        filepath.Join(dir, "catalog.ducklake"),
+		DataPath:           filepath.Join(dir, "data"),
+		MaxConcurrentReads: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	if err := engine.FlushBatch(t.Context(), ingest.Batch{Logs: []ingest.LogRecord{
+		{Timestamp: now, ServiceName: "fallback", Body: "present"},
+		{Timestamp: now, ServiceName: "other", Body: "present"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.invalidateServiceIndexLocked(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	rebuildStarted := make(chan struct{})
+	releaseRebuild := make(chan struct{})
+	engine.serviceIndexRebuildHook = func(ctx context.Context) error {
+		close(rebuildStarted)
+		select {
+		case <-releaseRebuild:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	engine.serviceIndexScanHook = func() error {
+		return errors.New("rebuild attempted a duplicate scan")
+	}
+	result := make(chan struct {
+		seen map[string]time.Time
+		err  error
+	}, 1)
+	go func() {
+		seen, err := engine.ServiceLastSeen(t.Context(), QueryParams{Service: "fallback"})
+		result <- struct {
+			seen map[string]time.Time
+			err  error
+		}{seen, err}
+	}()
+
+	select {
+	case <-rebuildStarted:
+	case <-time.After(time.Second):
+		t.Fatal("rebuild did not acquire a read lease")
+	}
+	select {
+	case got := <-result:
+		if got.err != nil || len(got.seen) != 1 || !got.seen["fallback"].Equal(now) {
+			t.Fatalf("exact fallback while rebuild blocked = %v, %v", got.seen, got.err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("exact fallback waited for blocked rebuild")
+	}
+	if diag := engine.Diagnostics().ServiceIndex; !diag.Rebuilding || diag.Valid {
+		t.Fatalf("blocked rebuild state = %+v", diag)
+	}
+
+	allResult := make(chan struct {
+		seen map[string]time.Time
+		err  error
+	}, 1)
+	go func() {
+		seen, err := engine.ServiceLastSeen(t.Context(), QueryParams{})
+		allResult <- struct {
+			seen map[string]time.Time
+			err  error
+		}{seen, err}
+	}()
+	select {
+	case got := <-allResult:
+		if got.err != nil || len(got.seen) != 2 ||
+			!got.seen["fallback"].Equal(now) || !got.seen["other"].Equal(now) {
+			t.Fatalf("unfiltered exact fallback while rebuild blocked = %v, %v", got.seen, got.err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("unfiltered exact fallback waited for blocked rebuild")
+	}
+	close(releaseRebuild)
+	waitForServiceIndex(t, engine)
+	diag := engine.Diagnostics().ServiceIndex
+	if diag.Rebuilds != 1 || diag.RebuildErrs != 0 || diag.Fallbacks != 2 {
+		t.Fatalf("fallback/rebuild coalescing = %+v", diag)
+	}
+}
+
+func TestServiceIndexRetentionDisabledMaintenanceSurvivesLocalReopen(t *testing.T) {
+	engine, catalog := newLocalServiceIndexEngine(t, 0)
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	if err := engine.FlushBatch(t.Context(), ingest.Batch{
+		Spans: []ingest.Span{{
+			TraceID: "keep", SpanID: "keep", ServiceName: "local", Name: "op",
+			StartTime: now, EndTime: now.Add(time.Millisecond),
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.RunMaintenance(t.Context(), now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	before := engine.Diagnostics().ServiceIndex
+	if !before.Valid || before.Services != 1 || before.Rebuilds != 0 {
+		t.Fatalf("post-maintenance index = %+v", before)
+	}
+	if err := engine.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath: catalog,
+		DataPath:    filepath.Join(filepath.Dir(catalog), "data"),
+		Retention:   0,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	after := reopened.Diagnostics().ServiceIndex
+	if !after.Valid || after.Services != 1 || after.Rebuilds != 0 || after.Generation != before.Generation {
+		t.Fatalf("reopened maintenance index: before=%+v after=%+v", before, after)
+	}
+	seen, err := reopened.ServiceLastSeen(t.Context(), QueryParams{})
+	if err != nil || len(seen) != 1 || !seen["local"].Equal(now) {
+		t.Fatalf("reopened retention-disabled service = %v, %v", seen, err)
+	}
+}
+
 func TestServiceIndexInterruptedRebuildAndMaintenance(t *testing.T) {
 	engine, catalog := newLocalServiceIndexEngine(t, 24*time.Hour)
 	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)

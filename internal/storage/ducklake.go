@@ -59,32 +59,34 @@ type MaintenanceReport struct {
 // DuckLakeEngine implements Engine and periodic lakehouse
 // maintenance using embedded DuckDB + the DuckLake extension.
 type DuckLakeEngine struct {
-	poolMu             sync.RWMutex
-	admission          *lakeAdmission
-	db                 *sql.DB
-	connector          *initializingDuckDBConnector
-	poolErr            error
-	openPool           func(duckDBConnectionSetup, int) (*sql.DB, *initializingDuckDBConnector, error)
-	connectionSetup    duckDBConnectionSetup
-	maxOpenConnections int
-	catalogPath        string
-	dataPath           string
-	tempDataDir        string
-	tempCatalogDir     string
-	isMemory           bool
-	attachSQL          string
-	s3Ready            bool
-	retention          time.Duration
-	snapshotExpireAge  time.Duration
-	catalogBackupStore ObjectStore
-	catalogBackupKey   string
-	nowFunc            func() time.Time
-	nextLogSequence    uint64
-	diagnostics        engineDiagnosticState
-	appenderClose      func(context.Context, *duckdb.Appender) error
-	reattachCatalog    func(context.Context, *sql.Conn, string) error
-	serviceIndex       serviceLastSeenIndex
-	serviceIndexHook   func() error
+	poolMu                  sync.RWMutex
+	admission               *lakeAdmission
+	db                      *sql.DB
+	connector               *initializingDuckDBConnector
+	poolErr                 error
+	openPool                func(duckDBConnectionSetup, int) (*sql.DB, *initializingDuckDBConnector, error)
+	connectionSetup         duckDBConnectionSetup
+	maxOpenConnections      int
+	catalogPath             string
+	dataPath                string
+	tempDataDir             string
+	tempCatalogDir          string
+	isMemory                bool
+	attachSQL               string
+	s3Ready                 bool
+	retention               time.Duration
+	snapshotExpireAge       time.Duration
+	catalogBackupStore      ObjectStore
+	catalogBackupKey        string
+	nowFunc                 func() time.Time
+	nextLogSequence         uint64
+	diagnostics             engineDiagnosticState
+	appenderClose           func(context.Context, *duckdb.Appender) error
+	reattachCatalog         func(context.Context, *sql.Conn, string) error
+	serviceIndex            serviceLastSeenIndex
+	serviceIndexHook        func() error
+	serviceIndexRebuildHook func(context.Context) error
+	serviceIndexScanHook    func() error
 }
 
 // InstallDuckDBExtensions installs and verifies the httpfs and ducklake extensions
@@ -853,6 +855,7 @@ func (e *DuckLakeEngine) ServicesWithParams(ctx context.Context, params QueryPar
 
 func (e *DuckLakeEngine) ServiceLastSeen(ctx context.Context, params QueryParams) (seen map[string]time.Time, retErr error) {
 	admissionDone := diagnostics.StartStage(ctx, diagnostics.StageEngineAdmission)
+	startRebuild := false
 	if params.TaggedServices != nil && len(params.TaggedServices) == 0 {
 		finish, err := e.beginOperation(ctx)
 		if err != nil {
@@ -889,7 +892,7 @@ func (e *DuckLakeEngine) ServiceLastSeen(ctx context.Context, params QueryParams
 		}
 		finish()
 		e.serviceIndex.fallbacks.Add(1)
-		e.startServiceIndexRebuild()
+		startRebuild = true
 	}
 
 	admissionStart := time.Now()
@@ -906,8 +909,17 @@ func (e *DuckLakeEngine) ServiceLastSeen(ctx context.Context, params QueryParams
 		e.diagnostics.finished("service_discovery", time.Since(started), retErr)
 		release()
 	}()
+	if startRebuild {
+		e.startServiceIndexRebuild()
+	}
 
-	return e.serviceLastSeenExact(ctx, params)
+	seen, err = e.serviceLastSeenExact(ctx, params)
+	if err == nil && startRebuild && params.Service == "" && params.TaggedServices == nil {
+		// Use the initiating exact fallback as the rebuild scan. The read lease
+		// keeps writes and maintenance out until the snapshot is durable.
+		_ = e.publishExactServiceIndexRebuild(ctx, seen)
+	}
+	return seen, err
 }
 
 func (e *DuckLakeEngine) serviceLastSeenExact(ctx context.Context, params QueryParams) (map[string]time.Time, error) {
@@ -1685,9 +1697,11 @@ func (e *DuckLakeEngine) runMaintenanceExclusive(ctx context.Context, nowUTC tim
 	}
 	report.FilesCleaned = cleaned
 	if e.retention > 0 {
-		if err := e.rebuildServiceIndexLocked(ctx); err != nil {
+		if err := e.rebuildServiceIndexOn(ctx, conn); err != nil {
 			return report, "", fmt.Errorf("rebuild service last-seen index: %w", err)
 		}
+	} else if err := e.refreshServiceIndexGeneration(ctx, conn); err != nil {
+		return report, "", fmt.Errorf("refresh service last-seen index: %w", err)
 	}
 
 	if e.catalogBackupStore != nil && !e.isMemory {
