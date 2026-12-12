@@ -270,10 +270,49 @@ func BenchmarkDuckLakeS3Flush(b *testing.B) {
 	reportS3Benchmark(b, samples, s3.counters())
 }
 
+func TestS3BenchmarkMetricsKeepUniqueCardinalityTotal(t *testing.T) {
+	metrics := s3BenchmarkMetrics(
+		[]time.Duration{2 * time.Millisecond, 4 * time.Millisecond},
+		mockS3Counters{
+			GET: 6, UniqueGET: 5, GETBytes: 30,
+			HEAD: 2, LIST: 4, UniqueLIST: 3,
+			PUT: 8, PUTBytes: 40,
+			Multipart: 10, MultipartBytes: 50,
+			MultipartInitiates: 2, MultipartParts: 4,
+			MultipartCompletes: 3, MultipartAborts: 1,
+		},
+	)
+	if metrics["unique-get-total"] != 5 || metrics["unique-list-total"] != 3 {
+		t.Fatalf("unique cardinality metrics = %+v", metrics)
+	}
+	if _, divided := metrics["unique-get/op"]; divided {
+		t.Fatalf("unique GET must not be reported as per-iteration: %+v", metrics)
+	}
+	want := map[string]float64{
+		"get/op": 3, "get-bytes/op": 15, "head/op": 1, "list/op": 2,
+		"put/op": 4, "put-bytes/op": 20,
+		"multipart/op": 5, "multipart-bytes/op": 25,
+		"multipart-initiate/op": 1, "multipart-part/op": 2,
+		"multipart-complete/op": 1.5, "multipart-abort/op": 0.5,
+	}
+	for name, expected := range want {
+		if metrics[name] != expected {
+			t.Fatalf("%s = %v, want %v", name, metrics[name], expected)
+		}
+	}
+}
+
 func reportS3Benchmark(b *testing.B, samples []time.Duration, counters mockS3Counters) {
 	b.Helper()
+	for name, value := range s3BenchmarkMetrics(samples, counters) {
+		b.ReportMetric(value, name)
+	}
+}
+
+func s3BenchmarkMetrics(samples []time.Duration, counters mockS3Counters) map[string]float64 {
+	metrics := map[string]float64{}
 	if len(samples) == 0 {
-		return
+		return metrics
 	}
 	sorted := slices.Clone(samples)
 	slices.Sort(sorted)
@@ -282,14 +321,23 @@ func reportS3Benchmark(b *testing.B, samples []time.Duration, counters mockS3Cou
 		index = max(0, min(index, len(sorted)-1))
 		return sorted[index]
 	}
-	b.ReportMetric(float64(len(samples)), "samples")
-	b.ReportMetric(float64(percentile(0.50).Nanoseconds()), "p50-ns")
-	b.ReportMetric(float64(percentile(0.95).Nanoseconds()), "p95-ns")
+	metrics["samples"] = float64(len(samples))
+	metrics["p50-ns"] = float64(percentile(0.50).Nanoseconds())
+	metrics["p95-ns"] = float64(percentile(0.95).Nanoseconds())
 	ops := float64(len(samples))
-	b.ReportMetric(float64(counters.GET)/ops, "get/op")
-	b.ReportMetric(float64(counters.UniqueGET)/ops, "unique-get/op")
-	b.ReportMetric(float64(counters.GETBytes)/ops, "get-bytes/op")
-	b.ReportMetric(float64(counters.HEAD)/ops, "head/op")
-	b.ReportMetric(float64(counters.LIST)/ops, "list/op")
-	b.ReportMetric(float64(counters.UniqueLIST)/ops, "unique-list/op")
+	metrics["get/op"] = float64(counters.GET) / ops
+	metrics["get-bytes/op"] = float64(counters.GETBytes) / ops
+	metrics["head/op"] = float64(counters.HEAD) / ops
+	metrics["list/op"] = float64(counters.LIST) / ops
+	metrics["put/op"] = float64(counters.PUT) / ops
+	metrics["put-bytes/op"] = float64(counters.PUTBytes) / ops
+	metrics["multipart/op"] = float64(counters.Multipart) / ops
+	metrics["multipart-bytes/op"] = float64(counters.MultipartBytes) / ops
+	metrics["multipart-initiate/op"] = float64(counters.MultipartInitiates) / ops
+	metrics["multipart-part/op"] = float64(counters.MultipartParts) / ops
+	metrics["multipart-complete/op"] = float64(counters.MultipartCompletes) / ops
+	metrics["multipart-abort/op"] = float64(counters.MultipartAborts) / ops
+	metrics["unique-get-total"] = float64(counters.UniqueGET)
+	metrics["unique-list-total"] = float64(counters.UniqueLIST)
+	return metrics
 }

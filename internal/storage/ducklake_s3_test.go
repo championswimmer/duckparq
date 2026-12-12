@@ -52,13 +52,19 @@ type mockS3Server struct {
 	srv    *httptest.Server
 	bucket string
 
-	listCalls   atomic.Int64
-	getCalls    atomic.Int64
-	headCalls   atomic.Int64
-	putCalls    atomic.Int64
-	deleteCalls atomic.Int64
-	getBytes    atomic.Int64
-	latency     atomic.Int64
+	listCalls          atomic.Int64
+	getCalls           atomic.Int64
+	headCalls          atomic.Int64
+	putCalls           atomic.Int64
+	deleteCalls        atomic.Int64
+	getBytes           atomic.Int64
+	putBytes           atomic.Int64
+	multipartInitiates atomic.Int64
+	multipartParts     atomic.Int64
+	multipartPartBytes atomic.Int64
+	multipartCompletes atomic.Int64
+	multipartAborts    atomic.Int64
+	latency            atomic.Int64
 
 	mu        sync.Mutex
 	objects   map[string]s3StoredObject
@@ -98,6 +104,12 @@ func (m *mockS3Server) resetCounters() {
 	m.putCalls.Store(0)
 	m.deleteCalls.Store(0)
 	m.getBytes.Store(0)
+	m.putBytes.Store(0)
+	m.multipartInitiates.Store(0)
+	m.multipartParts.Store(0)
+	m.multipartPartBytes.Store(0)
+	m.multipartCompletes.Store(0)
+	m.multipartAborts.Store(0)
 	m.mu.Lock()
 	m.accessLog = nil
 	m.mu.Unlock()
@@ -127,12 +139,20 @@ func (m *mockS3Server) uniqueAccessedKeys(method string) []string {
 }
 
 type mockS3Counters struct {
-	GET        int64
-	UniqueGET  int
-	GETBytes   int64
-	HEAD       int64
-	LIST       int64
-	UniqueLIST int
+	GET                int64
+	UniqueGET          int
+	GETBytes           int64
+	HEAD               int64
+	LIST               int64
+	UniqueLIST         int
+	PUT                int64
+	PUTBytes           int64
+	Multipart          int64
+	MultipartBytes     int64
+	MultipartInitiates int64
+	MultipartParts     int64
+	MultipartCompletes int64
+	MultipartAborts    int64
 }
 
 func (m *mockS3Server) counters() mockS3Counters {
@@ -143,6 +163,15 @@ func (m *mockS3Server) counters() mockS3Counters {
 		HEAD:       m.headCalls.Load(),
 		LIST:       m.listCalls.Load(),
 		UniqueLIST: len(m.uniqueAccessedKeys("LIST")),
+		PUT:        m.putCalls.Load(),
+		PUTBytes:   m.putBytes.Load(),
+		Multipart: m.multipartInitiates.Load() + m.multipartParts.Load() +
+			m.multipartCompletes.Load() + m.multipartAborts.Load(),
+		MultipartBytes:     m.multipartPartBytes.Load(),
+		MultipartInitiates: m.multipartInitiates.Load(),
+		MultipartParts:     m.multipartParts.Load(),
+		MultipartCompletes: m.multipartCompletes.Load(),
+		MultipartAborts:    m.multipartAborts.Load(),
 	}
 }
 
@@ -236,6 +265,8 @@ func (m *mockS3Server) handle(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodDelete:
 		if uploadID := q.Get("uploadId"); uploadID != "" {
+			m.multipartAborts.Add(1)
+			m.recordAccess("MULTIPART_ABORT", key, r.URL.RawQuery, "", 0)
 			m.mu.Lock()
 			delete(m.uploads, uploadID)
 			m.mu.Unlock()
@@ -256,6 +287,7 @@ func (m *mockS3Server) handlePut(w http.ResponseWriter, r *http.Request, key str
 		return
 	}
 	m.putCalls.Add(1)
+	m.putBytes.Add(int64(len(body)))
 	m.recordAccess(http.MethodPut, key, r.URL.RawQuery, "", len(body))
 
 	etag := storeETag(body)
@@ -506,6 +538,8 @@ func (m *mockS3Server) handleList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *mockS3Server) handleInitiateMultipart(w http.ResponseWriter, key string) {
+	m.multipartInitiates.Add(1)
+	m.recordAccess("MULTIPART_INITIATE", key, "uploads", "", 0)
 	m.mu.Lock()
 	m.uploadSeq++
 	uploadID := fmt.Sprintf("upload-%d", m.uploadSeq)
@@ -540,6 +574,9 @@ func (m *mockS3Server) handleUploadPart(w http.ResponseWriter, r *http.Request, 
 		writeS3Error(w, http.StatusBadRequest, "IncompleteBody", err.Error(), key)
 		return
 	}
+	m.multipartParts.Add(1)
+	m.multipartPartBytes.Add(int64(len(body)))
+	m.recordAccess("MULTIPART_PART", key, r.URL.RawQuery, "", len(body))
 
 	m.mu.Lock()
 	up, ok := m.uploads[uploadID]
@@ -557,6 +594,8 @@ func (m *mockS3Server) handleUploadPart(w http.ResponseWriter, r *http.Request, 
 }
 
 func (m *mockS3Server) handleCompleteMultipart(w http.ResponseWriter, _ *http.Request, key, uploadID string) {
+	m.multipartCompletes.Add(1)
+	m.recordAccess("MULTIPART_COMPLETE", key, "uploadId="+uploadID, "", 0)
 	m.mu.Lock()
 	up, ok := m.uploads[uploadID]
 	if ok {
@@ -580,9 +619,6 @@ func (m *mockS3Server) handleCompleteMultipart(w http.ResponseWriter, _ *http.Re
 	}
 	data := combined.Bytes()
 	etag := storeETag(data)
-
-	m.putCalls.Add(1)
-	m.recordAccess(http.MethodPut, key, "multipart-complete", "", len(data))
 
 	m.mu.Lock()
 	m.objects[key] = s3StoredObject{
@@ -748,6 +784,79 @@ func TestMockS3ServerProtocol(t *testing.T) {
 	_ = delResp.Body.Close()
 	if delResp.StatusCode != http.StatusOK || len(s3.keys("")) != 0 {
 		t.Fatalf("batch delete = (%d, keys=%v)", delResp.StatusCode, s3.keys(""))
+	}
+}
+
+func TestMockS3CountersTrackPutAndMultipart(t *testing.T) {
+	s3 := newMockS3Server(t, "counter-bucket")
+	key := "telemetry/counter.parquet"
+	request := func(method, target string, body io.Reader) *http.Response {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, target, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := s3.srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	resp := request(http.MethodPut, s3.srv.URL+"/counter-bucket/"+key, strings.NewReader("direct"))
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT status = %d", resp.StatusCode)
+	}
+
+	resp = request(http.MethodPost, s3.srv.URL+"/counter-bucket/"+key+"?uploads", nil)
+	var initiated struct {
+		UploadID string `xml:"UploadId"`
+	}
+	if err := xml.NewDecoder(resp.Body).Decode(&initiated); err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if initiated.UploadID == "" {
+		t.Fatal("multipart initiation returned no upload ID")
+	}
+
+	resp = request(
+		http.MethodPut,
+		fmt.Sprintf("%s/counter-bucket/%s?uploadId=%s&partNumber=1", s3.srv.URL, key, initiated.UploadID),
+		strings.NewReader("part-data"),
+	)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("upload part status = %d", resp.StatusCode)
+	}
+
+	resp = request(
+		http.MethodPost,
+		fmt.Sprintf("%s/counter-bucket/%s?uploadId=%s", s3.srv.URL, key, initiated.UploadID),
+		strings.NewReader("<CompleteMultipartUpload/>"),
+	)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("complete multipart status = %d", resp.StatusCode)
+	}
+
+	counters := s3.counters()
+	if counters.PUT != 1 || counters.PUTBytes != 6 {
+		t.Fatalf("PUT counters = %+v", counters)
+	}
+	if counters.Multipart != 3 ||
+		counters.MultipartInitiates != 1 ||
+		counters.MultipartParts != 1 ||
+		counters.MultipartCompletes != 1 ||
+		counters.MultipartAborts != 0 ||
+		counters.MultipartBytes != 9 {
+		t.Fatalf("multipart counters = %+v", counters)
+	}
+	s3.resetCounters()
+	if reset := s3.counters(); reset.PUT != 0 || reset.PUTBytes != 0 ||
+		reset.Multipart != 0 || reset.MultipartBytes != 0 {
+		t.Fatalf("reset counters = %+v", reset)
 	}
 }
 

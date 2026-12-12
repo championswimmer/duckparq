@@ -95,8 +95,10 @@ does not expose these diagnostics.
 The reproducible mock-S3 benchmark uses 100 alternating-service, one-minute
 batches in one UTC day (300 Parquet objects), simulated network latency and a
 larger-history variant. It reports cold, warm, concurrent dashboard, and flush
-samples, p50/p95, allocations, bytes transferred, unique GET objects, and
-GET/HEAD/LIST request counts without embedding performance thresholds in CI:
+samples, p50/p95, allocations, transferred bytes, total unique GET/LIST objects,
+and GET/HEAD/LIST/PUT/multipart request counts without embedding performance
+thresholds in CI. Benchmark-wide uniqueness is a total, not a per-iteration
+average:
 
 ```sh
 go test ./internal/storage \
