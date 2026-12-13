@@ -99,6 +99,78 @@ func TestNextCompactionTime(t *testing.T) {
 	}
 }
 
+// TestDuckLakeRunCompactionDefaultsMergeFlushSizedFiles guards the built-in
+// thresholds: a one-minute flush writes a few-KB Parquet file per partition,
+// and the defaults must treat those as small. The former 4096-byte default
+// excluded every real flush file, so production never compacted.
+func TestDuckLakeRunCompactionDefaultsMergeFlushSizedFiles(t *testing.T) {
+	ctx := t.Context()
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath: filepath.Join(t.TempDir(), "catalog.ducklake"),
+		DataPath:    filepath.Join(t.TempDir(), "data"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	ts := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	const flushes = defaultCompactionMinFiles + 4
+	const spansPerFlush = 40 // ~6 KB per file, like a production flush
+	for i := range flushes {
+		spans := make([]ingest.Span, 0, spansPerFlush)
+		for j := range spansPerFlush {
+			start := ts.Add(time.Duration(i)*time.Minute + time.Duration(j)*time.Millisecond)
+			spans = append(spans, ingest.Span{
+				TraceID: fmt.Sprintf("%032x", i+1), SpanID: fmt.Sprintf("%016x", i*100+j+1),
+				ServiceName: "api", Name: "GET /items", Kind: "SERVER",
+				StartTime: start, EndTime: start.Add(5 * time.Millisecond), DurationMs: 5,
+				StatusCode: "OK", Attributes: map[string]string{"http.route": "/items", "http.method": "GET"},
+			})
+		}
+		if err := engine.InsertSpans(ctx, spans); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var smallest int64
+	if err := engine.databaseMust().QueryRowContext(ctx,
+		"SELECT min(data_file_size_bytes) FROM ducklake_list_files('lake', 'spans')").Scan(&smallest); err != nil {
+		t.Fatal(err)
+	}
+	if smallest <= 4096 {
+		t.Fatalf("fixture files too small to model production flushes: %d bytes", smallest)
+	}
+	before := countLakeFiles(t, engine, "spans")
+	if before != flushes {
+		t.Fatalf("span files before compaction = %d, want %d", before, flushes)
+	}
+	report, err := engine.RunCompaction(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := countLakeFiles(t, engine, "spans")
+	if report.FilesMerged < flushes || after >= before {
+		t.Fatalf("default compaction did not merge flush-sized files: before=%d after=%d report=%+v", before, after, report)
+	}
+	spans, err := engine.QuerySpans(ctx, QueryParams{Limit: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spans) != flushes*spansPerFlush {
+		t.Fatalf("spans after compaction = %d, want %d", len(spans), flushes*spansPerFlush)
+	}
+}
+
+func countLakeFiles(t *testing.T, engine *DuckLakeEngine, table string) int {
+	t.Helper()
+	var n int
+	if err := engine.databaseMust().QueryRowContext(t.Context(),
+		"SELECT count(DISTINCT data_file) FROM ducklake_list_files('lake', '"+table+"') WHERE delete_file IS NULL").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 func TestDuckLakeRunCompactionThresholdAndReport(t *testing.T) {
 	ctx := t.Context()
 	engine, err := NewDuckLakeEngine(DuckLakeOptions{

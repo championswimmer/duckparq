@@ -105,3 +105,35 @@ func TestUpdateValidatesAndNotifies(t *testing.T) {
 		t.Fatalf("Map() = %v", m)
 	}
 }
+
+func TestStaleSeededDefaultsAreUpgraded(t *testing.T) {
+	db := openDB(t)
+	if _, err := NewStore(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a database seeded by an older release.
+	for key, value := range map[string]string{
+		"compaction_max_file_size": "4096",
+		"compaction_interval":      "6h",
+		"compaction_max_files":     "32", // an admin choice: must survive
+	} {
+		if _, err := db.Exec(`UPDATE app_settings SET value = ? WHERE key = ?`, value, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := NewStore(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := s.Get()
+	if got.CompactionMaxFileSize != Defaults().CompactionMaxFileSize || got.CompactionInterval != Defaults().CompactionInterval {
+		t.Fatalf("stale defaults not upgraded: %+v", got)
+	}
+	if got.CompactionMaxFiles != 32 {
+		t.Fatalf("admin-chosen compaction_max_files = %d, want 32", got.CompactionMaxFiles)
+	}
+	var stored string
+	if err := db.QueryRow(`SELECT value FROM app_settings WHERE key = 'compaction_max_file_size'`).Scan(&stored); err != nil || stored != "67108864" {
+		t.Fatalf("stored compaction_max_file_size = %q (%v)", stored, err)
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,9 +44,9 @@ func Defaults() Settings {
 		FlushMaxBatch:         5000,
 		BufferMaxRecords:      100000,
 		Retention:             720 * time.Hour,
-		CompactionInterval:    6 * time.Hour,
+		CompactionInterval:    time.Hour,
 		CompactionMinFiles:    8,
-		CompactionMaxFileSize: 4096,
+		CompactionMaxFileSize: 64 << 20,
 		CompactionMaxFiles:    64,
 		SessionTTL:            7 * 24 * time.Hour,
 		DashboardRefresh:      time.Minute,
@@ -68,6 +69,10 @@ type definition struct {
 	kind      kind
 	get       func(Settings) string
 	set       func(*Settings, string) error
+	// staleDefaults are earlier built-in defaults that turned out to be wrong.
+	// A stored row still holding one of them was seeded, not chosen, so it is
+	// upgraded to the current default on boot.
+	staleDefaults []string
 }
 
 func durationDef(key, env string, k kind, field func(*Settings) *time.Duration) definition {
@@ -83,6 +88,11 @@ func durationDef(key, env string, k kind, field func(*Settings) *time.Duration) 
 			return nil
 		},
 	}
+}
+
+func withStaleDefaults(def definition, stale ...string) definition {
+	def.staleDefaults = stale
+	return def
 }
 
 func intDef(key, env string, field func(*Settings) *int) definition {
@@ -105,7 +115,12 @@ var definitions = []definition{
 	intDef("flush_max_batch", "DUCKPARQ_FLUSH_MAX_BATCH", func(s *Settings) *int { return &s.FlushMaxBatch }),
 	intDef("buffer_max_records", "DUCKPARQ_BUFFER_MAX_RECORDS", func(s *Settings) *int { return &s.BufferMaxRecords }),
 	durationDef("retention", "DUCKPARQ_RETENTION", kindDurationZeroOff, func(s *Settings) *time.Duration { return &s.Retention }),
-	durationDef("compaction_interval", "DUCKPARQ_COMPACTION_INTERVAL", kindDurationZeroOff, func(s *Settings) *time.Duration { return &s.CompactionInterval }),
+	withStaleDefaults(
+		// 6h let a day partition pile up ~360 one-minute flush files per table
+		// before a merge, which made every trace query fetch hundreds of objects.
+		durationDef("compaction_interval", "DUCKPARQ_COMPACTION_INTERVAL", kindDurationZeroOff, func(s *Settings) *time.Duration { return &s.CompactionInterval }),
+		"6h",
+	),
 	intDef("compaction_min_files", "DUCKPARQ_COMPACTION_MIN_FILES", func(s *Settings) *int { return &s.CompactionMinFiles }),
 	{
 		key: "compaction_max_file_size", legacyEnv: "DUCKPARQ_COMPACTION_MAX_FILE_SIZE", kind: kindInt,
@@ -118,6 +133,9 @@ var definitions = []definition{
 			s.CompactionMaxFileSize = n
 			return nil
 		},
+		// 4096 bytes is smaller than a single one-minute flush file (~5 KB), so
+		// ducklake_merge_adjacent_files excluded every file and nothing merged.
+		staleDefaults: []string{"4096"},
 	},
 	intDef("compaction_max_files", "DUCKPARQ_COMPACTION_MAX_FILES", func(s *Settings) *int { return &s.CompactionMaxFiles }),
 	durationDef("session_ttl", "DUCKPARQ_SESSION_TTL", kindDuration, func(s *Settings) *time.Duration { return &s.SessionTTL }),
@@ -210,6 +228,16 @@ func (s *Store) seedAndLoad(ctx context.Context) error {
 			envValue = strings.TrimSpace(os.Getenv(def.legacyEnv))
 		}
 		if raw, ok := stored[def.key]; ok {
+			if slices.Contains(def.staleDefaults, strings.TrimSpace(raw)) {
+				upgraded := def.get(current)
+				if _, err := s.db.ExecContext(ctx,
+					`UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ? AND value = ?`,
+					upgraded, now, def.key, raw); err != nil {
+					return fmt.Errorf("upgrade stale default for %s: %w", def.key, err)
+				}
+				log.Printf("upgraded setting %s from former default %s to %s", def.key, raw, upgraded)
+				raw = upgraded
+			}
 			if err := def.set(&current, raw); err != nil {
 				log.Printf("WARNING: stored setting %s=%q is invalid (%v); using default %s", def.key, raw, err, def.get(current))
 			}

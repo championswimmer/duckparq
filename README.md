@@ -138,9 +138,9 @@ without a restart.
 | `flush_max_batch` | `5000` | Records buffered before an immediate flush |
 | `buffer_max_records` | `100000` | Buffer capacity; ingest beyond it gets HTTP 429 |
 | `retention` | `720h` (`30d`) | Retention window for daily DuckLake maintenance (`0` disables pruning) |
-| `compaction_interval` | `6h` | UTC-aligned merge-only compaction cadence (`0` disables; `12h` lowers write amplification) |
+| `compaction_interval` | `1h` | UTC-aligned merge-only compaction cadence (`0` disables; longer intervals lower write amplification but leave more small files for queries to read) |
 | `compaction_min_files` | `8` | Minimum small files in a table before a compaction pass runs |
-| `compaction_max_file_size` | `4096` | Largest input file (bytes) considered small enough to compact |
+| `compaction_max_file_size` | `67108864` (64 MiB) | Files smaller than this (bytes) are merged; larger files are left alone |
 | `compaction_max_files` | `64` | Maximum candidate files merged per table in one pass |
 | `session_ttl` | `168h` (`7d`) | Admin session lifetime (applies to new logins) |
 | `dashboard_refresh_interval` | `1m` | Dashboard auto-refresh in the web UI (`0` disables) |

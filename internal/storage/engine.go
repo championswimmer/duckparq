@@ -23,7 +23,7 @@ import (
 const DefaultMaintenanceOffset = 30 * time.Minute
 
 const (
-	DefaultCompactionInterval  = 6 * time.Hour
+	DefaultCompactionInterval  = time.Hour
 	DefaultCompactionTimeout   = 5 * time.Minute
 	DefaultCompactionRetryWait = 30 * time.Second
 	MaxCompactionRetryWait     = 30 * time.Minute
