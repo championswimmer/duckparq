@@ -136,14 +136,34 @@
           <p class="eyebrow">Install &middot; Railway</p>
           <h1>Deploy to Railway</h1>
           <p class="doc-lead">
-            <strong>duckparq</strong> ships a turnkey Infrastructure as Code
-            definition in <code>deploy/railway/railway.ts</code> built on the
-            <code>railway/iac</code> TypeScript SDK. Running one apply command
-            provisions the <code>duckparq</code> server, the private
+            <strong>duckparq</strong> can be deployed in one click with the
+            official Railway template or via the <code>railway/iac</code>
+            TypeScript definition in <code>deploy/railway/railway.ts</code>.
+            Both provision the <code>duckparq</code> server, the private
             <code>otel-collector</code> ingress service, a Tigris
             <code>duckparq-storage</code> bucket, and a 5 GB
             <code>duckparq-data</code> persistent volume.
           </p>
+          <div class="deploy-cta">
+            <a
+              href="https://railway.com/deploy/duckparq?utm_medium=integration&amp;utm_source=button&amp;utm_campaign=duckparq"
+              class="railway-deploy-btn"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <img
+                src="https://railway.com/button.svg"
+                alt="Deploy on Railway"
+                width="183"
+                height="40"
+              />
+            </a>
+            <p class="deploy-cta-note">
+              Provisions all four resources and an auto-generated
+              <code>*.up.railway.app</code> domain. After deploying, jump to
+              <a href="#wire-ingest-key">Wire the collector ingest key</a>.
+            </p>
+          </div>
         </section>
 
         <section class="doc-section" aria-labelledby="provisioned-resources">
@@ -200,13 +220,14 @@
         </section>
 
         <section class="doc-section" aria-labelledby="prerequisites-deploy">
-          <h2 id="prerequisites-deploy">Prerequisites &amp; deploy</h2>
+          <h2 id="prerequisites-deploy">CLI deploy (Infrastructure as Code)</h2>
           <p>
-            Install the Railway CLI and authenticate before planning or applying
-            the project graph. By default, <code>deploy/railway/template.ts</code>
-            tracks <code>championswimmer/duckparq</code> on <code>main</code>;
-            edit <code>repo</code>, <code>branch</code>, or
-            <code>bucketRegion</code> if deploying from your own fork.
+            For standard installs, use the <strong>Deploy on Railway</strong>
+            button above. If you are deploying from a fork or customizing
+            <code>repo</code>, <code>branch</code>, <code>bucketRegion</code>,
+            or <code>volumeSizeMB</code> in
+            <code>deploy/railway/template.ts</code>, install the Railway CLI
+            and apply <code>deploy/railway/railway.ts</code> directly:
           </p>
           <div class="code-block">
             <div class="code-block-header">

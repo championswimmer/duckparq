@@ -1,11 +1,18 @@
 # Railway.com Infrastructure as Code (`deploy/railway/`)
 
-`duckparq` uses Railway's native Infrastructure as Code ([`deploy/railway/railway.ts`](railway.ts)) via the `railway/iac` TypeScript SDK rather than legacy single-service `railway.toml`.
+`duckparq` is available as an official one-click Railway template and also ships Railway's native Infrastructure as Code ([`deploy/railway/railway.ts`](railway.ts)) via the `railway/iac` TypeScript SDK rather than legacy single-service `railway.toml`.
+
+## One-Click Deploy
+
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/duckparq?utm_medium=integration&utm_source=button&utm_campaign=duckparq)
+
+Deploying the template provisions `duckparq-storage`, `duckparq-data`, `duckparq` (with an auto-generated `*.up.railway.app` HTTPS domain), and `otel-collector`, then only requires setting your admin password on first visit and pasting a named ingest key into `otel-collector` (see [Secure-by-Default Ingest Auth](#secure-by-default-ingest-auth)).
 
 ## Files
 
 - [`template.ts`](template.ts) — Parameterized `buildDuckparqProject` builder.
 - [`railway.ts`](railway.ts) — Turnkey generic Railway template (no personal custom domains or landing page service).
+- [`TEMPLATE_README.md`](TEMPLATE_README.md) — Railway Marketplace template overview markdown.
 - [`production.ts`](production.ts) — Personal production overrides (`app.duckparq.com`, `duckparq-site` on `duckparq.com`, `europe-west4-drams3a` volume region).
 - [`validate.ts`](validate.ts) — Offline graph validation for both `railway.ts` and `production.ts`.
 
@@ -51,6 +58,16 @@ For personal production with custom domains and `duckparq-site`:
 railway config plan --file deploy/railway/production.ts
 railway config apply --file deploy/railway/production.ts
 make deploy:site
+```
+
+To sync Marketplace metadata for the published `duckparq` template:
+
+```bash
+railway templates update duckparq \
+  --category Observability \
+  --description "OTel & Datadog observability backed by DuckDB, DuckLake & Parquet on S3" \
+  --image "https://duckparq.com/duckparq-icon.svg" \
+  --readme-file deploy/railway/TEMPLATE_README.md
 ```
 
 ## Connecting Apps & Telemetry Sources
