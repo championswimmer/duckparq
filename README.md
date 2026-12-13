@@ -52,7 +52,10 @@ make ui-install
 make ui-dev
 ```
 
-Or run via Docker Compose, Kubernetes, or Railway IaC (see [deploy/README.md](deploy/README.md)):
+Or deploy with one click on Railway, or via Docker Compose, Kubernetes, or Railway IaC (see [deploy/README.md](deploy/README.md)):
+
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/duckparq?utm_medium=integration&utm_source=button&utm_campaign=duckparq)
+
 ```bash
 # Provider-agnostic Docker Compose (uses S3 settings from .env)
 make deploy:compose

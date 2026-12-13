@@ -454,6 +454,50 @@ h1 {
   color: var(--dp-text-heading);
 }
 
+.deploy-cta {
+  margin-top: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 18px;
+}
+
+.railway-deploy-btn {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--dp-radius-md);
+  transition: opacity var(--dp-transition-fast), transform var(--dp-transition-fast);
+}
+
+.railway-deploy-btn:hover {
+  opacity: 0.92;
+}
+
+.railway-deploy-btn img {
+  display: block;
+  height: 40px;
+  width: auto;
+}
+
+.deploy-cta-note {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--dp-text-secondary);
+  max-width: 44ch;
+}
+
+.deploy-cta-note a {
+  color: var(--dp-accent-mist-ink);
+  font-weight: 600;
+}
+
+.deploy-cta-note a:hover {
+  color: var(--dp-text-heading);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .doc-section {
   padding: 32px 0;
   border-bottom: 1px solid var(--dp-border-subtle);
@@ -517,14 +561,14 @@ h1 {
   font-weight: 700;
 }
 
-.doc-section a:not(.btn-primary):not(.btn-outline):not(.platform-link),
+.doc-section a:not(.btn-primary):not(.btn-outline):not(.platform-link):not(.railway-deploy-btn),
 .step-block a:not(.btn-primary):not(.btn-outline),
 .callout a:not(.btn-primary):not(.btn-outline) {
   color: var(--dp-accent-mist-ink);
   font-weight: 600;
 }
 
-.doc-section a:not(.btn-primary):not(.btn-outline):not(.platform-link):hover,
+.doc-section a:not(.btn-primary):not(.btn-outline):not(.platform-link):not(.railway-deploy-btn):hover,
 .step-block a:not(.btn-primary):not(.btn-outline):hover,
 .callout a:not(.btn-primary):not(.btn-outline):hover {
   color: var(--dp-text-heading);
