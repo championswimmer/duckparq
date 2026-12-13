@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>duckparq vs ClickStack (HyperDX) — duckparq</title>
+    <meta
+      name="description"
+      content="Honest comparison of duckparq and ClickStack (HyperDX paired with ClickHouse) across deployment simplicity, storage, session replay, Datadog compatibility, and scaling."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="canonical" href="https://duckparq.com/compare/clickstack/" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/compare/" class="is-active">Compare</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main>
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/compare/">Compare</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">duckparq vs ClickStack (HyperDX)</span>
+        </nav>
+
+        <nav class="subnav" aria-label="Comparisons">
+          <a href="/compare/">Overview</a>
+          <a href="/compare/datadog/">Datadog</a>
+          <a href="/compare/signoz/">SigNoz</a>
+          <a href="/compare/prometheus-grafana/">Prometheus + Grafana</a>
+          <a href="/compare/openobserve/">OpenObserve</a>
+          <a href="/compare/clickstack/" aria-current="page">ClickStack</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Compare &middot; ClickStack (HyperDX)</p>
+          <h1>duckparq vs ClickStack (HyperDX)</h1>
+          <p class="doc-lead">
+            ClickStack (HyperDX paired with ClickHouse) is built for fast
+            high-cardinality log/trace search and browser session replay at
+            scale; <strong>duckparq</strong> omits ClickHouse completely to fit
+            2&ndash;3 side projects on Railway, Fly.io, or a single VPS.
+          </p>
+        </section>
+
+        <section class="doc-section" aria-labelledby="tldr">
+          <h2 id="tldr">TL;DR</h2>
+          <div class="callout callout-info">
+            <ul class="verdict-list">
+              <li>
+                <strong>Use duckparq</strong> for 2&ndash;3 side projects on
+                Railway, Fly.io, or a single VPS when you want one Go binary,
+                Parquet on S3/Tigris/R2, Datadog/OTLP drop-in intake, and
+                built-in MCP access without sizing or operating ClickHouse.
+              </li>
+              <li>
+                <strong>Use ClickStack</strong> when you need sub-second
+                high-cardinality search over large log and trace volumes,
+                browser session replay linked to backend spans, alerting, or
+                horizontal ClickHouse scaling.
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="at-a-glance">
+          <h2 id="at-a-glance">At a glance</h2>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Dimension</th>
+                  <th scope="col">duckparq</th>
+                  <th scope="col">ClickStack (HyperDX)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Database engine</td>
+                  <td>Embedded DuckDB + DuckLake catalog (<code>catalog.ducklake</code>) + local SQLite auth DB</td>
+                  <td>ClickHouse columnar engine (self-hosted or ClickHouse Cloud)</td>
+                </tr>
+                <tr>
+                  <td>Deployment shape</td>
+                  <td>Single Go binary (<code>numReplicas: 1</code>) + optional OTel Collector</td>
+                  <td>HyperDX app + OTel Collector + ClickHouse (all-in-one or split services)</td>
+                </tr>
+                <tr>
+                  <td>Storage format</td>
+                  <td>Daily UTC-partitioned ZSTD Parquet on S3/Tigris/R2/MinIO or disk; zero S3 <code>LIST</code> calls</td>
+                  <td>ClickHouse MergeTree columnar tables on local/attached disks or S3-backed volumes</td>
+                </tr>
+                <tr>
+                  <td>Frontend / RUM</td>
+                  <td>None &mdash; backend traces, metrics, and logs only</td>
+                  <td>Browser session replay, frontend errors, and network logs linked to backend traces</td>
+                </tr>
+                <tr>
+                  <td>Search &amp; queries</td>
+                  <td>DuckLake SQL, React + uPlot charts, and read-only MCP (<code>/mcp</code>, <code>duckparq-mcp</code>)</td>
+                  <td>Lucene-style search, SQL queries, saved views, and alerting rules</td>
+                </tr>
+                <tr>
+                  <td>Datadog compat</td>
+                  <td>Direct Datadog HTTP intake + Collector APM (<code>8126</code>) &amp; DogStatsD (<code>8125</code>) alongside OTLP</td>
+                  <td>OTLP native via OTel Collector; Datadog intake requires custom collector wiring</td>
+                </tr>
+                <tr>
+                  <td>Scaling ceiling</td>
+                  <td>Single-writer instance (<span class="mono">1</span> replica); scoped for small projects</td>
+                  <td>High-volume production via ClickHouse clusters or ClickHouse Cloud</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="where-each-wins">
+          <h2 id="where-each-wins">Where each wins</h2>
+          <div class="compare-split">
+            <div class="compare-col">
+              <h3 class="compare-heading">
+                <svg
+                  class="compare-icon compare-icon-accent"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="m9 12 2 2 4-4" />
+                </svg>
+                Simpler on duckparq
+              </h3>
+              <ul>
+                <li>
+                  <strong>Zero ClickHouse server:</strong> Nothing separate to
+                  operate, size RAM for, tune MergeTree parts on, or back up.
+                </li>
+                <li>
+                  <strong>Open Parquet on object storage:</strong> Single Go
+                  binary + embedded DuckLake writes daily ZSTD Parquet directly
+                  to Tigris, R2, S3, or MinIO with zero S3 <code>LIST</code> calls.
+                </li>
+                <li>
+                  <strong>Datadog + OTLP out of the box:</strong> Direct
+                  OTLP/HTTP and Datadog HTTP intake, plus optional OTel Collector
+                  support for OTLP gRPC (<code>4317</code>), Datadog
+                  (<code>8126</code>), and DogStatsD (<code>8125</code>).
+                </li>
+                <li>
+                  <strong>Built-in read-only MCP server:</strong> Expose
+                  <code>/mcp</code> or run <code>duckparq-mcp</code> with
+                  revocable <code>dpqa_</code> keys so coding agents can inspect
+                  telemetry.
+                </li>
+                <li>
+                  <strong>Predictable tiny footprint:</strong> Runs comfortably
+                  in small Railway, Fly.io, or VPS containers with a 1m default
+                  flush interval and 30d default retention.
+                </li>
+              </ul>
+            </div>
+
+            <div class="compare-col">
+              <h3 class="compare-heading">
+                <svg
+                  class="compare-icon"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" />
+                  <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" />
+                  <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" />
+                </svg>
+                Stronger on ClickStack
+              </h3>
+              <ul>
+                <li>
+                  <strong>High-cardinality ClickHouse speed:</strong> Handles
+                  huge log and span volumes with sub-second aggregations across
+                  high-cardinality fields.
+                </li>
+                <li>
+                  <strong>Browser session replay + trace links:</strong> Standout
+                  debugging flow connecting DOM replays and frontend errors
+                  straight to backend trace waterfalls.
+                </li>
+                <li>
+                  <strong>Fast incident search UI:</strong> Lucene-style search,
+                  attribute facets, and saved views tailored for rapid live
+                  triage.
+                </li>
+                <li>
+                  <strong>Built-in alerting &amp; webhooks:</strong> Define
+                  threshold and search alerts routed to Slack, PagerDuty, or
+                  webhooks.
+                </li>
+                <li>
+                  <strong>Clear scale-out path:</strong> Move cleanly from a
+                  single box to multi-node ClickHouse clusters or managed
+                  ClickHouse Cloud.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="key-trade-offs">
+          <h2 id="key-trade-offs">Key trade-offs</h2>
+
+          <h3>Embedded DuckLake vs ClickHouse</h3>
+          <ul>
+            <li>
+              <strong>Operational budget vs raw throughput:</strong> Embedded
+              DuckDB and DuckLake run in-process with low idle overhead;
+              ClickHouse requires dedicated CPU/RAM headroom in exchange for
+              much higher ingest and scan speed.
+            </li>
+            <li>
+              <strong>Zero-LIST Parquet vs MergeTree tables:</strong>
+              <code>duckparq</code> tracks partitions in local
+              <code>catalog.ducklake</code> metadata (compacting every 6h and
+              backing up daily to S3), keeping Parquet files directly readable
+              by external DuckDB or Polars.
+            </li>
+          </ul>
+
+          <h3>Backend telemetry vs full-stack session replay</h3>
+          <ul>
+            <li>
+              <strong>Backend-only by design:</strong> <code>duckparq</code>
+              focuses on backend traces, metrics, and logs in a React + uPlot UI
+              with no RUM, synthetics, or browser session replay.
+            </li>
+            <li>
+              <strong>Unified frontend-to-backend triage:</strong> ClickStack
+              links user clicks and browser console errors to backend API spans,
+              replacing a separate frontend error/replay tool for web apps.
+            </li>
+          </ul>
+
+          <h3>Scale &amp; team workflows</h3>
+          <ul>
+            <li>
+              <strong>Single writer vs clustered scaling:</strong>
+              <code>duckparq</code> enforces <code>numReplicas: 1</code> and is
+              not built for trillions of logs, horizontal write scaling, or HA
+              clusters; ClickStack scales with ClickHouse.
+            </li>
+            <li>
+              <strong>Single-admin vs multi-team orgs:</strong>
+              <code>duckparq</code> provides single-admin Argon2id login plus
+              scoped <code>dpq_</code> ingest and <code>dpqa_</code> read-only
+              keys, with no multi-user RBAC, SSO, or alert paging.
+            </li>
+          </ul>
+        </section>
+
+        <section class="doc-section" aria-labelledby="bottom-line">
+          <h2 id="bottom-line">Bottom line</h2>
+          <ul>
+            <li>
+              <strong>Choose duckparq if</strong> you want a minimal
+              MIT-licensed observability stack for 2&ndash;3 side projects on
+              Railway, Fly.io, or a single VPS with open S3 Parquet, Datadog/OTLP
+              intake, and MCP agent queries &mdash; and no ClickHouse to manage.
+            </li>
+            <li>
+              <strong>Choose ClickStack if</strong> you want browser session
+              replay tied to backend traces, fast Lucene search over
+              high-cardinality telemetry, alerting webhooks, or a backend that
+              scales horizontally with ClickHouse.
+            </li>
+          </ul>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/compare/openobserve/" class="btn-outline">&larr; vs OpenObserve</a>
+          <a href="/install/" class="btn-primary">Install Guide &rarr;</a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/compare/">Compare</a>
+          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

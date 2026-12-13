@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>duckparq vs SigNoz — duckparq</title>
+    <meta
+      name="description"
+      content="An honest comparison of duckparq and SigNoz: single-binary embedded DuckLake + Parquet on S3 for 2-3 side projects vs ClickHouse-backed APM for production teams."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="canonical" href="https://duckparq.com/compare/signoz/" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/compare/" class="is-active">Compare</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main>
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/compare/">Compare</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">duckparq vs SigNoz</span>
+        </nav>
+
+        <nav class="subnav" aria-label="Comparisons">
+          <a href="/compare/">Overview</a>
+          <a href="/compare/datadog/">Datadog</a>
+          <a href="/compare/signoz/" aria-current="page">SigNoz</a>
+          <a href="/compare/prometheus-grafana/">Prometheus + Grafana</a>
+          <a href="/compare/openobserve/">OpenObserve</a>
+          <a href="/compare/clickstack/">ClickStack</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Compare &middot; SigNoz</p>
+          <h1>duckparq vs SigNoz</h1>
+          <p class="doc-lead">
+            SigNoz is a mature ClickHouse-backed APM platform built to replace
+            Datadog for production teams; duckparq is a minimal embedded-DuckLake
+            binary built for 2&ndash;3 side projects on Railway, Fly.io, or a
+            single VPS.
+          </p>
+        </section>
+
+        <section class="doc-section" aria-labelledby="tldr">
+          <h2 id="tldr">TL;DR</h2>
+          <div class="callout callout-info">
+            <ul class="verdict-list">
+              <li>
+                <strong>Use duckparq</strong> if you want one Go binary writing
+                Parquet to Tigris/R2 or local disk on a small Railway, Fly.io,
+                or single VPS box &mdash; with zero ClickHouse cluster ops,
+                direct Datadog HTTP intake, and a built-in read-only MCP server.
+              </li>
+              <li>
+                <strong>Use SigNoz</strong> if you have a production team,
+                sustained high telemetry volume, or need full APM workflows like
+                service maps, exception grouping, alerting rules, multi-user
+                RBAC/SSO, or a hosted cloud option.
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="at-a-glance">
+          <h2 id="at-a-glance">At a glance</h2>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Dimension</th>
+                  <th scope="col">duckparq</th>
+                  <th scope="col">SigNoz</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Storage engine</td>
+                  <td>Embedded DuckDB + DuckLake catalog (<code>catalog.ducklake</code>) + ZSTD Parquet on S3/Tigris/R2/MinIO or disk</td>
+                  <td>ClickHouse columnar tables (with ClickHouse Keeper / ZooKeeper coordination)</td>
+                </tr>
+                <tr>
+                  <td>Running services</td>
+                  <td>1 Go binary (<code>numReplicas: 1</code>) + optional OTel Collector container</td>
+                  <td>Multi-service stack: ClickHouse, Keeper, OTel Collector, schema migrator, and query/UI service</td>
+                </tr>
+                <tr>
+                  <td>Memory footprint</td>
+                  <td>Modest &mdash; fits small PaaS containers (e.g. Railway/Fly + 5 GB volume)</td>
+                  <td>Heavier &mdash; requires sizing RAM and fast disk for ClickHouse and Keeper</td>
+                </tr>
+                <tr>
+                  <td>Datadog compat</td>
+                  <td>Built-in Datadog HTTP intake (traces, metrics, logs) + optional collector for agent port <code>8126</code> &amp; DogStatsD <code>8125</code></td>
+                  <td>OpenTelemetry-first; Datadog compatibility via OTel Collector Contrib receivers</td>
+                </tr>
+                <tr>
+                  <td>APM &amp; alerting</td>
+                  <td>Overview, Metrics, Logs, Traces waterfall, and dashboards (no alerts or on-call)</td>
+                  <td>Full APM suite: service maps, exception tracking, flamegraphs, alerts, and notification channels</td>
+                </tr>
+                <tr>
+                  <td>Scaling ceiling</td>
+                  <td>Single writer (<code>numReplicas: 1</code>); intentionally scoped for 2&ndash;3 side projects</td>
+                  <td>High ingest throughput, high-cardinality queries, and multi-terabyte production retention</td>
+                </tr>
+                <tr>
+                  <td>Managed option</td>
+                  <td>Self-hosted only (MIT)</td>
+                  <td>Self-hosted OSS (MIT) + managed SigNoz Cloud</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="where-each-wins">
+          <h2 id="where-each-wins">Where each wins</h2>
+          <div class="compare-split">
+            <div class="compare-col">
+              <h3 class="compare-heading">
+                <svg
+                  class="compare-icon compare-icon-accent"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
+                Simpler on duckparq
+              </h3>
+              <ul>
+                <li>
+                  <strong>No database cluster to operate:</strong> No ClickHouse,
+                  ZooKeeper/ClickHouse Keeper, or schema-migrator containers to
+                  deploy, tune, or size RAM for.
+                </li>
+                <li>
+                  <strong>Small PaaS footprint:</strong> Runs cleanly as a
+                  single-replica Railway or Fly.io service with a 5 GB volume
+                  plus a Tigris or Cloudflare R2 bucket.
+                </li>
+                <li>
+                  <strong>Zero S3 <code>LIST</code> calls:</strong> Local
+                  DuckLake catalog metadata prunes daily UTC-partitioned Parquet
+                  files directly before reading object storage.
+                </li>
+                <li>
+                  <strong>Direct Datadog HTTP intake:</strong> Accepts Datadog
+                  HTTP payloads alongside OTLP/HTTP out of the box, with an
+                  optional OTel Collector for OTLP gRPC (<code>4317</code>),
+                  Datadog (<code>8126</code>), and DogStatsD (<code>8125</code>).
+                </li>
+                <li>
+                  <strong>Built-in read-only MCP server:</strong> Exposes
+                  <code>/mcp</code> HTTP and the <code>duckparq-mcp</code> stdio
+                  proxy with revocable <code>dpqa_</code> agent keys for coding
+                  agents.
+                </li>
+              </ul>
+            </div>
+
+            <div class="compare-col">
+              <h3 class="compare-heading">
+                <svg
+                  class="compare-icon"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+                </svg>
+                Stronger on SigNoz
+              </h3>
+              <ul>
+                <li>
+                  <strong>ClickHouse scale and speed:</strong> Handles much
+                  higher ingest rates, high-cardinality tag queries, and
+                  multi-terabyte retention across production workloads.
+                </li>
+                <li>
+                  <strong>Richer APM UI:</strong> Ships service dependency maps,
+                  exception grouping, and flamegraphs that go well beyond
+                  duckparq&rsquo;s metrics, logs, and trace waterfall views.
+                </li>
+                <li>
+                  <strong>Built-in alerting:</strong> Includes threshold and
+                  anomaly alert rules plus Slack, PagerDuty, and webhook
+                  notifications; duckparq has no alerting engine.
+                </li>
+                <li>
+                  <strong>Teams and hosted cloud:</strong> Supports multi-user
+                  RBAC, SSO, and managed SigNoz Cloud; duckparq is single-admin
+                  auth with scoped ingest (<code>dpq_</code>) and read-only
+                  agent (<code>dpqa_</code>) keys.
+                </li>
+                <li>
+                  <strong>Mature OSS track record:</strong> Larger community,
+                  broader integration guides, and years of production
+                  deployments behind it.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="key-trade-offs">
+          <h2 id="key-trade-offs">Key trade-offs</h2>
+
+          <h3>Database ops vs scaling headroom</h3>
+          <ul>
+            <li>
+              <strong>Single writer vs distributed OLAP:</strong> duckparq locks
+              to one writer (<code>numReplicas: 1</code>) with embedded DuckDB,
+              SQLite auth (<code>duckparq_auth.db</code>), a 1-minute default
+              flush interval (5,000 max batch), 6-hour compaction, and daily S3
+              catalog backups. SigNoz runs ClickHouse and Keeper so writes and
+              heavy concurrent queries scale much further.
+            </li>
+            <li>
+              <strong>Cold-tier storage simplicity:</strong> duckparq writes
+              open ZSTD Parquet partitioned by UTC day on S3/Tigris/R2 or local
+              disk with a 30-day default retention (<code>DUCKPARQ_RETENTION=720h</code>),
+              trading sub-second high-cardinality indexing for negligible storage
+              cost and zero-LIST pruning.
+            </li>
+          </ul>
+
+          <h3>Side-project PaaS footprint</h3>
+          <ul>
+            <li>
+              <strong>Fitting cheap containers:</strong> On Railway, Fly.io, or
+              a small VPS, ClickHouse + Keeper memory requirements often exceed
+              the entire app budget. duckparq keeps everything inside one Go
+              process and a 5 GB local volume.
+            </li>
+            <li>
+              <strong>What you give up for that footprint:</strong> No
+              horizontal write scaling, no HA failover cluster, and brief
+              ingest unavailability during container restarts or redeploys.
+            </li>
+          </ul>
+
+          <h3>APM depth &amp; alerting</h3>
+          <ul>
+            <li>
+              <strong>Debugging scope:</strong> duckparq gives you Overview,
+              Metrics, Logs, Traces waterfall, and dashboards in a fast React +
+              uPlot UI, plus read-only MCP access for AI debugging.
+            </li>
+            <li>
+              <strong>Production operations gap:</strong> SigNoz provides alert
+              rules, anomaly detection, service maps, and exception tracking.
+              Neither tool covers RUM, browser session replay, or synthetics on
+              its own.
+            </li>
+          </ul>
+        </section>
+
+        <section class="doc-section" aria-labelledby="bottom-line">
+          <h2 id="bottom-line">Bottom line</h2>
+          <ul>
+            <li>
+              <strong>Choose duckparq if</strong> you run 2&ndash;3 side
+              projects on Railway, Fly.io, or one VPS, want Parquet on S3
+              without babysitting ClickHouse, and prefer single-binary
+              simplicity over alerting and team features.
+            </li>
+            <li>
+              <strong>Choose SigNoz if</strong> you are instrumenting production
+              services with a team, need built-in alerts, service maps, and RBAC,
+              or expect telemetry volume that outgrows a single embedded writer.
+            </li>
+          </ul>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/compare/datadog/" class="btn-outline">&larr; vs Datadog</a>
+          <a href="/compare/prometheus-grafana/" class="btn-primary">Next: vs Prometheus + Grafana &rarr;</a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/compare/">Compare</a>
+          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

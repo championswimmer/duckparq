@@ -942,6 +942,82 @@ h1 {
   text-underline-offset: 3px;
 }
 
+/* Comparison Hub & Split Layouts */
+.compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--dp-border-subtle);
+  border-bottom: 1px solid var(--dp-border-subtle);
+}
+
+.compare-grid .platform-link:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  padding-left: 0;
+  padding-right: 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.compare-grid .platform-link:nth-last-child(2):nth-child(even) {
+  border-bottom: 1px solid var(--dp-border-subtle);
+}
+
+.compare-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--dp-border-subtle);
+  border-bottom: 1px solid var(--dp-border-subtle);
+  margin-top: 16px;
+}
+
+.compare-col {
+  padding: 24px 24px 24px 0;
+}
+
+.compare-col + .compare-col {
+  padding: 24px 0 24px 24px;
+  border-left: 1px solid var(--dp-border-subtle);
+}
+
+.compare-col h3 {
+  margin: 0 0 12px;
+}
+
+.compare-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.compare-col ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.compare-col li + li {
+  margin-top: 8px;
+}
+
+.compare-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--dp-accent-mist-ink);
+}
+
+.compare-icon-accent {
+  color: var(--dp-accent-primary-ink);
+}
+
+.verdict-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.verdict-list li + li {
+  margin-top: 6px;
+}
+
 @media (max-width: 640px) {
   .page {
     padding: 20px 18px 36px;
@@ -988,6 +1064,28 @@ h1 {
 
   .platform-link:last-child {
     border-bottom: 0;
+  }
+
+  .compare-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .compare-grid .platform-link:nth-last-child(2):nth-child(even) {
+    border-bottom: 1px solid var(--dp-border-subtle);
+  }
+
+  .compare-split {
+    grid-template-columns: 1fr;
+  }
+
+  .compare-col {
+    padding: 20px 0;
+  }
+
+  .compare-col + .compare-col {
+    padding: 20px 0;
+    border-left: 0;
+    border-top: 1px solid var(--dp-border-subtle);
   }
 
   .badge {

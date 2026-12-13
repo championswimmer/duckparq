@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>duckparq vs Prometheus + Grafana — duckparq</title>
+    <meta
+      name="description"
+      content="Honest comparison of duckparq vs Prometheus + Grafana (LGTM stack) for side projects on Railway, Fly.io, or a single VPS."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="canonical" href="https://duckparq.com/compare/prometheus-grafana/" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/compare/" class="is-active">Compare</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main>
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/compare/">Compare</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">duckparq vs Prometheus + Grafana</span>
+        </nav>
+
+        <nav class="subnav" aria-label="Comparisons">
+          <a href="/compare/">Overview</a>
+          <a href="/compare/datadog/">Datadog</a>
+          <a href="/compare/signoz/">SigNoz</a>
+          <a href="/compare/prometheus-grafana/" aria-current="page">Prometheus + Grafana</a>
+          <a href="/compare/openobserve/">OpenObserve</a>
+          <a href="/compare/clickstack/">ClickStack</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Compare &middot; Prometheus + Grafana</p>
+          <h1>duckparq vs Prometheus + Grafana (LGTM)</h1>
+          <p class="doc-lead">
+            Prometheus and Grafana (expanded with Loki and Tempo for logs and
+            traces) form the cloud-native standard with unmatched dashboarding
+            and scale; <strong>duckparq</strong> trades that ecosystem for a
+            single process covering traces, metrics, and logs on Railway,
+            Fly.io, or a single VPS.
+          </p>
+        </section>
+
+        <section class="doc-section" aria-labelledby="tldr">
+          <h2 id="tldr">TL;DR</h2>
+          <div class="callout callout-info">
+            <p class="callout-title">Quick verdict</p>
+            <ul class="verdict-list">
+              <li>
+                <strong>Use duckparq</strong> if you run 2&ndash;3 side projects
+                on Railway, Fly.io, or a single VPS and want traces, metrics, and
+                logs in one Go binary with zero scrape targets or multi-service
+                plumbing.
+              </li>
+              <li>
+                <strong>Use Prometheus + Grafana</strong> if you want
+                industry-standard PromQL dashboards, Alertmanager paging,
+                multi-data-source federation, or a stack built to scale across
+                Kubernetes fleets (or run managed on Grafana Cloud&rsquo;s free
+                tier).
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="at-a-glance">
+          <h2 id="at-a-glance">At a glance</h2>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Dimension</th>
+                  <th scope="col">duckparq</th>
+                  <th scope="col">Prometheus + Grafana (LGTM)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Components needed</td>
+                  <td>1 Go binary + optional OTel Collector sidecar</td>
+                  <td>Prometheus (or Mimir) + Grafana + Loki + Tempo (+ Alertmanager)</td>
+                </tr>
+                <tr>
+                  <td>Signals included</td>
+                  <td>Traces, metrics, and logs out of the box</td>
+                  <td>Prometheus covers metrics; add Loki for logs and Tempo for traces</td>
+                </tr>
+                <tr>
+                  <td>Ingestion model</td>
+                  <td>Push-based OTLP/HTTP &amp; Datadog HTTP (plus Collector gRPC/DogStatsD)</td>
+                  <td>Pull <code>/metrics</code> scraping by default + OTLP push / remote-write</td>
+                </tr>
+                <tr>
+                  <td>Query languages</td>
+                  <td>REST query API + embedded DuckDB SQL &amp; read-only MCP</td>
+                  <td>PromQL (metrics), LogQL (logs), and TraceQL (traces)</td>
+                </tr>
+                <tr>
+                  <td>Dashboards &amp; plugins</td>
+                  <td>Built-in React + uPlot UI (Overview, Metrics, Logs, Traces, custom dashboards)</td>
+                  <td>Grafana&rsquo;s vast plugin catalog, community dashboards, and panel library</td>
+                </tr>
+                <tr>
+                  <td>Alerting</td>
+                  <td>None built in (external query/API checks only)</td>
+                  <td>Prometheus/Grafana alerting rules + Alertmanager routing &amp; silences</td>
+                </tr>
+                <tr>
+                  <td>Scaling path</td>
+                  <td>Single writer (<span class="mono">numReplicas: 1</span>); built for modest side-project load</td>
+                  <td>Horizontal scale via Mimir/Thanos, distributed Loki, and Tempo</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="where-each-wins">
+          <h2 id="where-each-wins">Where each wins</h2>
+          <div class="compare-split">
+            <div class="compare-col">
+              <h3 class="compare-heading">
+                <svg
+                  class="compare-icon compare-icon-accent"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                  <path d="m9 11 3 3L22 4" />
+                </svg>
+                <span>Simpler on duckparq</span>
+              </h3>
+              <ul>
+                <li>
+                  <strong>One binary, one schema:</strong> Metrics, logs, and
+                  traces land in one Go process and one embedded DuckLake catalog
+                  instead of coordinating Prometheus, Loki, Tempo, and Grafana.
+                </li>
+                <li>
+                  <strong>Push-first on PaaS:</strong> Direct OTLP/HTTP and
+                  Datadog HTTP intake (plus optional Collector) works behind
+                  Railway or Fly.io private URLs without scrape targets or
+                  service discovery.
+                </li>
+                <li>
+                  <strong>Single query model:</strong> One REST API and
+                  DuckDB-backed store instead of learning PromQL, LogQL, and
+                  TraceQL across separate backends.
+                </li>
+                <li>
+                  <strong>Built-in read-only MCP server:</strong> Exposes
+                  <code>/mcp</code> and a <code>duckparq-mcp</code> stdio proxy
+                  using revocable <code>dpqa_</code> keys for coding agents.
+                </li>
+                <li>
+                  <strong>Open S3 Parquet files:</strong> Daily UTC-partitioned
+                  ZSTD Parquet on S3, Tigris, R2, or MinIO can be queried
+                  directly with DuckDB outside the app.
+                </li>
+              </ul>
+            </div>
+            <div class="compare-col">
+              <h3 class="compare-heading">
+                <svg
+                  class="compare-icon"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                </svg>
+                <span>Stronger on Prometheus + Grafana</span>
+              </h3>
+              <ul>
+                <li>
+                  <strong>Unmatched dashboard ecosystem:</strong> Thousands of
+                  community dashboards, panel plugins, and official exporters for
+                  databases, queues, and host metrics.
+                </li>
+                <li>
+                  <strong>PromQL &amp; Alertmanager:</strong> Industry-standard
+                  time-series algebra, pre-computed recording rules, and mature
+                  alert routing, grouping, and silences.
+                </li>
+                <li>
+                  <strong>Proven fleet scale:</strong> Mimir or Thanos, Loki,
+                  and Tempo scale horizontally to billions of active series and
+                  petabytes of logs and spans.
+                </li>
+                <li>
+                  <strong>Generous Grafana Cloud free tier:</strong> Lets small
+                  apps skip self-hosting altogether within free monthly limits.
+                </li>
+                <li>
+                  <strong>Multi-data-source federation:</strong> One Grafana
+                  workspace can join Prometheus metrics with Postgres,
+                  CloudWatch, ClickHouse, or business APIs.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="key-tradeoffs">
+          <h2 id="key-tradeoffs">Key trade-offs</h2>
+
+          <h3>Single binary vs composable LGTM</h3>
+          <ul>
+            <li>
+              <strong>Operational footprint:</strong> <code>duckparq</code>
+              runs as one single-writer Go process (<code>numReplicas: 1</code>)
+              using embedded DuckDB, local <code>catalog.ducklake</code>, and
+              <code>duckparq_auth.db</code>, which fits a small PaaS container
+              but caps write throughput and prevents HA clustering.
+            </li>
+            <li>
+              <strong>Composable swap-ins:</strong> Each LGTM component can be
+              scaled, upgraded, or replaced independently (such as swapping
+              Prometheus TSDB for Mimir) and supports multi-user RBAC, SSO, and
+              org isolation that <code>duckparq</code> intentionally omits.
+            </li>
+          </ul>
+
+          <h3>Pull scraping vs push telemetry on PaaS</h3>
+          <ul>
+            <li>
+              <strong>Ephemeral containers:</strong> On Railway, Fly.io, or
+              serverless workers, containers scale and restart dynamically;
+              pushing OTLP or Datadog batches with named <code>dpq_</code> keys
+              avoids maintaining Prometheus scrape configs or relabel rules.
+            </li>
+            <li>
+              <strong>Infrastructure exporters:</strong> In Kubernetes or VM
+              fleets where <code>node_exporter</code>, <code>kube-state-metrics</code>,
+              and pod annotations already expose <code>/metrics</code>,
+              Prometheus pull scraping requires almost no application code
+              changes.
+            </li>
+          </ul>
+
+          <h3>Ecosystem &amp; alerting</h3>
+          <ul>
+            <li>
+              <strong>What duckparq leaves out:</strong> No built-in alert rules,
+              on-call paging, Slack/PagerDuty routing, synthetic checks, or
+              browser RUM/session replay.
+            </li>
+            <li>
+              <strong>Data portability vs query specialization:</strong>
+              <code>duckparq</code> stores standard Parquet files (1m default
+              flush, 6h compaction, 30d default retention) with zero S3
+              <code>LIST</code> calls; LGTM optimizes each signal in its own
+              purpose-built index and query language for sub-second fleet
+              dashboards.
+            </li>
+          </ul>
+        </section>
+
+        <section class="doc-section" aria-labelledby="bottom-line">
+          <h2 id="bottom-line">Bottom line</h2>
+          <ul>
+            <li>
+              <strong>Choose duckparq if</strong> you want one MIT-licensed
+              process on Railway, Fly.io, or a single VPS to hold traces,
+              metrics, and logs for 2&ndash;3 side projects in open S3 Parquet
+              with built-in MCP agent access.
+            </li>
+            <li>
+              <strong>Choose Prometheus + Grafana if</strong> you need alerting,
+              RBAC, multi-source dashboards, Kubernetes exporter coverage, or
+              horizontal scaling beyond a single node.
+            </li>
+          </ul>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/compare/signoz/" class="btn-outline">&larr; vs SigNoz</a>
+          <a href="/compare/openobserve/" class="btn-primary">Next: vs OpenObserve &rarr;</a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/compare/">Compare</a>
+          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>
