@@ -351,6 +351,12 @@ describe("Traces", () => {
     expect(scrollIntoView).toHaveBeenCalledOnce();
     expect(screen.getByRole("row", { selected: true })).toBeTruthy();
 
+    const detailURL = vi.mocked(fetch).mock.calls
+      .map(([url]) => String(url))
+      .find((url) => url.includes(`/api/v1/traces/${secondTrace.trace_id}?`));
+    expect(new URL(detailURL ?? "", "http://duckparq.test").searchParams.get("start")).toBe(
+      secondTrace.start_time,
+    );
     const detailRequests = vi.mocked(fetch).mock.calls.filter(([url]) =>
       String(url).includes(secondTrace.trace_id),
     ).length;

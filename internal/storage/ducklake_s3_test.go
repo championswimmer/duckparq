@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1056,7 +1057,7 @@ func TestDuckLakeS3SevenPlusDaysZeroListCallsAndPartitionPruning(t *testing.T) {
 	// still locates every retained object without S3 LIST calls.
 	s3.resetCounters()
 	detailStart := time.Now()
-	detail, err := queryEngine.QueryTrace(ctx, "trace-05", 10)
+	detail, err := queryEngine.QueryTrace(ctx, TraceDetailParams{TraceID: "trace-05", Limit: 10})
 	t.Logf("S3 exact trace lookup after reopen elapsed=%s", time.Since(detailStart))
 	if err != nil || detail.Truncated || len(detail.Spans) != 1 || detail.Spans[0].TraceID != "trace-05" {
 		t.Fatalf("QueryTrace(trace-05) = (%+v, %v)", detail, err)
@@ -1372,4 +1373,98 @@ func TestDuckLakeS3RetentionDisabledMaintenanceIndexReopensWithoutTelemetryGET(t
 	if counters := s3.counters(); counters.GET != 0 || counters.LIST != 0 {
 		t.Fatalf("reopened valid index touched S3 telemetry: %+v", counters)
 	}
+}
+
+// TestDuckLakeS3TraceReadsStayInsideTimeWindow guards the trace read paths
+// against scanning every retained span file. Trace IDs are random, so file
+// trace_id statistics cannot prune; only the time bounds can.
+func TestDuckLakeS3TraceReadsStayInsideTimeWindow(t *testing.T) {
+	ctx := t.Context()
+	s3 := newMockS3Server(t, "trace-window")
+	catalog := filepath.Join(t.TempDir(), "catalog.ducklake")
+	opts := DuckLakeOptions{CatalogPath: catalog, S3: s3.s3Config("telemetry"), Retention: 30 * 24 * time.Hour}
+	engine, err := NewDuckLakeEngine(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rng := rand.New(rand.NewPCG(1, 2))
+	const tracesPerFlush = 10
+	day1 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	traceIDs := make(map[int]string)
+	for day := range 5 {
+		for flush := range 4 {
+			ts := day1.AddDate(0, 0, day).Add(time.Duration(flush) * time.Minute)
+			// Like production, each flush file holds several traces, so its
+			// trace_id min/max statistics span most of the ID space.
+			var spans []ingest.Span
+			for range tracesPerFlush {
+				traceID := fmt.Sprintf("%016x%016x", rng.Uint64(), rng.Uint64())
+				traceIDs[day] = traceID
+				spans = append(spans,
+					ingest.Span{TraceID: traceID, SpanID: fmt.Sprintf("%016x", rng.Uint64()), ServiceName: "api", Name: "GET /", StartTime: ts, EndTime: ts.Add(5 * time.Millisecond), DurationMs: 5, StatusCode: "OK"},
+					ingest.Span{TraceID: traceID, SpanID: fmt.Sprintf("%016x", rng.Uint64()), ServiceName: "db", Name: "query", StartTime: ts.Add(time.Millisecond), EndTime: ts.Add(3 * time.Millisecond), DurationMs: 2, StatusCode: "OK"},
+				)
+			}
+			if err := engine.FlushBatch(ctx, ingest.Batch{Spans: spans}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := engine.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	lastDay := day1.AddDate(0, 0, 4)
+	wantDay := fmt.Sprintf("/day=%d/", lastDay.Day())
+	assertOnlyDay := func(t *testing.T, what string) {
+		t.Helper()
+		fetched := s3.uniqueAccessedKeys(http.MethodGet)
+		if len(fetched) == 0 {
+			t.Fatalf("%s fetched no span files", what)
+		}
+		for _, key := range fetched {
+			if !strings.Contains(key, wantDay) {
+				t.Fatalf("%s fetched %q outside the queried day (fetched=%v)", what, key, fetched)
+			}
+		}
+	}
+	// A fresh engine per read keeps DuckDB's external file cache cold.
+	open := func(t *testing.T) *DuckLakeEngine {
+		t.Helper()
+		e, err := NewDuckLakeEngine(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = e.Close() })
+		s3.resetCounters()
+		return e
+	}
+
+	t.Run("search", func(t *testing.T) {
+		e := open(t)
+		page, err := e.QueryTraces(ctx, QueryParams{Start: lastDay.Add(-time.Hour), End: lastDay.Add(time.Hour), Limit: 100})
+		if err != nil || len(page.Traces) != 4*tracesPerFlush || page.Traces[0].SpanCount != 2 {
+			t.Fatalf("QueryTraces = (%+v, %v), want %d two-span traces", page, err, 4*tracesPerFlush)
+		}
+		assertOnlyDay(t, "trace search")
+	})
+	t.Run("detail", func(t *testing.T) {
+		e := open(t)
+		detail, err := e.QueryTrace(ctx, TraceDetailParams{
+			TraceID: traceIDs[4], Limit: 10,
+			Start: lastDay.Add(-time.Hour), End: lastDay.Add(time.Hour),
+		})
+		if err != nil || len(detail.Spans) != 2 {
+			t.Fatalf("QueryTrace = (%+v, %v), want 2 spans", detail, err)
+		}
+		assertOnlyDay(t, "trace detail")
+	})
+	t.Run("detail summary", func(t *testing.T) {
+		e := open(t)
+		page, err := e.QueryTraces(ctx, QueryParams{TraceID: traceIDs[4], Start: lastDay.Add(3 * time.Minute), End: lastDay.Add(3 * time.Minute), Limit: 1})
+		if err != nil || len(page.Traces) != 1 || page.Traces[0].SpanCount != 2 {
+			t.Fatalf("summary = (%+v, %v)", page, err)
+		}
+		assertOnlyDay(t, "trace summary")
+	})
 }

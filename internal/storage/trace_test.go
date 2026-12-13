@@ -81,7 +81,7 @@ func TestDuckLakeTraceSearchAndExactDetail(t *testing.T) {
 	defer func() { _ = engine.Close() }()
 
 	start = time.Now()
-	limited, err := engine.QueryTrace(ctx, root.TraceID, 2)
+	limited, err := engine.QueryTrace(ctx, TraceDetailParams{TraceID: root.TraceID, Limit: 2})
 	t.Logf("exact trace lookup after reopen elapsed=%s", time.Since(start))
 	if err != nil {
 		t.Fatalf("QueryTrace(limited): %v", err)
@@ -93,7 +93,7 @@ func TestDuckLakeTraceSearchAndExactDetail(t *testing.T) {
 		t.Fatalf("stable limited detail order = %v", got)
 	}
 
-	detail, err := engine.QueryTrace(ctx, root.TraceID, 10)
+	detail, err := engine.QueryTrace(ctx, TraceDetailParams{TraceID: root.TraceID, Limit: 10})
 	if err != nil {
 		t.Fatalf("QueryTrace: %v", err)
 	}

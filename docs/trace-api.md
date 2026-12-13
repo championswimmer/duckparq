@@ -18,7 +18,10 @@ may not exceed 30 days.
 
 `service` and `operation` are exact candidate-span matches. Repeat `tag` for
 multiple global service-tag constraints. A matching child span selects its
-trace; the returned summary still describes all retained spans in that trace.
+trace; the returned summary still describes all retained spans in that trace
+that start within one hour of the search window. Spans further outside the window
+are not counted: bounding that read lets storage skip span files by time instead
+of opening every retained file.
 `error=true` selects traces containing at least one `ERROR` span and
 `error=false` selects traces containing none. `min_elapsed_ms` and
 `max_elapsed_ms` are inclusive non-negative trace-level millisecond bounds.
@@ -54,9 +57,15 @@ omitted on the last page. Empty searches return `{"traces":[]}`.
 ## Detail
 
 ```http
-GET /api/v1/traces/0123456789abcdef0123456789abcdef?limit=100
+GET /api/v1/traces/0123456789abcdef0123456789abcdef?limit=100&start=2026-12-11T11:59:00Z
 Cookie: duckparq_session=<session>
 ```
+
+`start` and `end` are optional hints for where the trace lives, such as the
+summary's `start_time` from a search result (RFC3339 or Unix seconds; one alone
+is enough). They only narrow the lookup and never filter the response: the
+server first reads spans within one hour of the hint (or, with no hint, the last
+24 hours) and falls back to all retained data if the trace is not there.
 
 The trace ID must be 32 hexadecimal characters. Uppercase input is canonicalized
 to lowercase; all-zero IDs are invalid. `limit` counts spans, defaults to 100,

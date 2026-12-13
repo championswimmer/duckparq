@@ -183,12 +183,19 @@ export async function fetchTraceSearch(
   return fetchTraceJSON<TraceSearchResponse>(buildTraceSearchURL(location, tagQuery), signal);
 }
 
+/**
+ * Fetches one trace. `startTime` (the summary's start_time, when known) lets the
+ * server read only the files around that time instead of searching all data.
+ */
 export async function fetchTraceDetail(
   traceID: string,
   signal?: AbortSignal,
+  startTime?: string,
 ): Promise<TraceDetailResponse> {
+  const params = new URLSearchParams({ limit: "100" });
+  if (startTime) params.set("start", startTime);
   return fetchTraceJSON<TraceDetailResponse>(
-    `/api/v1/traces/${encodeURIComponent(traceID)}?limit=100`,
+    `/api/v1/traces/${encodeURIComponent(traceID)}?${params}`,
     signal,
   );
 }

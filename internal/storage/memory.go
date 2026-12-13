@@ -165,8 +165,18 @@ func (e *MemoryStubEngine) QueryTraces(_ context.Context, params QueryParams) (T
 		}
 	}
 
+	var spanStart, spanEnd time.Time
+	if !params.Start.IsZero() {
+		spanStart = params.Start.Add(-TraceSpanWindowPadding)
+	}
+	if !params.End.IsZero() {
+		spanEnd = params.End.Add(TraceSpanWindowPadding)
+	}
 	byTrace := make(map[string][]ingest.Span)
 	for _, span := range unique {
+		if !withinTimeRange(span.StartTime, spanStart, spanEnd) {
+			continue
+		}
 		if _, ok := candidates[span.TraceID]; ok {
 			byTrace[span.TraceID] = append(byTrace[span.TraceID], span)
 		}
@@ -211,15 +221,16 @@ func (e *MemoryStubEngine) QueryTraces(_ context.Context, params QueryParams) (T
 	return result, nil
 }
 
-func (e *MemoryStubEngine) QueryTrace(_ context.Context, traceID string, limit int) (TraceDetailResult, error) {
+func (e *MemoryStubEngine) QueryTrace(_ context.Context, params TraceDetailParams) (TraceDetailResult, error) {
 	e.mu.RLock()
 	unique := deduplicateSpans(e.spans)
 	e.mu.RUnlock()
 
-	limit = normalizeLimit(limit, 100)
+	traceID := params.TraceID
+	limit := normalizeLimit(params.Limit, 100)
 	spans := make([]ingest.Span, 0)
 	for _, span := range unique {
-		if span.TraceID == traceID {
+		if span.TraceID == traceID && withinTimeRange(span.StartTime, params.Start, params.End) {
 			spans = append(spans, span)
 		}
 	}

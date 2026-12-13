@@ -1,6 +1,7 @@
 package query
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -289,4 +290,99 @@ func assertErrorBody(t *testing.T, rec *httptest.ResponseRecorder) {
 	if strings.TrimSpace(body["error"]) == "" {
 		t.Fatalf("missing error body: %s", rec.Body.String())
 	}
+}
+
+// recordingTraceEngine records the bounds each trace read was given.
+type recordingTraceEngine struct {
+	storage.Engine
+	details   []storage.TraceDetailParams
+	summaries []storage.QueryParams
+}
+
+func (e *recordingTraceEngine) QueryTrace(ctx context.Context, params storage.TraceDetailParams) (storage.TraceDetailResult, error) {
+	e.details = append(e.details, params)
+	return e.Engine.QueryTrace(ctx, params)
+}
+
+func (e *recordingTraceEngine) QueryTraces(ctx context.Context, params storage.QueryParams) (storage.TraceSearchResult, error) {
+	e.summaries = append(e.summaries, params)
+	return e.Engine.QueryTraces(ctx, params)
+}
+
+func TestAPITraceDetailReadsAreTimeBounded(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	pad := storage.TraceSpanWindowPadding
+	recent := now.Add(-2 * time.Hour)
+	old := now.AddDate(0, 0, -5)
+	setup := func(t *testing.T) (*API, *recordingTraceEngine) {
+		t.Helper()
+		mem := storage.NewMemoryStubEngine()
+		if err := mem.InsertSpans(t.Context(), []ingest.Span{
+			{TraceID: queryTraceA, SpanID: "a-root", ServiceName: "api", Name: "GET", StartTime: recent, EndTime: recent.Add(20 * time.Millisecond)},
+			{TraceID: queryTraceA, SpanID: "a-child", ParentSpanID: "a-root", ServiceName: "db", Name: "q", StartTime: recent.Add(time.Millisecond), EndTime: recent.Add(5 * time.Millisecond)},
+			{TraceID: queryTraceB, SpanID: "b-root", ServiceName: "api", Name: "GET", StartTime: old, EndTime: old.Add(time.Millisecond)},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		engine := &recordingTraceEngine{Engine: mem}
+		api := NewAPI(engine, false, testRegistry(t))
+		api.nowFunc = func() time.Time { return now }
+		return api, engine
+	}
+	detail := func(t *testing.T, api *API, traceID, query string) TraceDetailResponse {
+		t.Helper()
+		rec := doTraceDetail(t, api, traceID, query)
+		assertJSONStatus(t, rec, http.StatusOK)
+		var out TraceDetailResponse
+		mustUnmarshal(t, rec.Body.Bytes(), &out)
+		return out
+	}
+
+	t.Run("hint", func(t *testing.T) {
+		api, engine := setup(t)
+		out := detail(t, api, queryTraceA, "?start="+recent.Format(time.RFC3339Nano))
+		if out.Count != 2 || out.Summary.SpanCount != 2 || out.Summary.ServiceCount != 2 {
+			t.Fatalf("detail = %+v", out)
+		}
+		if len(engine.details) != 1 || !engine.details[0].Start.Equal(recent.Add(-pad)) || !engine.details[0].End.Equal(recent.Add(pad)) {
+			t.Fatalf("detail reads = %+v, want one read of hint ± padding", engine.details)
+		}
+		if len(engine.summaries) != 1 || !engine.summaries[0].Start.Equal(recent) || !engine.summaries[0].End.Equal(recent.Add(time.Millisecond)) {
+			t.Fatalf("summary read = %+v, want bounded by the trace's spans", engine.summaries)
+		}
+	})
+	t.Run("no hint reads recent window first", func(t *testing.T) {
+		api, engine := setup(t)
+		if out := detail(t, api, queryTraceA, ""); out.Count != 2 {
+			t.Fatalf("detail = %+v", out)
+		}
+		if len(engine.details) != 1 || !engine.details[0].Start.Equal(now.Add(-TraceDetailRecentWindow-pad)) || !engine.details[0].End.Equal(now.Add(pad)) {
+			t.Fatalf("detail reads = %+v, want one read of the recent window", engine.details)
+		}
+	})
+	t.Run("old trace falls back to all data", func(t *testing.T) {
+		api, engine := setup(t)
+		if out := detail(t, api, queryTraceB, ""); out.Count != 1 || out.Summary.SpanCount != 1 {
+			t.Fatalf("detail = %+v", out)
+		}
+		if len(engine.details) != 2 || !engine.details[1].Start.IsZero() || !engine.details[1].End.IsZero() {
+			t.Fatalf("detail reads = %+v, want recent window then unbounded", engine.details)
+		}
+	})
+	t.Run("wrong hint falls back", func(t *testing.T) {
+		api, engine := setup(t)
+		if out := detail(t, api, queryTraceB, "?start="+recent.Format(time.RFC3339)); out.Count != 1 {
+			t.Fatalf("detail = %+v", out)
+		}
+		if len(engine.details) != 2 {
+			t.Fatalf("detail reads = %+v, want hint then unbounded", engine.details)
+		}
+	})
+	t.Run("invalid hints", func(t *testing.T) {
+		api, _ := setup(t)
+		for _, query := range []string{"?start=yesterday", "?end=nope", "?start=2026-12-11T12:00:00Z&end=2026-12-11T11:00:00Z"} {
+			rec := doTraceDetail(t, api, queryTraceA, query)
+			assertJSONStatus(t, rec, http.StatusBadRequest)
+		}
+	})
 }
