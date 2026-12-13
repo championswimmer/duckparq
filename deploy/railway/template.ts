@@ -60,6 +60,11 @@ export function buildDuckparqProject(
     },
     deploy: {
       numReplicas: 1,
+      // A service with a volume runs where its volume lives; pin both so the
+      // region change also migrates the volume holding the DuckLake catalog.
+      ...(options.volumeRegion
+        ? { multiRegionConfig: { [options.volumeRegion]: { numReplicas: 1 } } }
+        : {}),
       healthcheckPath: "/api/v1/health",
       healthcheckTimeout: 60,
       restartPolicyType: "ON_FAILURE",

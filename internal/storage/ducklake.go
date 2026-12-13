@@ -27,7 +27,7 @@ const (
 	DefaultDuckDBReadConcurrency = 2
 	maxDuckDBReadConcurrency     = 8
 	defaultCompactionMinFiles    = 8
-	defaultCompactionMaxFileSize = 4096
+	defaultCompactionMaxFileSize = 64 << 20
 	defaultCompactionMaxFiles    = 64
 )
 

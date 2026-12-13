@@ -70,7 +70,7 @@ const SECTIONS: SectionSpec[] = [
       {
         key: "compaction_max_file_size",
         label: "Small file threshold (bytes)",
-        help: "Files smaller than this are candidates for merging.",
+        help: "Files smaller than this are merged (default 64 MiB). Must exceed one flush file, or nothing compacts.",
         kind: "int",
       },
       {

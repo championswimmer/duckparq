@@ -13,7 +13,7 @@ Deploying the template provisions `duckparq-storage`, `duckparq-data`, `duckparq
 - [`template.ts`](template.ts) — Parameterized `buildDuckparqProject` builder.
 - [`railway.ts`](railway.ts) — Turnkey generic Railway template (no personal custom domains or landing page service).
 - [`TEMPLATE_README.md`](TEMPLATE_README.md) — Railway Marketplace template overview markdown.
-- [`production.ts`](production.ts) — Personal production overrides (`app.duckparq.com`, `duckparq-site` on `duckparq.com`, `europe-west4-drams3a` volume region).
+- [`production.ts`](production.ts) — Personal production overrides (`app.duckparq.com`, `duckparq-site` on `duckparq.com`, `us-east4-eqdc4a` volume region, co-located with the `iad` bucket).
 - [`validate.ts`](validate.ts) — Offline graph validation for both `railway.ts` and `production.ts`.
 
 ## Provisioned Resources (Generic Template)
