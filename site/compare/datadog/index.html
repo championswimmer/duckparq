@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>duckparq vs Datadog — duckparq</title>
+    <meta
+      name="description"
+      content="Honest comparison of duckparq vs Datadog: predictable S3 Parquet storage and drop-in Datadog HTTP/DogStatsD compatibility for 2–3 side projects vs Datadog's enterprise SaaS platform."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="canonical" href="https://duckparq.com/compare/datadog/" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/compare/" class="is-active">Compare</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main>
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/compare/">Compare</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">duckparq vs Datadog</span>
+        </nav>
+
+        <nav class="subnav" aria-label="Comparisons">
+          <a href="/compare/">Overview</a>
+          <a href="/compare/datadog/" aria-current="page">Datadog</a>
+          <a href="/compare/signoz/">SigNoz</a>
+          <a href="/compare/prometheus-grafana/">Prometheus + Grafana</a>
+          <a href="/compare/openobserve/">OpenObserve</a>
+          <a href="/compare/clickstack/">ClickStack</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Compare &middot; Datadog</p>
+          <h1>duckparq vs Datadog</h1>
+          <p class="doc-lead">
+            <strong>Datadog</strong> is a full enterprise SaaS observability
+            platform engineered to handle virtually any workload at any scale.
+            <strong>duckparq</strong> is a tiny MIT-licensed self-hosted binary
+            built for 2&ndash;3 side projects on Railway, Fly.io, or a single
+            VPS.
+          </p>
+        </section>
+
+        <section class="doc-section" aria-labelledby="tldr">
+          <h2 id="tldr">TL;DR</h2>
+          <div class="callout callout-info">
+            <ul class="verdict-list">
+              <li>
+                <strong>Use duckparq</strong> when you want basic traces,
+                metrics, and logs for 2&ndash;3 side projects at predictable
+                S3/Tigris/R2 storage prices without per-host or per-GB SaaS
+                bills.
+              </li>
+              <li>
+                <strong>Use Datadog</strong> when you run revenue-critical
+                production systems, need turnkey alerting, RUM, profiling, or
+                700+ integrations, and want zero infrastructure to maintain.
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="at-a-glance">
+          <h2 id="at-a-glance">At a glance</h2>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Dimension</th>
+                  <th scope="col">duckparq</th>
+                  <th scope="col">Datadog</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Pricing model</td>
+                  <td>MIT open source; pay only for PaaS container + S3/Tigris/R2 storage</td>
+                  <td>Proprietary SaaS; billed per host, ingested/indexed GB, spans, and custom metrics</td>
+                </tr>
+                <tr>
+                  <td>Hosting &amp; ops</td>
+                  <td>Self-hosted single Go binary + optional OTel Collector</td>
+                  <td>Fully managed SaaS; install host/container agents only</td>
+                </tr>
+                <tr>
+                  <td>Ingest protocols</td>
+                  <td>Direct OTLP/HTTP &amp; Datadog HTTP; optional Collector for OTLP gRPC (<span class="mono">4317</span>), HTTP (<span class="mono">4318</span>), Datadog (<span class="mono">8126</span>), DogStatsD (<span class="mono">8125</span>)</td>
+                  <td>Datadog Agent, DogStatsD, native OTLP, plus 700+ vendor integrations</td>
+                </tr>
+                <tr>
+                  <td>Storage &amp; ownership</td>
+                  <td>Daily UTC-partitioned ZSTD Parquet on S3/Tigris/R2/MinIO or local disk; embedded DuckLake catalog</td>
+                  <td>Managed proprietary cloud store; data retained and exported per plan limits</td>
+                </tr>
+                <tr>
+                  <td>Feature breadth</td>
+                  <td>Overview, Metrics, Logs, Traces waterfall, and dashboards in React + uPlot UI</td>
+                  <td>APM, logs, infra, continuous profiling, RUM, session replay, synthetics, CI visibility, SIEM</td>
+                </tr>
+                <tr>
+                  <td>Scaling &amp; HA</td>
+                  <td>Single writer (<span class="mono">numReplicas: 1</span>) on embedded DuckDB; modest side-project volume</td>
+                  <td>Multi-region horizontal scale with enterprise SLAs and high availability</td>
+                </tr>
+                <tr>
+                  <td>AI / agent access</td>
+                  <td>Built-in read-only MCP server (<span class="mono">/mcp</span> HTTP &amp; <span class="mono">duckparq-mcp</span> stdio) with revocable <span class="mono">dpqa_</span> keys</td>
+                  <td>Managed Bits AI assistant and Datadog MCP integrations inside SaaS platform</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="where-each-wins">
+          <h2 id="where-each-wins">Where each wins</h2>
+          <div class="compare-split">
+            <div class="compare-col">
+              <h3 class="compare-heading">
+                <svg
+                  class="compare-icon compare-icon-accent"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
+                Simpler on duckparq
+              </h3>
+              <ul>
+                <li>
+                  <strong>Predictable pennies-per-GB cost:</strong> Pay your
+                  PaaS host and S3/Tigris/R2 bill instead of per-host APM fees,
+                  indexed log tiers, or surprise custom-metric overages.
+                </li>
+                <li>
+                  <strong>Zero vendor lock-in:</strong> Telemetry lands in open
+                  ZSTD Parquet files indexed by a local DuckLake catalog with
+                  zero S3 <code>LIST</code> calls.
+                </li>
+                <li>
+                  <strong>Drop-in Datadog compatibility:</strong> Accepts
+                  Datadog HTTP traces (<code>/v0.4/traces</code>), metrics
+                  (<code>/api/v2/series</code>), logs
+                  (<code>/api/v2/logs</code>), and DogStatsD (<code>8125</code>
+                  via collector) alongside OTLP.
+                </li>
+                <li>
+                  <strong>Built-in read-only MCP server:</strong> Query recent
+                  traces, metrics, and logs from coding agents via
+                  <code>/mcp</code> HTTP or <code>duckparq-mcp</code> stdio
+                  with scoped, revocable <code>dpqa_</code> keys.
+                </li>
+                <li>
+                  <strong>Single-container footprint:</strong> Runs as one Go
+                  binary on Railway, Fly.io, or a single VPS with embedded
+                  DuckDB and SQLite auth.
+                </li>
+              </ul>
+            </div>
+
+            <div class="compare-col">
+              <h3 class="compare-heading">
+                <svg
+                  class="compare-icon"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" />
+                  <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" />
+                  <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" />
+                </svg>
+                Stronger on Datadog
+              </h3>
+              <ul>
+                <li>
+                  <strong>Zero server maintenance:</strong> No volumes,
+                  compaction schedules, or catalog backups to host, monitor, or
+                  upgrade yourself.
+                </li>
+                <li>
+                  <strong>Massive scale &amp; HA:</strong> Handles millions of
+                  spans per minute across global fleets with backed SLAs and
+                  zero single-node bottlenecks.
+                </li>
+                <li>
+                  <strong>700+ turnkey integrations:</strong> Managed cloud
+                  connectors, database monitors, Kubernetes autodiscovery, and
+                  host agents work out of the box.
+                </li>
+                <li>
+                  <strong>Deep full-stack suite:</strong> Continuous code
+                  profiling, browser RUM, session replay, synthetic tests, and
+                  cloud SIEM that duckparq does not attempt.
+                </li>
+                <li>
+                  <strong>Alerting &amp; enterprise governance:</strong>
+                  Anomaly monitors, PagerDuty/Slack routing, incident
+                  workflows, multi-team RBAC, SAML SSO, and SOC 2 compliance.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="key-trade-offs">
+          <h2 id="key-trade-offs">Key trade-offs</h2>
+
+          <h3>Cost &amp; billing model</h3>
+          <ul>
+            <li>
+              <strong>Fixed infra vs metered telemetry:</strong>
+              <code>duckparq</code> costs whatever one small container, a tiny
+              persistent volume, and S3 object storage cost (typically a few
+              dollars a month for side projects).
+            </li>
+            <li>
+              <strong>High-cardinality surprise protection:</strong> Adding extra
+              metric tags or debug spans on a weekend project does not trigger
+              Datadog custom-metric or ingested-span overage bills; you only pay
+              for extra Parquet bytes on S3.
+            </li>
+            <li>
+              <strong>Hidden engineering time:</strong> Datadog&rsquo;s seat and
+              usage fees buy away self-hosting labor; once a team&rsquo;s time
+              outweighs the SaaS invoice, managed pricing often wins.
+            </li>
+          </ul>
+
+          <h3>Protocol compatibility &amp; migration</h3>
+          <ul>
+            <li>
+              <strong>Keep existing Datadog SDKs for small apps:</strong> Point
+              <code>DD_TRACE_AGENT_URL</code> or HTTP exporters at
+              <code>duckparq</code> / the bundled OTel Collector using your
+              named <code>dpq_</code> ingest key via <code>DD-API-KEY</code> or
+              <code>Authorization: Bearer</code>.
+            </li>
+            <li>
+              <strong>Standardize on OTel for easy graduation:</strong> If a
+              side project outgrows <code>duckparq</code>, apps instrumented with
+              OpenTelemetry can repoint their OTLP endpoint to Datadog (or
+              another backend) without rewriting instrumentation.
+            </li>
+            <li>
+              <strong>Query &amp; dashboard gap:</strong> Datadog dashboard JSON,
+              monitors, and host-agent metrics do not transfer automatically;
+              <code>duckparq</code> stores raw OTel/Datadog signals in Parquet
+              for its React + uPlot UI and DuckDB queries.
+            </li>
+          </ul>
+
+          <h3>Scope &amp; operational burden</h3>
+          <ul>
+            <li>
+              <strong>Single writer ceiling:</strong> <code>duckparq</code> runs
+              at <code>numReplicas: 1</code> with embedded DuckDB, flushing every
+              <code>1m</code> (up to 5,000 rows per batch), compacting every
+              <code>6h</code>, and retaining 30 days by default
+              (<code>DUCKPARQ_RETENTION=720h</code>).
+            </li>
+            <li>
+              <strong>Intentional missing features:</strong> No built-in
+              alerting or on-call paging, no multi-user RBAC/SSO (single Argon2id
+              admin plus <code>dpq_</code>/<code>dpqa_</code> keys), and no RUM
+              or synthetics.
+            </li>
+            <li>
+              <strong>Self-hosted responsibility:</strong> You manage uptime,
+              volume health, and daily S3 catalog backups &mdash; if your
+              observability stack must never share fate with a single node,
+              Datadog wins.
+            </li>
+          </ul>
+        </section>
+
+        <section class="doc-section" aria-labelledby="bottom-line">
+          <h2 id="bottom-line">Bottom line</h2>
+          <ul>
+            <li>
+              <strong>Choose duckparq if</strong> you are running 2&ndash;3 side
+              projects on Railway, Fly.io, or a single VPS and want basic
+              traces, metrics, logs, Datadog/OTel intake, and read-only MCP
+              access for the price of S3 storage.
+            </li>
+            <li>
+              <strong>Choose Datadog if</strong> you run production workloads
+              with SLAs, need alerting, on-call routing, RUM, or multi-team
+              RBAC, or want a fully managed SaaS platform with zero ops.
+            </li>
+          </ul>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/compare/" class="btn-outline">&larr; All Comparisons</a>
+          <a href="/compare/signoz/" class="btn-primary">Next: vs SigNoz &rarr;</a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/compare/">Compare</a>
+          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

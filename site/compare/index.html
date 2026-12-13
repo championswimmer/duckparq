@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Compare — duckparq</title>
+    <meta
+      name="description"
+      content="Honest comparisons of duckparq against Datadog, SigNoz, Prometheus + Grafana, OpenObserve, and ClickStack for small side projects on Railway, Fly.io, or a single VPS."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="canonical" href="https://duckparq.com/compare/" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/compare/" aria-current="page">Compare</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main>
+        <nav class="subnav" aria-label="Comparisons">
+          <a href="/compare/" aria-current="page">Overview</a>
+          <a href="/compare/datadog/">Datadog</a>
+          <a href="/compare/signoz/">SigNoz</a>
+          <a href="/compare/prometheus-grafana/">Prometheus + Grafana</a>
+          <a href="/compare/openobserve/">OpenObserve</a>
+          <a href="/compare/clickstack/">ClickStack</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Compare</p>
+          <h1>How duckparq compares</h1>
+          <p class="doc-lead">
+            <strong>duckparq</strong> is built for 2&ndash;3 side projects running
+            on Railway, Fly.io, or a single VPS. It trades multi-node scale and
+            enterprise features for a single Go binary, embedded DuckDB/DuckLake,
+            and open Parquet on S3.
+          </p>
+        </section>
+
+        <section class="compare-grid" aria-label="Tool comparisons">
+          <a href="/compare/datadog/" class="platform-link">
+            <span class="platform-kicker">Enterprise SaaS vs Self-Hosted</span>
+            <h3>duckparq vs Datadog</h3>
+            <p>
+              Drop-in Datadog HTTP and DogStatsD intake on S3 pennies instead of
+              per-host SaaS bills &mdash; without Datadog&rsquo;s 700+ integrations or
+              alerting.
+            </p>
+            <span class="platform-cta">Read comparison &rarr;</span>
+          </a>
+
+          <a href="/compare/signoz/" class="platform-link">
+            <span class="platform-kicker">Embedded DuckLake vs ClickHouse</span>
+            <h3>duckparq vs SigNoz</h3>
+            <p>
+              One Go binary for small PaaS containers vs ClickHouse-backed APM
+              built to scale across larger production teams.
+            </p>
+            <span class="platform-cta">Read comparison &rarr;</span>
+          </a>
+
+          <a href="/compare/prometheus-grafana/" class="platform-link">
+            <span class="platform-kicker">Unified Binary vs LGTM Stack</span>
+            <h3>duckparq vs Prometheus + Grafana</h3>
+            <p>
+              One process and one Parquet schema for metrics, logs, and traces vs
+              Prometheus, Loki, Tempo, and Grafana&rsquo;s plugin ecosystem.
+            </p>
+            <span class="platform-cta">Read comparison &rarr;</span>
+          </a>
+
+          <a href="/compare/openobserve/" class="platform-link">
+            <span class="platform-kicker">Go + DuckLake vs Rust + DataFusion</span>
+            <h3>duckparq vs OpenObserve</h3>
+            <p>
+              Both write Parquet to S3. Compare MIT simplicity, zero-LIST catalog
+              pruning, and MCP access against Rust throughput and clustering.
+            </p>
+            <span class="platform-cta">Read comparison &rarr;</span>
+          </a>
+
+          <a href="/compare/clickstack/" class="platform-link">
+            <span class="platform-kicker">Single-Writer PaaS vs ClickHouse + Replay</span>
+            <h3>duckparq vs ClickStack (HyperDX)</h3>
+            <p>
+              Zero database server to size on Railway or Fly vs ClickHouse speed
+              and browser session replay paired with backend traces.
+            </p>
+            <span class="platform-cta">Read comparison &rarr;</span>
+          </a>
+        </section>
+
+        <section class="doc-section" aria-labelledby="at-a-glance">
+          <h2 id="at-a-glance">At a glance</h2>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Tool</th>
+                  <th scope="col">Architecture</th>
+                  <th scope="col">Storage</th>
+                  <th scope="col">Best fit</th>
+                  <th scope="col">Scaling ceiling</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>duckparq</td>
+                  <td>Single Go binary + optional OTel Collector</td>
+                  <td>Embedded DuckLake + Parquet on S3 / disk</td>
+                  <td>2&ndash;3 side projects on Railway, Fly, or 1 VPS</td>
+                  <td>Single writer (<span class="mono">1</span> replica); modest volume</td>
+                </tr>
+                <tr>
+                  <td><a href="/compare/datadog/">Datadog</a></td>
+                  <td>Proprietary SaaS + host agents</td>
+                  <td>Managed proprietary cloud store</td>
+                  <td>Funded teams wanting turnkey everything</td>
+                  <td>Virtually unlimited (billed per host / GB)</td>
+                </tr>
+                <tr>
+                  <td><a href="/compare/signoz/">SigNoz</a></td>
+                  <td>Multi-service Go/JS + ClickHouse + Keeper</td>
+                  <td>ClickHouse columnar tables</td>
+                  <td>Teams replacing Datadog APM on OSS</td>
+                  <td>High ingest &amp; multi-team production scale</td>
+                </tr>
+                <tr>
+                  <td><a href="/compare/prometheus-grafana/">Prometheus + Grafana</a></td>
+                  <td>Composable (Prometheus/Mimir, Loki, Tempo, Grafana)</td>
+                  <td>TSDB + object-store chunks/blocks</td>
+                  <td>Kubernetes stacks &amp; custom dashboarding</td>
+                  <td>Horizontal scale via Mimir / Loki / Tempo</td>
+                </tr>
+                <tr>
+                  <td><a href="/compare/openobserve/">OpenObserve</a></td>
+                  <td>Single Rust binary (single or clustered)</td>
+                  <td>Parquet on S3 / GCS / local disk</td>
+                  <td>High-volume log analytics on low infra budget</td>
+                  <td>Stateless multi-node ingest &amp; query clusters</td>
+                </tr>
+                <tr>
+                  <td><a href="/compare/clickstack/">ClickStack (HyperDX)</a></td>
+                  <td>HyperDX UI + OTel Collector + ClickHouse</td>
+                  <td>ClickHouse columnar tables</td>
+                  <td>Full-stack debugging + browser session replay</td>
+                  <td>ClickHouse horizontal / Cloud scale</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="wrong-tool">
+          <h2 id="wrong-tool">When duckparq is the wrong tool</h2>
+          <ul>
+            <li><strong>High telemetry volume:</strong> Not built for millions of spans per minute or trillions of log lines; pick ClickHouse-backed tools (SigNoz, ClickStack), OpenObserve, or Loki/Mimir.</li>
+            <li><strong>High availability &amp; horizontal writes:</strong> Embedded DuckDB enforces a single writer (<code>numReplicas: 1</code>). If you cannot tolerate brief restarts or single-node limits, use a clustered backend.</li>
+            <li><strong>Alerting &amp; on-call workflows:</strong> <code>duckparq</code> has no built-in alert rules, PagerDuty/Slack paging, or incident management.</li>
+            <li><strong>Multi-team auth:</strong> Single-admin login plus scoped ingest (<code>dpq_</code>) and read-only MCP (<code>dpqa_</code>) keys only &mdash; no multi-user RBAC, SSO, or SAML.</li>
+            <li><strong>RUM, synthetics, or session replay:</strong> Covers backend traces, metrics, and logs only.</li>
+          </ul>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/" class="btn-outline">&larr; Back to Home</a>
+          <a href="/install/" class="btn-primary">Install Guide &rarr;</a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/compare/">Compare</a>
+          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

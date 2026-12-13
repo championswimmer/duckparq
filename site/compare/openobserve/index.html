@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>duckparq vs OpenObserve — duckparq</title>
+    <meta
+      name="description"
+      content="Honest comparison of duckparq and OpenObserve: single-binary Go + DuckLake with MIT licensing and MCP access vs Rust + DataFusion throughput, VRL pipelines, and clustering."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="canonical" href="https://duckparq.com/compare/openobserve/" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/compare/" class="is-active">Compare</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main>
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/compare/">Compare</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">duckparq vs OpenObserve</span>
+        </nav>
+
+        <nav class="subnav" aria-label="Comparisons">
+          <a href="/compare/">Overview</a>
+          <a href="/compare/datadog/">Datadog</a>
+          <a href="/compare/signoz/">SigNoz</a>
+          <a href="/compare/prometheus-grafana/">Prometheus + Grafana</a>
+          <a href="/compare/openobserve/" aria-current="page">OpenObserve</a>
+          <a href="/compare/clickstack/">ClickStack</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Compare &middot; OpenObserve</p>
+          <h1>duckparq vs OpenObserve</h1>
+          <p class="doc-lead">
+            Both projects store telemetry as Parquet on S3 inside a single
+            binary, making OpenObserve <code>duckparq</code>&rsquo;s closest
+            architectural peer. OpenObserve targets high-volume log analytics and
+            multi-node scale in Rust; <code>duckparq</code> stays intentionally
+            small in Go + DuckLake for 2&ndash;3 side projects.
+          </p>
+        </section>
+
+        <section class="doc-section" aria-labelledby="tldr">
+          <h2 id="tldr">TL;DR</h2>
+          <div class="callout callout-info">
+            <ul class="verdict-list">
+              <li>
+                <strong>Use duckparq</strong> if you run 2&ndash;3 side projects
+                on Railway, Fly.io, or a single VPS and want an MIT-licensed Go
+                binary with zero-LIST DuckLake catalog pruning, native Datadog
+                HTTP + DogStatsD intake, and a built-in read-only MCP server.
+              </li>
+              <li>
+                <strong>Use OpenObserve</strong> if you need high-throughput
+                Rust/DataFusion ingestion (especially heavy log streams), VRL
+                transformation pipelines, alerting, RUM/session replay,
+                multi-org RBAC, or a path to clustered/cloud scale.
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="at-a-glance">
+          <h2 id="at-a-glance">At a glance</h2>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Dimension</th>
+                  <th scope="col">duckparq</th>
+                  <th scope="col">OpenObserve</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Runtime &amp; query engine</td>
+                  <td>Single Go binary + embedded DuckDB (SQL) + React/uPlot UI</td>
+                  <td>Single Rust binary + Apache DataFusion (SQL &amp; PromQL)</td>
+                </tr>
+                <tr>
+                  <td>License</td>
+                  <td>MIT (100% open source, no gated tier)</td>
+                  <td>AGPL-3.0 OSS; Enterprise / Cloud tiers add RBAC &amp; SSO</td>
+                </tr>
+                <tr>
+                  <td>Object-store metadata</td>
+                  <td>Local DuckLake catalog (<code>catalog.ducklake</code>) + S3 backup; zero S3 <code>LIST</code> calls</td>
+                  <td>Metadata store (SQLite / etcd / DynamoDB / Postgres) + file-list cache</td>
+                </tr>
+                <tr>
+                  <td>Clustering / HA</td>
+                  <td>Single writer only (<span class="mono">numReplicas: 1</span>); no HA clustering</td>
+                  <td>Single binary or stateless clustered ingester, querier, and compactor nodes</td>
+                </tr>
+                <tr>
+                  <td>Datadog compat</td>
+                  <td>Direct Datadog HTTP intake + OTel Collector APM (<code>8126</code>) &amp; DogStatsD (<code>8125</code>)</td>
+                  <td>OTLP HTTP/gRPC &amp; log shippers; Datadog HTTP forwarding, no built-in DogStatsD</td>
+                </tr>
+                <tr>
+                  <td>Pipelines &amp; alerting</td>
+                  <td>None (no VRL transforms, alert rules, paging, or RUM)</td>
+                  <td>Built-in VRL pipelines, alert destinations, and browser RUM/session replay</td>
+                </tr>
+                <tr>
+                  <td>AI / MCP access</td>
+                  <td>Built-in read-only MCP (<code>/mcp</code> HTTP + <code>duckparq-mcp</code> stdio) with <code>dpqa_</code> keys</td>
+                  <td>External/community MCP integrations; no scoped <code>dpqa_</code> agent-key model</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="where-each-wins">
+          <h2 id="where-each-wins">Where each wins</h2>
+          <div class="compare-split">
+            <div class="compare-col">
+              <h3 class="compare-heading">
+                <svg
+                  class="compare-icon compare-icon-accent"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="m9 12 2 2 4-4" />
+                </svg>
+                Simpler on duckparq
+              </h3>
+              <ul>
+                <li>
+                  <strong>100% MIT licensed:</strong> Every feature ships in the
+                  core MIT binary with no AGPL obligations or enterprise-gated
+                  capabilities.
+                </li>
+                <li>
+                  <strong>Zero bucket <code>LIST</code> calls:</strong> Local
+                  <code>catalog.ducklake</code> metadata resolves exact
+                  daily-partitioned ZSTD Parquet paths on Tigris, R2, MinIO, or
+                  S3 without listing objects.
+                </li>
+                <li>
+                  <strong>Native Datadog + DogStatsD:</strong> Accepts Datadog
+                  HTTP intake directly and pairs with the bundled OTel Collector
+                  for APM (<code>8126</code>) and DogStatsD (<code>8125</code>)
+                  out of the box.
+                </li>
+                <li>
+                  <strong>Built-in read-only MCP server:</strong> Exposes
+                  <code>/mcp</code> HTTP and <code>duckparq-mcp</code> stdio
+                  endpoints backed by revocable <code>dpqa_</code> agent keys.
+                </li>
+                <li>
+                  <strong>Minimal PaaS footprint:</strong> Deliberately scoped
+                  for a single Railway, Fly.io, or VPS container with few knobs
+                  to tune.
+                </li>
+              </ul>
+            </div>
+
+            <div class="compare-col">
+              <h3 class="compare-heading">
+                <svg
+                  class="compare-icon"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+                </svg>
+                Stronger on OpenObserve
+              </h3>
+              <ul>
+                <li>
+                  <strong>Higher Rust + DataFusion throughput:</strong> Handles
+                  much heavier ingest volume, especially sustained log streams,
+                  than a single Go + DuckDB writer.
+                </li>
+                <li>
+                  <strong>Single binary to HA cluster:</strong> Scales out
+                  beyond one node into stateless ingester, querier, and
+                  compactor services when workloads outgrow a single box.
+                </li>
+                <li>
+                  <strong>VRL transformation pipelines:</strong> Parse, enrich,
+                  redact PII, and route telemetry at ingest time using Vector
+                  Remap Language.
+                </li>
+                <li>
+                  <strong>Alerts, destinations &amp; RUM:</strong> Includes
+                  built-in alert rules, webhook/Slack/PagerDuty routing, and
+                  browser RUM with session replay.
+                </li>
+                <li>
+                  <strong>Multi-org RBAC &amp; Cloud:</strong> Supports multiple
+                  organizations and user roles (with SSO in Enterprise), plus
+                  managed OpenObserve Cloud.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="key-trade-offs">
+          <h2 id="key-trade-offs">Key trade-offs</h2>
+
+          <h3>Throughput &amp; clustering</h3>
+          <ul>
+            <li>
+              <strong>Single-writer limit:</strong> <code>duckparq</code>
+              enforces <code>numReplicas: 1</code> because embedded DuckDB and
+              <code>catalog.ducklake</code> require an exclusive writer; it
+              buffers up to 5,000 rows per flush (default <code>1m</code>) and
+              compacts every <code>6h</code>.
+            </li>
+            <li>
+              <strong>Horizontal scale:</strong> OpenObserve&rsquo;s Rust +
+              DataFusion engine sustains high-cardinality log ingestion on one
+              node and splits cleanly into clustered nodes for HA or multi-team
+              load.
+            </li>
+            <li>
+              <strong>Storage pruning:</strong> Both write ZSTD-compressed
+              Parquet to S3; <code>duckparq</code> eliminates S3
+              <code>LIST</code> calls via local DuckLake metadata, while
+              OpenObserve coordinates shared metadata across nodes.
+            </li>
+          </ul>
+
+          <h3>Licensing &amp; feature surface</h3>
+          <ul>
+            <li>
+              <strong>MIT vs AGPL-3.0 + Enterprise:</strong> <code>duckparq</code>
+              keeps everything under MIT. OpenObserve is AGPL-3.0 for OSS
+              deployments and gates SSO/advanced RBAC behind Enterprise or
+              Cloud.
+            </li>
+            <li>
+              <strong>Intentional omissions:</strong> <code>duckparq</code> has
+              no alerting, incident paging, VRL pipelines, RUM, or synthetics;
+              OpenObserve covers those in one platform.
+            </li>
+            <li>
+              <strong>Auth scope:</strong> <code>duckparq</code> uses
+              single-admin Argon2id login plus named ingest (<code>dpq_</code>)
+              and read-only agent (<code>dpqa_</code>) keys rather than
+              multi-user team RBAC.
+            </li>
+          </ul>
+
+          <h3>Protocol &amp; agent ergonomics</h3>
+          <ul>
+            <li>
+              <strong>Protocol coverage:</strong> Both accept OTLP HTTP/gRPC,
+              while <code>duckparq</code> also handles Datadog HTTP intake
+              directly and DogStatsD via its optional OTel Collector.
+            </li>
+            <li>
+              <strong>Read-only AI access:</strong> <code>duckparq</code> ships
+              a built-in MCP server (<code>/mcp</code> and CGO-free
+              <code>duckparq-mcp</code>) locked to <code>dpqa_</code> keys so
+              coding agents inspect traces, logs, and metrics without write or
+              admin access.
+            </li>
+            <li>
+              <strong>Query interface:</strong> <code>duckparq</code> runs
+              DuckDB SQL behind its React + uPlot UI and REST API; OpenObserve
+              supports both SQL and PromQL.
+            </li>
+          </ul>
+        </section>
+
+        <section class="doc-section" aria-labelledby="bottom-line">
+          <h2 id="bottom-line">Bottom line</h2>
+          <ul>
+            <li>
+              <strong>Choose duckparq if</strong> you want an MIT-licensed,
+              single-container Go + DuckLake tracker for 2&ndash;3 side projects
+              with Datadog/DogStatsD compatibility, zero S3 <code>LIST</code>
+              calls, and native read-only MCP access.
+            </li>
+            <li>
+              <strong>Choose OpenObserve if</strong> you ingest heavy log
+              volumes, need VRL pipelines, built-in alerting, RUM/session
+              replay, multi-org RBAC, or want a Rust engine that scales into an
+              HA cluster.
+            </li>
+          </ul>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/compare/prometheus-grafana/" class="btn-outline"
+            >&larr; vs Prometheus + Grafana</a
+          >
+          <a href="/compare/clickstack/" class="btn-primary"
+            >Next: vs ClickStack &rarr;</a
+          >
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/compare/">Compare</a>
+          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

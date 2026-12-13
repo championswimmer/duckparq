@@ -3,4 +3,40 @@
   <url>
     <loc>https://duckparq.com/</loc>
   </url>
+  <url>
+    <loc>https://duckparq.com/install/</loc>
+  </url>
+  <url>
+    <loc>https://duckparq.com/install/railway/</loc>
+  </url>
+  <url>
+    <loc>https://duckparq.com/install/fly/</loc>
+  </url>
+  <url>
+    <loc>https://duckparq.com/install/kubernetes/</loc>
+  </url>
+  <url>
+    <loc>https://duckparq.com/install/docker-compose/</loc>
+  </url>
+  <url>
+    <loc>https://duckparq.com/quickstart/</loc>
+  </url>
+  <url>
+    <loc>https://duckparq.com/compare/</loc>
+  </url>
+  <url>
+    <loc>https://duckparq.com/compare/datadog/</loc>
+  </url>
+  <url>
+    <loc>https://duckparq.com/compare/signoz/</loc>
+  </url>
+  <url>
+    <loc>https://duckparq.com/compare/prometheus-grafana/</loc>
+  </url>
+  <url>
+    <loc>https://duckparq.com/compare/openobserve/</loc>
+  </url>
+  <url>
+    <loc>https://duckparq.com/compare/clickstack/</loc>
+  </url>
 </urlset>
