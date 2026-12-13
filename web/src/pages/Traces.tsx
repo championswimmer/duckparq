@@ -56,6 +56,10 @@ export function Traces({
   const searchSeq = useRef(0);
   const detailSeq = useRef(0);
   const nextOpenRequest = useRef(0);
+  // Read (not depended on) by the detail effect: a search reload must not
+  // refetch the open trace, but its start_time narrows the detail lookup.
+  const resultRef = useRef<TraceSearchResponse | null>(null);
+  resultRef.current = result;
 
   useEffect(() => {
     setDraft(location);
@@ -112,7 +116,8 @@ export function Traces({
     const sequence = ++detailSeq.current;
     setDetail(null);
     setDetailError(null);
-    void fetchTraceDetail(traceID, controller.signal)
+    const startTime = resultRef.current?.traces.find((trace) => trace.trace_id === traceID)?.start_time;
+    void fetchTraceDetail(traceID, controller.signal, startTime)
       .then((response) => {
         if (!controller.signal.aborted && detailSeq.current === sequence) setDetail(response);
       })

@@ -29,6 +29,9 @@ const (
 	// returned for one trace.
 	TraceDetailDefaultLimit = 100
 	TraceDetailMaxLimit     = 1000
+	// TraceDetailRecentWindow is searched first when a detail request carries
+	// no start/end hint, before falling back to all retained data.
+	TraceDetailRecentWindow = 24 * time.Hour
 )
 
 // TraceSearchRequest documents GET /api/v1/traces/search query parameters.
@@ -136,7 +139,9 @@ func (a *API) HandleTraceSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 // HandleTraceDetail returns the complete retained trace up to limit, without
-// applying list/search filters to the selected trace.
+// applying list/search filters to the selected trace. Optional start and end
+// query parameters hint where the trace lives (for example its summary
+// start_time) and only narrow the lookup; a miss falls back to all data.
 func (a *API) HandleTraceDetail(w http.ResponseWriter, r *http.Request) {
 	traceID, err := canonicalTraceID(r.PathValue("trace_id"))
 	if err != nil {
@@ -154,7 +159,22 @@ func (a *API) HandleTraceDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := a.engine.QueryTrace(r.Context(), traceID, limit)
+	hintStart, err := parseTimestampParam(q.Get("start"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid start: "+err.Error())
+		return
+	}
+	hintEnd, err := parseTimestampParam(q.Get("end"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid end: "+err.Error())
+		return
+	}
+	if !hintStart.IsZero() && !hintEnd.IsZero() && hintEnd.Before(hintStart) {
+		writeError(w, http.StatusBadRequest, "invalid time range: end must not be before start")
+		return
+	}
+
+	detail, window, err := a.findTrace(r, traceID, limit, hintStart, hintEnd)
 	if err != nil {
 		storageReadError(w, err)
 		return
@@ -163,8 +183,17 @@ func (a *API) HandleTraceDetail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "trace not found")
 		return
 	}
+	// Bound the summary by the spans just read so it prunes the same files;
+	// a truncated read does not know the trace's last span, so it keeps the
+	// lookup window's end (open when the lookup was unbounded).
+	summaryEnd := detail.Spans[len(detail.Spans)-1].StartTime
+	if detail.Truncated {
+		summaryEnd = window.End
+	}
 	summaryPage, err := a.engine.QueryTraces(r.Context(), storage.QueryParams{
 		TraceID: traceID,
+		Start:   detail.Spans[0].StartTime,
+		End:     summaryEnd,
 		Limit:   1,
 	})
 	if err != nil {
@@ -183,6 +212,40 @@ func (a *API) HandleTraceDetail(w http.ResponseWriter, r *http.Request) {
 		Count:     len(detail.Spans),
 		Truncated: detail.Truncated,
 	})
+}
+
+// findTrace reads one trace from the narrowest window likely to hold it, so
+// the lookup prunes span files by time instead of opening every retained file:
+// the caller's start/end hint (padded by TraceSpanWindowPadding), otherwise the
+// last TraceDetailRecentWindow. If that finds nothing it falls back to an
+// unbounded read, so a wrong hint or an old trace is still found.
+func (a *API) findTrace(r *http.Request, traceID string, limit int, hintStart, hintEnd time.Time) (storage.TraceDetailResult, storage.TraceDetailParams, error) {
+	pad := storage.TraceSpanWindowPadding
+	first := storage.TraceDetailParams{TraceID: traceID, Limit: limit}
+	switch {
+	case !hintStart.IsZero() || !hintEnd.IsZero():
+		if hintStart.IsZero() {
+			hintStart = hintEnd
+		}
+		if hintEnd.IsZero() {
+			hintEnd = hintStart
+		}
+		first.Start, first.End = hintStart.Add(-pad), hintEnd.Add(pad)
+	default:
+		now := time.Now()
+		if a.nowFunc != nil {
+			now = a.nowFunc()
+		}
+		now = now.UTC()
+		first.Start, first.End = now.Add(-TraceDetailRecentWindow-pad), now.Add(pad)
+	}
+	detail, err := a.engine.QueryTrace(r.Context(), first)
+	if err != nil || len(detail.Spans) > 0 {
+		return detail, first, err
+	}
+	unbounded := storage.TraceDetailParams{TraceID: traceID, Limit: limit}
+	detail, err = a.engine.QueryTrace(r.Context(), unbounded)
+	return detail, unbounded, err
 }
 
 func canonicalTraceID(raw string) (string, error) {

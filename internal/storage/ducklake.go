@@ -1150,9 +1150,10 @@ func (e *DuckLakeEngine) QueryTraces(ctx context.Context, params QueryParams) (T
 	return result, nil
 }
 
-func (e *DuckLakeEngine) QueryTrace(ctx context.Context, traceID string, limit int) (TraceDetailResult, error) {
-	limit = normalizeLimit(limit, 100)
-	query, args := traceDetailSQL(traceID, limit+1)
+func (e *DuckLakeEngine) QueryTrace(ctx context.Context, params TraceDetailParams) (TraceDetailResult, error) {
+	traceID := params.TraceID
+	limit := normalizeLimit(params.Limit, 100)
+	query, args := traceDetailSQL(params, limit+1)
 
 	ctx, release, err := e.beginRead(ctx)
 	if err != nil {
@@ -1202,6 +1203,11 @@ func traceSearchSQL(params QueryParams, fetchLimit int) (string, []any, error) {
 	if len(conds) == 0 {
 		conds = []string{"TRUE"}
 	}
+	// The candidate traces' spans are read again to summarize whole traces.
+	// trace_id IN (subquery) cannot prune files, so without a time bound this
+	// read opens every retained span file; pad the search window instead.
+	spanWindow, spanArgs := traceSpanWindowClauses(params.Start, params.End, TraceSpanWindowPadding)
+	args = append(args, spanArgs...)
 
 	query := fmt.Sprintf(`WITH candidates AS MATERIALIZED (
 	SELECT DISTINCT trace_id
@@ -1218,7 +1224,7 @@ func traceSearchSQL(params QueryParams, fetchLimit int) (string, []any, error) {
 					status_message, scope_name, scope_version, events, links
 			) AS duplicate_rank
 		FROM lake.spans
-		WHERE trace_id IN (SELECT trace_id FROM candidates)
+		WHERE trace_id IN (SELECT trace_id FROM candidates)%s
 	)
 	WHERE duplicate_rank = 1
 ), aggregates AS (
@@ -1257,7 +1263,7 @@ SELECT a.trace_id, r.span_id, r.service_name, r.name,
 	a.span_count, a.service_count, a.error_count
 FROM aggregates a
 JOIN representatives r USING (trace_id)
-WHERE TRUE`, strings.Join(conds, " AND "))
+WHERE TRUE`, strings.Join(conds, " AND "), spanWindow)
 	summaryConds := make([]string, 0, 4)
 	if params.HasError != nil {
 		if *params.HasError {
@@ -1288,7 +1294,24 @@ LIMIT ?`
 	return query, args, nil
 }
 
-func traceDetailSQL(traceID string, fetchLimit int) (string, []any) {
+// traceSpanWindowClauses bounds span start_time to [start-pad, end+pad]; a zero
+// start or end leaves that side open. The result is "" or " AND ..." clauses.
+func traceSpanWindowClauses(start, end time.Time, pad time.Duration) (string, []any) {
+	var b strings.Builder
+	var args []any
+	if !start.IsZero() {
+		b.WriteString(" AND start_time >= ?")
+		args = append(args, start.Add(-pad).UTC().Truncate(time.Microsecond))
+	}
+	if !end.IsZero() {
+		b.WriteString(" AND start_time <= ?")
+		args = append(args, end.Add(pad).UTC().Truncate(time.Microsecond))
+	}
+	return b.String(), args
+}
+
+func traceDetailSQL(params TraceDetailParams, fetchLimit int) (string, []any) {
+	window, windowArgs := traceSpanWindowClauses(params.Start, params.End, 0)
 	query := fmt.Sprintf(`WITH deduplicated AS (
 	SELECT %s
 	FROM (
@@ -1300,15 +1323,16 @@ func traceDetailSQL(traceID string, fetchLimit int) (string, []any) {
 					status_message, scope_name, scope_version, events, links
 			) AS duplicate_rank
 		FROM lake.spans
-		WHERE trace_id = ?
+		WHERE trace_id = ?%s
 	)
 	WHERE duplicate_rank = 1
 )
 SELECT %s
 FROM deduplicated
 ORDER BY start_time ASC, span_id ASC, end_time, service_name, name
-LIMIT ?`, signalSpecs[ingest.SignalTraces].exportCols, signalSpecs[ingest.SignalTraces].exportCols)
-	return query, []any{traceID, fetchLimit}
+LIMIT ?`, signalSpecs[ingest.SignalTraces].exportCols, window, signalSpecs[ingest.SignalTraces].exportCols)
+	args := append([]any{params.TraceID}, windowArgs...)
+	return query, append(args, fetchLimit)
 }
 
 func scanIngestSpan(rows *sql.Rows) (ingest.Span, error) {

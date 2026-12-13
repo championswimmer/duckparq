@@ -88,6 +88,22 @@ type TraceSearchResult struct {
 	NextCursor string         `json:"next_cursor,omitempty"`
 }
 
+// TraceSpanWindowPadding widens a trace time window on both sides when a
+// query gathers every span of the traces it selected. Bounding that read lets
+// DuckLake prune day partitions and file start_time statistics instead of
+// opening every retained span file; spans more than this far outside the
+// window are not counted in the trace summary.
+const TraceSpanWindowPadding = time.Hour
+
+// TraceDetailParams selects one trace. Start and End, when set, bound the
+// span start_time read (inclusive); a zero value leaves that side open.
+type TraceDetailParams struct {
+	TraceID string
+	Limit   int
+	Start   time.Time
+	End     time.Time
+}
+
 // TraceDetailResult is an exact-ID read. Truncated is true only when another
 // deduplicated span exists beyond Limit.
 type TraceDetailResult struct {
@@ -173,7 +189,7 @@ type Engine interface {
 	ServiceLastSeen(ctx context.Context, params QueryParams) (map[string]time.Time, error)
 	QuerySpans(ctx context.Context, params QueryParams) ([]ingest.Span, error)
 	QueryTraces(ctx context.Context, params QueryParams) (TraceSearchResult, error)
-	QueryTrace(ctx context.Context, traceID string, limit int) (TraceDetailResult, error)
+	QueryTrace(ctx context.Context, params TraceDetailParams) (TraceDetailResult, error)
 	QueryMetrics(ctx context.Context, params QueryParams) ([]ingest.MetricPoint, error)
 	DiscoverMetrics(ctx context.Context, params MetricDiscoveryParams) (MetricDiscoveryResult, error)
 	QueryLogs(ctx context.Context, params QueryParams) ([]ingest.LogRecord, error)
