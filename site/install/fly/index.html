@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Deploy to Fly.io — duckparq</title>
+    <meta
+      name="description"
+      content="Deploy duckparq on Fly.io as a single Fly Machine with a persistent Fly Volume for the DuckLake catalog and Tigris object storage for Parquet archives."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/" class="is-active">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main>
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/install/">Install</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">Deploy to Fly.io</span>
+        </nav>
+
+        <nav class="subnav" aria-label="Deployment targets">
+          <a href="/install/">Overview</a>
+          <a href="/install/railway/">Railway</a>
+          <a href="/install/fly/" aria-current="page">Fly.io</a>
+          <a href="/install/kubernetes/">Kubernetes</a>
+          <a href="/install/docker-compose/">Docker Compose</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Install · Fly.io</p>
+          <h1>Deploy to Fly.io</h1>
+          <p class="doc-lead">
+            Run <strong>duckparq</strong> as a single Fly Machine with a
+            persistent Fly Volume mounted at <code>/app/data</code> for the
+            embedded DuckLake catalog and auth database, paired with Fly Tigris
+            object storage for partitioned Parquet archives.
+          </p>
+        </section>
+
+        <section class="step-block" id="prerequisites">
+          <div class="step-header">
+            <span class="step-num">01</span>
+            <h2>Prerequisites</h2>
+          </div>
+          <p>
+            Install the Fly CLI (<code>flyctl</code>), sign in to your Fly.io
+            account, and clone the <strong>duckparq</strong> repository so
+            <code>fly deploy</code> can build directly from the root
+            <code>Dockerfile</code> (which builds the React + uPlot UI, the
+            CGO-enabled Go + DuckDB binary, and pre-installs the
+            <code>httpfs</code> and <code>ducklake</code> extensions).
+          </p>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>fly auth login
+git clone https://github.com/championswimmer/duckparq.git &amp;&amp; cd duckparq</code></pre>
+          </div>
+        </section>
+
+        <section class="step-block" id="create-app-volume">
+          <div class="step-header">
+            <span class="step-num">02</span>
+            <h2>Create the app &amp; persistent volume</h2>
+          </div>
+          <p>
+            Create a Fly app and provision a persistent Fly Volume in your
+            preferred primary region (for example, <code>iad</code>). When
+            <code>DUCKPARQ_DB_PATH</code> is set to
+            <code>/app/data/duckparq.duckdb</code>, <code>duckparq</code> stores
+            the DuckLake catalog (<code>catalog.ducklake</code>), auth database
+            (<code>duckparq_auth.db</code>), and local metadata inside that
+            volume.
+          </p>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>fly apps create my-duckparq
+fly volumes create duckparq_data --app my-duckparq --region iad --size 5</code></pre>
+          </div>
+          <div class="callout callout-warn">
+            <p class="callout-title">Single-Writer Embedded DuckDB Invariant</p>
+            <p>
+              Embedded DuckDB permits only one writer at a time on its local
+              catalog and database files, and Fly Volumes bind to a single
+              Machine. Keep <strong>exactly 1 Fly Machine</strong> running
+              (<code>--ha=false</code>, <code>min_machines_running = 1</code>,
+              <code>auto_stop_machines = "off"</code>) and never scale
+              <code>duckparq</code> to multiple machines sharing a volume or
+              catalog. Keeping auto-stop disabled also ensures the in-memory
+              ingest buffer flushes on schedule without suspending mid-batch.
+            </p>
+          </div>
+        </section>
+
+        <section class="step-block" id="attach-tigris">
+          <div class="step-header">
+            <span class="step-num">03</span>
+            <h2>Attach Tigris object storage</h2>
+          </div>
+          <p>
+            Create a Fly-managed Tigris bucket and attach its credentials to the
+            app. Note the bucket name printed by <code>fly storage create</code>
+            for the next step.
+          </p>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>fly storage create --app my-duckparq</code></pre>
+          </div>
+          <div class="callout callout-info">
+            <p class="callout-title">Fly Tigris Environment Variable Mapping</p>
+            <p>
+              Verified in <code>internal/config/config.go</code>:
+              <code>fly storage create</code> automatically sets
+              <code>AWS_ACCESS_KEY_ID</code>,
+              <code>AWS_SECRET_ACCESS_KEY</code>, and
+              <code>AWS_REGION</code> (all three are read automatically by
+              <code>duckparq</code>), plus <code>AWS_ENDPOINT_URL_S3</code> and
+              <code>BUCKET_NAME</code> (which <code>duckparq</code> does
+              <strong>not</strong> read automatically).
+            </p>
+            <p>
+              You must explicitly set
+              <code>DUCKPARQ_S3_ENDPOINT = "https://fly.storage.tigris.dev"</code>
+              and
+              <code>DUCKPARQ_S3_BUCKET = "&lt;your-tigris-bucket-name&gt;"</code>
+              in <code>fly.toml</code> (shown below) or via
+              <code>fly secrets set</code>.
+            </p>
+          </div>
+        </section>
+
+        <section class="step-block" id="configure-deploy">
+          <div class="step-header">
+            <span class="step-num">04</span>
+            <h2>Configure <code>fly.toml</code> &amp; deploy</h2>
+          </div>
+          <p>
+            Create <code>fly.toml</code> in the repository root, replacing
+            <code>my-duckparq</code>, <code>iad</code>, and
+            <code>&lt;your-tigris-bucket-name&gt;</code> with your app name,
+            volume region, and Tigris bucket name (or remove
+            <code>DUCKPARQ_S3_BUCKET</code> from <code>[env]</code> if you
+            prefer setting it with <code>fly secrets set</code>).
+          </p>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">fly.toml</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>app = "my-duckparq"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  DUCKPARQ_HTTP_ADDR = ":8080"
+  DUCKPARQ_STATIC_DIR = "/app/web/dist"
+  DUCKPARQ_DB_PATH = "/app/data/duckparq.duckdb"
+  DUCKPARQ_RETENTION = "720h"
+  DUCKPARQ_FLUSH_INTERVAL = "1m"
+  DUCKPARQ_S3_ENDPOINT = "https://fly.storage.tigris.dev"
+  DUCKPARQ_S3_BUCKET = "&lt;your-tigris-bucket-name&gt;"
+  DUCKPARQ_S3_PREFIX = "telemetry"
+
+[mounts]
+  source = "duckparq_data"
+  destination = "/app/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "15s"
+    method = "GET"
+    timeout = "3s"
+    path = "/api/v1/health"
+
+[[vm]]
+  memory = "1gb"
+  cpu_kind = "shared"
+  cpus = 1</code></pre>
+          </div>
+          <p>
+            Deploy with <code>--ha=false</code> so Fly provisions a single
+            Machine instead of a multi-machine standby pair:
+          </p>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>fly deploy --ha=false</code></pre>
+          </div>
+          <p>
+            Once the health check passes, verify
+            <code>https://my-duckparq.fly.dev/api/v1/health</code> reports
+            <code>"status": "ok"</code> and <code>"s3Enabled": true</code>, then
+            open <code>https://my-duckparq.fly.dev</code> in your browser to
+            create your admin account and generate an ingest key
+            (<code>dpq_...</code>) on the Connect page.
+          </p>
+        </section>
+
+        <section class="step-block" id="connect-apps">
+          <div class="step-header">
+            <span class="step-num">05</span>
+            <h2>Connect apps &amp; optional collector</h2>
+          </div>
+          <p>
+            All telemetry ingest endpoints require an active ingest key created
+            in the <code>duckparq</code> Connect UI (or via
+            <code>POST /api/v1/auth/ingest-keys</code>). Apps can send telemetry
+            directly over public HTTPS or across Fly&rsquo;s private 6PN mesh:
+          </p>
+          <ul>
+            <li>
+              <strong>Public HTTPS</strong>
+              (<code>https://my-duckparq.fly.dev</code>): Direct OTLP/HTTP
+              (<code>POST /v1/traces</code>, <code>POST /v1/metrics</code>,
+              <code>POST /v1/logs</code> with
+              <code>Authorization: Bearer &lt;ingest-key&gt;</code> or
+              <code>X-API-Key</code>) and native Datadog HTTP intake
+              (<code>/v0.4/traces</code>, <code>/v0.3/traces</code>,
+              <code>/api/v2/series</code>, <code>/api/v1/series</code>,
+              <code>/api/v1/distribution_points</code>,
+              <code>/api/v1/sketches</code>, <code>/api/v2/logs</code>,
+              <code>/v1/input</code>, <code>/api/v1/validate</code> with
+              <code>DD-API-KEY: &lt;ingest-key&gt;</code>).
+            </li>
+            <li>
+              <strong>Fly 6PN private network</strong>
+              (<code>http://my-duckparq.internal:8080</code>): Apps running in
+              the same Fly organization can target the internal hostname on port
+              <code>8080</code> over Fly&rsquo;s private WireGuard network without
+              public internet round-trips.
+            </li>
+          </ul>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">env (direct OTLP/HTTP or Datadog HTTP)</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>OTEL_EXPORTER_OTLP_ENDPOINT=https://my-duckparq.fly.dev
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer dpq_your_ingest_key
+
+DD_API_KEY=dpq_your_ingest_key
+DD_TRACE_AGENT_URL=https://my-duckparq.fly.dev
+DD_DD_URL=https://my-duckparq.fly.dev
+DD_LOGS_CONFIG_LOGS_DD_URL=https://my-duckparq.fly.dev</code></pre>
+          </div>
+          <h3>Optional private OTel Collector</h3>
+          <p>
+            If your apps require <strong>OTLP gRPC (4317)</strong>,
+            <strong>OTLP HTTP (4318)</strong>,
+            <strong>Datadog Agent (8126)</strong>, or
+            <strong>DogStatsD UDP (8125)</strong>, deploy
+            <code>collector/Dockerfile</code> (built from the
+            <code>collector/</code> directory context) as a separate private Fly
+            app in the same organization with no public
+            <code>[http_service]</code>. Configure it with your
+            <code>duckparq</code> 6PN address and ingest key so it forwards
+            batched OTLP/HTTP over the private network:
+          </p>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash (collector app secrets)</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>fly secrets set \
+  DUCKPARQ_ENDPOINT=http://my-duckparq.internal:8080 \
+  DUCKPARQ_INGEST_TOKEN=dpq_your_ingest_key \
+  --app my-duckparq-collector</code></pre>
+          </div>
+        </section>
+
+        <div class="page-next">
+          <a href="/install/" class="btn-outline">← All Install Targets</a>
+          <a href="/quickstart/" class="btn-primary">Continue to Quick Start →</a>
+        </div>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

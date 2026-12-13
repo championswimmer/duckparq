@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Deploy to Kubernetes Cluster — duckparq</title>
+    <meta
+      name="description"
+      content="Deploy duckparq and its OpenTelemetry Collector to Kubernetes using Kustomize overlays for external S3 (Tigris, R2, S3, B2) or local MinIO."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/" class="is-active">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main>
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/install/">Install</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">Deploy to Kubernetes Cluster</span>
+        </nav>
+
+        <nav class="subnav" aria-label="Deployment targets">
+          <a href="/install/">Overview</a>
+          <a href="/install/railway/">Railway</a>
+          <a href="/install/fly/">Fly.io</a>
+          <a href="/install/kubernetes/" aria-current="page">Kubernetes</a>
+          <a href="/install/docker-compose/">Docker Compose</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Install · Kubernetes</p>
+          <h1>Deploy to Kubernetes Cluster</h1>
+          <p class="doc-lead">
+            The Kustomize manifests under <code>deploy/k8s/</code> deploy
+            <strong>duckparq</strong> into the <code>duckparq</code> namespace as
+            a 1-replica <code>StatefulSet</code> with a 5 GiB
+            <code>ReadWriteOnce</code> PVC mounted at <code>/app/data</code>, an
+            <code>otel-collector</code> <code>Deployment</code>, and separate TCP
+            (<code>otel-collector</code>) and UDP (<code>otel-collector-udp</code>)
+            <code>ClusterIP</code> Services.
+          </p>
+        </section>
+
+        <section class="doc-section" aria-labelledby="section-overlay">
+          <h2 id="section-overlay">1. Choose an overlay</h2>
+          <p>
+            Pick the Kustomize overlay that matches your object storage setup:
+            either an external S3-compatible bucket or an in-cluster MinIO
+            instance for local and homelab clusters.
+          </p>
+
+          <div class="tabs" data-tabs>
+            <div class="tab-list" role="tablist" aria-label="Kubernetes Kustomize overlays">
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-external-s3"
+                aria-controls="panel-external-s3"
+                aria-selected="true"
+                tabindex="0"
+                data-tab-hash="external-s3"
+              >
+                Option A: External S3
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-local-minio"
+                aria-controls="panel-local-minio"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="local-minio"
+              >
+                Option B: Local MinIO
+              </button>
+            </div>
+
+            <div
+              class="tab-panel"
+              role="tabpanel"
+              id="panel-external-s3"
+              aria-labelledby="tab-external-s3"
+            >
+              <h3>1. Clone and configure <code>patch-config.yaml</code></h3>
+              <p>
+                Use <code>deploy/k8s/overlays/external-s3</code> for Tigris,
+                Cloudflare R2, AWS S3, or Backblaze B2. Clone the repository and
+                edit <code>deploy/k8s/overlays/external-s3/patch-config.yaml</code>
+                with your <code>DUCKPARQ_S3_ENDPOINT</code>,
+                <code>DUCKPARQ_S3_BUCKET</code>, <code>DUCKPARQ_S3_REGION</code>,
+                and <code>DUCKPARQ_S3_FORCE_PATH_STYLE</code> values.
+              </p>
+
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>git clone https://github.com/championswimmer/duckparq.git
+cd duckparq</code></pre>
+              </div>
+
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">deploy/k8s/overlays/external-s3/patch-config.yaml</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: duckparq-config
+  namespace: duckparq
+data:
+  DUCKPARQ_S3_ENDPOINT: "https://t3.storageapi.dev"
+  DUCKPARQ_S3_BUCKET: "duckparq-telemetry"
+  DUCKPARQ_S3_REGION: "auto"
+  DUCKPARQ_S3_PREFIX: "telemetry"
+  DUCKPARQ_S3_FORCE_PATH_STYLE: "false"</code></pre>
+              </div>
+
+              <div class="table-wrap">
+                <table class="doc-table">
+                  <thead>
+                    <tr>
+                      <th>Provider</th>
+                      <th>DUCKPARQ_S3_ENDPOINT</th>
+                      <th>Region</th>
+                      <th>Force Path Style</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>Tigris</td>
+                      <td class="mono">https://t3.storageapi.dev</td>
+                      <td class="mono">auto</td>
+                      <td class="mono">false</td>
+                    </tr>
+                    <tr>
+                      <td>Cloudflare R2</td>
+                      <td class="mono">https://&lt;ACCOUNT_ID&gt;.r2.cloudflarestorage.com</td>
+                      <td class="mono">auto</td>
+                      <td class="mono">false</td>
+                    </tr>
+                    <tr>
+                      <td>AWS S3</td>
+                      <td class="mono">"" (empty)</td>
+                      <td class="mono">us-east-1</td>
+                      <td class="mono">false</td>
+                    </tr>
+                    <tr>
+                      <td>Backblaze B2</td>
+                      <td class="mono">https://s3.us-west-004.backblazeb2.com</td>
+                      <td class="mono">us-west-004</td>
+                      <td class="mono">true</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <h3>2. Create the namespace and S3 credentials Secret</h3>
+              <p>
+                Create the <code>duckparq</code> namespace and store your bucket
+                credentials in the <code>duckparq-s3-credentials</code> Secret.
+                Alternatively, copy <code>deploy/k8s/base/secret.example.yaml</code>
+                to <code>deploy/k8s/overlays/external-s3/secret.local.yaml</code>
+                and uncomment it in <code>kustomization.yaml</code>.
+              </p>
+
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>kubectl create namespace duckparq --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n duckparq create secret generic duckparq-s3-credentials \
+  --from-literal=DUCKPARQ_S3_ACCESS_KEY_ID='REPLACE_WITH_ACCESS_KEY_ID' \
+  --from-literal=DUCKPARQ_S3_SECRET_ACCESS_KEY='REPLACE_WITH_SECRET_ACCESS_KEY'</code></pre>
+              </div>
+
+              <h3>3. Apply the external-s3 overlay</h3>
+              <p>
+                Deploy the StatefulSet, collector Deployment, ConfigMaps, and
+                Services with Make or directly with <code>kubectl</code>:
+              </p>
+
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>make deploy:k8s
+# Or apply directly without Make:
+kubectl apply -k deploy/k8s/overlays/external-s3</code></pre>
+              </div>
+            </div>
+
+            <div
+              class="tab-panel"
+              role="tabpanel"
+              id="panel-local-minio"
+              aria-labelledby="tab-local-minio"
+              hidden
+            >
+              <h3>Self-contained local MinIO (k3s, kind, minikube, homelab)</h3>
+              <p>
+                The <code>deploy/k8s/overlays/local-minio</code> overlay deploys
+                an in-cluster MinIO server (<code>minio/minio:latest</code>) with
+                a 10 GiB <code>ReadWriteOnce</code> PVC (<code>minio-data</code>),
+                default <code>minio-credentials</code> (<code>minioadmin</code> /
+                <code>minioadmin</code>), and a <code>minio-init</code> Job that
+                creates the <code>duckparq</code> bucket automatically.
+              </p>
+
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>git clone https://github.com/championswimmer/duckparq.git
+cd duckparq
+make deploy:k8s:local
+# Or apply directly without Make:
+kubectl apply -k deploy/k8s/overlays/local-minio</code></pre>
+              </div>
+
+              <p>
+                This overlay patches <code>duckparq-config</code> to point
+                <code>DUCKPARQ_S3_ENDPOINT</code> at
+                <code>http://minio.duckparq.svc.cluster.local:9000</code> with
+                <code>DUCKPARQ_S3_BUCKET="duckparq"</code>,
+                <code>DUCKPARQ_S3_REGION="us-east-1"</code>, and
+                <code>DUCKPARQ_S3_FORCE_PATH_STYLE="true"</code>.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="section-access">
+          <h2 id="section-access">2. Access the UI &amp; wire the collector token</h2>
+          <p>
+            Forward the <code>duckparq</code> Service locally on port
+            <code>8080</code> to reach the web UI and Query API:
+          </p>
+
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>kubectl -n duckparq port-forward svc/duckparq 8080:8080</code></pre>
+          </div>
+
+          <p>
+            For cluster Ingress access, edit
+            <code>deploy/k8s/overlays/external-s3/ingress.yaml</code> with your
+            <code>host</code> and <code>ingressClassName</code> (for example
+            <code>nginx</code>, <code>traefik</code>, or <code>caddy</code>),
+            uncomment <code>- ingress.yaml</code> in
+            <code>deploy/k8s/overlays/external-s3/kustomization.yaml</code>, and
+            re-apply the overlay.
+          </p>
+
+          <div class="callout callout-info">
+            <p class="callout-title">Ingest authentication</p>
+            <p>
+              Ingest authentication is always enforced &mdash; telemetry
+              requests return <code>401</code> until configured, because API keys
+              live only in the auth DB rather than server environment variables.
+              After your first deploy, open the UI, set your initial admin
+              password, create a named ingest key in
+              <strong>Config &rarr; Connect &rarr; Ingestion</strong>, patch
+              <code>DUCKPARQ_INGEST_TOKEN</code> into the
+              <code>duckparq-s3-credentials</code> Secret, and run
+              <code>kubectl -n duckparq rollout restart deployment/otel-collector</code>.
+            </p>
+          </div>
+
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>kubectl -n duckparq patch secret duckparq-s3-credentials \
+  --type merge \
+  -p '{"stringData":{"DUCKPARQ_INGEST_TOKEN":"dpq_your_ingest_key_here"}}'
+kubectl -n duckparq rollout restart deployment/otel-collector</code></pre>
+          </div>
+
+          <p>
+            Using <strong>Option B (Local MinIO)</strong>? Create the
+            <code>duckparq-s3-credentials</code> Secret with your ingest key
+            first before restarting <code>otel-collector</code>:
+          </p>
+
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>kubectl -n duckparq create secret generic duckparq-s3-credentials \
+  --from-literal=DUCKPARQ_INGEST_TOKEN='dpq_your_ingest_key_here' \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n duckparq rollout restart deployment/otel-collector</code></pre>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="section-endpoints">
+          <h2 id="section-endpoints">3. In-cluster telemetry endpoints</h2>
+          <p>
+            Point workloads in any namespace at the collector Services inside
+            <code>duckparq</code>. DogStatsD uses a dedicated UDP Service
+            (<code>otel-collector-udp</code>) so mixed-protocol Service
+            limitations on cloud LoadBalancers or older CNIs never break TCP
+            OTLP and Datadog ports.
+          </p>
+
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th>Protocol</th>
+                  <th>In-Cluster Endpoint</th>
+                  <th>Transport</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>OTLP gRPC</td>
+                  <td class="mono">otel-collector.duckparq.svc.cluster.local:4317</td>
+                  <td class="mono">TCP</td>
+                </tr>
+                <tr>
+                  <td>OTLP HTTP</td>
+                  <td class="mono">http://otel-collector.duckparq.svc.cluster.local:4318</td>
+                  <td class="mono">HTTP</td>
+                </tr>
+                <tr>
+                  <td>Datadog APM / Metrics / Logs</td>
+                  <td class="mono">http://otel-collector.duckparq.svc.cluster.local:8126</td>
+                  <td class="mono">HTTP</td>
+                </tr>
+                <tr>
+                  <td>DogStatsD</td>
+                  <td class="mono">otel-collector-udp.duckparq.svc.cluster.local:8125</td>
+                  <td class="mono">UDP</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="callout callout-warn">
+            <p class="callout-title">StatefulSet replica invariant</p>
+            <p>
+              Keep <code>replicas: 1</code> on the <code>duckparq</code>
+              <code>StatefulSet</code>. Embedded DuckDB and its local DuckLake
+              catalog (<code>/app/data/duckparq.duckdb</code>) require a
+              single-writer process mounted to the <code>ReadWriteOnce</code>
+              <code>duckparq-data</code> PVC.
+            </p>
+          </div>
+        </section>
+
+        <div class="page-next">
+          <a href="/install/" class="btn-outline">← All Install Targets</a>
+          <a href="/quickstart/" class="btn-primary">Continue to Quick Start →</a>
+        </div>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

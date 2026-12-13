@@ -49,10 +49,12 @@ COLOR_LITERAL_RE='(#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|oklch\()'
 TAILWIND_PALETTE_RE='\b(bg|text|border|ring|fill|stroke|from|to|via|divide|outline|shadow|accent|decoration)-(zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|white|black)\b'
 
 audit_files=(
-  "$ROOT_DIR/site/styles.css"
-  "$ROOT_DIR/site/index.html"
   "$ROOT_DIR/web/index.html"
 )
+
+while IFS= read -r -d '' file; do
+  audit_files+=("$file")
+done < <(find "$ROOT_DIR/site" -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' \) ! -path "$ROOT_DIR/site/tokens.css" -print0 | sort -z)
 
 while IFS= read -r -d '' file; do
   audit_files+=("$file")

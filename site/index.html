@@ -7,7 +7,7 @@
     <title>duckparq — Lightweight Observability for Side Projects</title>
     <meta
       name="description"
-      content="Datadog-style observability for individual developers and side projects, backed by embedded DuckDB and Parquet on S3 without ClickHouse, Kafka, or ZooKeeper."
+      content="Datadog-style observability for individual developers and side projects, backed by embedded DuckDB, DuckLake, and Parquet on S3 without ClickHouse, Kafka, or ZooKeeper."
     />
     <meta name="theme-color" content="" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -57,11 +57,11 @@
             ><span class="duck">duck</span><span class="parq">parq</span></span
           >
         </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+        </nav>
         <div class="header-actions">
-          <span class="badge">
-            <span class="badge-dot" aria-hidden="true"></span>
-            Early Preview
-          </span>
           <button
             type="button"
             class="theme-toggle"
@@ -129,15 +129,8 @@
             Kafka, or ZooKeeper.
           </p>
           <div class="hero-actions">
-            <a
-              href="https://github.com/championswimmer/duckparq"
-              class="btn-primary"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              View on GitHub
-            </a>
-            <span class="coming-soon-note">More docs &amp; details coming soon</span>
+            <a href="/quickstart/" class="btn-primary">Quick Start →</a>
+            <a href="/install/" class="btn-outline">Install Guide</a>
           </div>
         </section>
 
@@ -174,7 +167,7 @@
           <span class="pipeline-label">Pipeline</span>
           <ol class="pipeline-flow">
             <li><span class="pipeline-stage">OTel / Datadog</span></li>
-            <li><span class="pipeline-stage">Go + DuckDB</span> <span class="pipeline-role">(hot)</span></li>
+            <li><span class="pipeline-stage">Go + DuckLake</span> <span class="pipeline-role">(hot)</span></li>
             <li><span class="pipeline-stage">Parquet on S3</span> <span class="pipeline-role">(cold)</span></li>
             <li><span class="pipeline-stage">uPlot UI</span></li>
           </ol>
@@ -182,8 +175,10 @@
       </main>
 
       <footer class="site-footer">
-        <span>Early landing page — docs, benchmarks, and deployment guides coming soon.</span>
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
         <div class="footer-links">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
           <span>MIT License</span>
           <a
             href="https://github.com/championswimmer/duckparq"
@@ -196,31 +191,6 @@
       </footer>
     </div>
 
-    <script>
-      (function () {
-        var btn = document.getElementById("theme-toggle");
-        if (!btn) return;
-        function syncLabel(theme) {
-          var next = theme === "light" ? "dark" : "light";
-          btn.setAttribute("aria-label", "Switch to " + next + " mode");
-          btn.setAttribute("title", "Switch to " + next + " mode");
-        }
-        syncLabel(document.documentElement.dataset.theme || "dark");
-        btn.addEventListener("click", function () {
-          var current = document.documentElement.dataset.theme === "light" ? "light" : "dark";
-          var next = current === "dark" ? "light" : "dark";
-          document.documentElement.dataset.theme = next;
-          try {
-            localStorage.setItem("duckparq-theme", next);
-          } catch (e) {}
-          var meta = document.querySelector('meta[name="theme-color"]');
-          var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
-          if (meta && bg) {
-            meta.setAttribute("content", bg);
-          }
-          syncLabel(next);
-        });
-      })();
-    </script>
+    <script src="/site.js" defer></script>
   </body>
 </html>
