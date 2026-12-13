@@ -10,6 +10,7 @@ import {
   LineChart,
   Loader2,
   LogOut,
+  Menu,
   Settings as SettingsIcon,
   RefreshCw,
   WifiOff,
@@ -108,6 +109,7 @@ export function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [envWarningDismissed, setEnvWarningDismissed] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [tagRevision, setTagRevision] = useState(0);
   const [traceLocation, setTraceLocation] = useState<TraceLocation>(readTraceLocation);
   const [logLocation, setLogLocation] = useState<LogLocation>(readLogLocation);
@@ -204,6 +206,7 @@ export function App() {
       return;
     }
     event.preventDefault();
+    setMenuOpen(false);
     navigate(nextTab);
   }
 
@@ -287,6 +290,20 @@ export function App() {
     };
   }, [refreshAuth]);
 
+  // Close the mobile menu on any route change, including back/forward.
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [tab, dashboardID]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen]);
+
   function handleAuthenticated(status: AuthStatus) {
     invalidateServiceLookups();
     setAuth(status);
@@ -369,21 +386,23 @@ export function App() {
   }
 
   const activeNavItem = NAV_ITEM_BY_TAB[tab];
+  const healthLabel =
+    health?.status === "ok" ? `API online · S3 ${health.s3Enabled ? "on" : "stub"}` : "API offline";
 
   return (
     <div className="min-h-screen bg-dp-canvas text-dp-primary">
       <header className="sticky top-0 z-20 border-b border-dp-subtle bg-dp-surface/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2.5 px-4 pt-3 sm:px-6">
-          <div className="flex items-center gap-2.5">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2.5 px-4 py-2.5 sm:px-6 md:pb-0 md:pt-3">
+          <div className="flex min-w-0 items-center gap-2.5">
             <BrandMark size="sm" />
-            <span className="rounded border border-dp-subtle bg-dp-inset px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-dp-muted">
+            <span className="hidden rounded border border-dp-subtle bg-dp-inset px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-dp-muted min-[380px]:inline">
               skeleton
             </span>
           </div>
 
           <nav
             aria-label="Primary navigation"
-            className="order-3 flex w-full items-stretch gap-3 overflow-x-auto border-t border-dp-subtle pt-1"
+            className="order-3 hidden w-full items-stretch gap-3 overflow-x-auto border-t border-dp-subtle pt-1 [scrollbar-width:none] md:flex [&::-webkit-scrollbar]:hidden"
           >
             {NAV_GROUPS.map((group, groupIndex) => (
               <div
@@ -419,17 +438,15 @@ export function App() {
             ))}
           </nav>
 
-          <div className="order-2 flex items-center gap-3 text-xs">
-            <div className="hidden items-center gap-2 sm:inline-flex">
+          <div className="order-2 flex shrink-0 items-center gap-2 text-xs sm:gap-3">
+            <div className="hidden items-center gap-2 md:inline-flex">
               <span
                 className={`h-2 w-2 rounded-full ${
                   health?.status === "ok" ? "bg-dp-ok" : "bg-dp-muted"
                 }`}
               />
               <span className="font-mono text-[11px] tabular-nums text-dp-secondary">
-                {health?.status === "ok"
-                  ? `API online · S3 ${health.s3Enabled ? "on" : "stub"}`
-                  : "API offline"}
+                {healthLabel}
               </span>
             </div>
 
@@ -439,13 +456,85 @@ export function App() {
               type="button"
               onClick={() => void handleLogout()}
               disabled={loggingOut}
-              className="dp-btn-secondary py-1.5"
+              className="dp-btn-secondary hidden py-1.5 md:inline-flex"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>{loggingOut ? "Signing out..." : "Sign out"}</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setMenuOpen((open) => !open)}
+              aria-expanded={menuOpen}
+              aria-controls="mobile-navigation"
+              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              className="dp-btn-secondary h-8 w-8 px-0 py-0 md:hidden"
+            >
+              {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
           </div>
         </div>
+
+        {menuOpen && (
+          <div
+            id="mobile-navigation"
+            className="max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-dp-subtle md:hidden"
+          >
+            <nav aria-label="Mobile navigation" className="mx-auto max-w-7xl px-4 py-3 sm:px-6">
+              {NAV_GROUPS.map((group, groupIndex) => (
+                <div key={group.label} className={groupIndex > 0 ? "mt-3 border-t border-dp-subtle pt-3" : ""}>
+                  <p className="px-2 pb-1 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-dp-muted">
+                    {group.label}
+                  </p>
+                  <ul className="grid gap-0.5">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = tab === item.id;
+                      return (
+                        <li key={item.id}>
+                          <a
+                            href={appRoutePath(item.id)}
+                            onClick={(event) => handleNavClick(event, item.id)}
+                            aria-current={isActive ? "page" : undefined}
+                            className={`flex items-center gap-2.5 rounded border-l-2 px-2.5 py-2 text-sm transition duration-150 focus-visible:ring-2 focus-visible:ring-dp-focus-ring focus-visible:outline-none ${
+                              isActive
+                                ? "border-dp-accent bg-dp-inset font-medium text-dp-heading"
+                                : "border-transparent text-dp-secondary hover:bg-dp-inset hover:text-dp-primary"
+                            }`}
+                          >
+                            <Icon className={`h-4 w-4 ${isActive ? "text-dp-accent-ink" : ""}`} />
+                            <span>{item.label}</span>
+                          </a>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </nav>
+            <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 border-t border-dp-subtle px-4 py-3 sm:px-6">
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    health?.status === "ok" ? "bg-dp-ok" : "bg-dp-muted"
+                  }`}
+                />
+                <span className="truncate font-mono text-[11px] tabular-nums text-dp-secondary">
+                  {healthLabel}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                disabled={loggingOut}
+                className="dp-btn-secondary shrink-0 py-1.5"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>{loggingOut ? "Signing out..." : "Sign out"}</span>
+              </button>
+            </div>
+          </div>
+        )}
         <TagFilters axes={tagAxes.axes} query={query} select={selectServiceTag} />
         {tagAxes.error && <p role="alert" className="mx-auto max-w-7xl px-4 pb-2 text-xs text-dp-err-ink">
           Unable to load tag filters. <button className="underline" onClick={refreshTags}>Retry</button>
