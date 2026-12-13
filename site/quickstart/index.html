@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Quick Start — duckparq</title>
+    <meta
+      name="description"
+      content="Set up your admin password, create a dpq_ ingest key, and send OpenTelemetry, Datadog, or cURL telemetry to duckparq in 3 steps."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/" aria-current="page">Quick Start</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main>
+        <section class="doc-hero">
+          <p class="eyebrow">Quick Start</p>
+          <h1>From fresh deploy to live telemetry in 3 steps</h1>
+          <p class="doc-lead">
+            Once <strong>duckparq</strong> is deployed, claim your single-admin workspace, mint a
+            scoped ingest key, and send your first traces, metrics, and logs over Datadog,
+            OpenTelemetry, or cURL.
+          </p>
+        </section>
+
+        <section class="doc-section" aria-label="Prerequisites">
+          <div class="callout callout-info">
+            <p class="callout-title">Before you begin</p>
+            <p>
+              This guide assumes you already have a running <strong>duckparq</strong> instance. If
+              you have not deployed yet, follow the
+              <a href="/install/"><strong>Installation Guide</strong></a> with instructions for
+              <a href="/install/railway/">Railway</a>, <a href="/install/fly/">Fly.io</a>,
+              <a href="/install/kubernetes/">Kubernetes</a>, and
+              <a href="/install/docker-compose/">Docker Compose</a>.
+            </p>
+          </div>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-admin">
+          <div class="step-header">
+            <span class="step-num">01</span>
+            <h2 id="step-admin">Set up your initial admin password</h2>
+          </div>
+          <h3>Trust on First Use (Recommended)</h3>
+          <p>
+            Open your deployed <code>duckparq</code> URL in a browser (for example
+            <code>https://your-duckparq.example.com</code> or <code>http://127.0.0.1:8080</code>).
+            On your first visit, you will see the <strong>Welcome to duckparq</strong> setup screen.
+          </p>
+          <p>
+            Enter an 8&ndash;256 character admin password, confirm it, and click
+            <strong>Set Admin Password &amp; Continue</strong>. Your password is immediately salted
+            and hashed with <strong>Argon2id</strong> and stored in the embedded SQLite auth
+            database (<code>duckparq_auth.db</code>), so no plaintext secret ever lives in
+            environment variables, <code>.env</code> files, or deployment configs.
+          </p>
+          <div class="callout callout-warn" role="note">
+            <p class="callout-title">Headless / Automated Setup (DUCKPARQ_ADMIN_PASSWORD)</p>
+            <p>
+              For headless or automated deployments, you can optionally pre-seed the initial admin
+              password via <code>DUCKPARQ_ADMIN_PASSWORD</code>. However, plaintext environment
+              variables can be read by anyone with access to cloud platform dashboards (such as
+              Railway), Kubernetes Secrets, CI/CD logs, or <code>docker inspect</code>.
+            </p>
+            <p>
+              Prefer <strong>Trust on First Use</strong> instead, or unset
+              <code>DUCKPARQ_ADMIN_PASSWORD</code> after initial startup once the salted Argon2id
+              hash has been persisted to <code>duckparq_auth.db</code>.
+            </p>
+          </div>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-ingest-key">
+          <div class="step-header">
+            <span class="step-num">02</span>
+            <h2 id="step-ingest-key">Configure an ingest key to send data</h2>
+          </div>
+          <p>
+            Ingest authentication is always enforced: <code>duckparq</code> rejects telemetry with
+            <code>401</code> until at least one active ingest key exists. Keys are stored only in
+            <code>duckparq_auth.db</code> as <strong>SHA-256</strong> hashes (the server reads no
+            API key environment variables).
+          </p>
+          <ol>
+            <li>
+              Sign in and open <strong>Config &rarr; Connect &rarr; Ingestion</strong>
+              (<code>/config/connect</code>).
+            </li>
+            <li>
+              Enter a descriptive name (such as <code>billing-api-prod</code> or
+              <code>otel-collector</code>) and click <strong>Create Ingest Key</strong>.
+            </li>
+            <li>
+              Copy the one-time <code>dpq_...</code> token immediately from the revealed banner
+              &mdash; it is shown only once and cannot be retrieved again after you dismiss the
+              notice or leave the page.
+            </li>
+          </ol>
+          <div class="callout callout-info">
+            <p class="callout-title">Bundled Collector &amp; Key Scoping</p>
+            <p>
+              If you run the bundled <code>otel-collector</code> (Railway, Kubernetes, or Docker
+              Compose), paste this <code>dpq_...</code> key into
+              <code>DUCKPARQ_INGEST_TOKEN</code> on <code>otel-collector</code> and restart or
+              redeploy it.
+            </p>
+            <p>
+              Ingest keys (<code>dpq_...</code>) only allow writing telemetry and cannot query data
+              or modify settings. Read-only AI/MCP queries use separate <code>dpqa_...</code> agent
+              keys under <strong>Config &rarr; Connect &rarr; MCP</strong>.
+            </p>
+          </div>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-send-data">
+          <div class="step-header">
+            <span class="step-num">03</span>
+            <h2 id="step-send-data">Start sending data</h2>
+          </div>
+          <p>
+            Choose how you want to emit telemetry to your instance. Replace
+            <code>https://your-duckparq.example.com</code> and <code>&lt;YOUR_DPQ_TOKEN&gt;</code>
+            with your deployment URL and <code>dpq_...</code> ingest key.
+          </p>
+
+          <div class="tabs" data-tabs>
+            <div class="tab-list" role="tablist" aria-label="Telemetry ingestion method">
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-datadog"
+                aria-controls="panel-datadog"
+                aria-selected="true"
+                tabindex="0"
+                data-tab-hash="datadog"
+              >
+                Datadog
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-otel"
+                aria-controls="panel-otel"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="otel"
+              >
+                OpenTelemetry
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-curl"
+                aria-controls="panel-curl"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="curl"
+              >
+                Manual cURL
+              </button>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-datadog" aria-labelledby="tab-datadog">
+              <h3>Direct HTTPS (native Datadog HTTP intake on <code>:8080</code> / HTTPS)</h3>
+              <p>
+                Point <code>dd-trace</code>, Datadog Agent, or HTTP log shippers straight at your
+                <code>duckparq</code> HTTPS endpoint using your <code>dpq_...</code> key in
+                <code>DD_API_KEY</code> (accepted via <code>DD-API-KEY</code> header,
+                <code>dd-api-key</code> query param, or <code>/v1/input/{apiKey}</code>):
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">env</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>DD_API_KEY=&lt;YOUR_DPQ_TOKEN&gt;
+DD_TRACE_AGENT_URL=https://your-duckparq.example.com
+DD_DD_URL=https://your-duckparq.example.com
+DD_LOGS_CONFIG_LOGS_DD_URL=https://your-duckparq.example.com</code></pre>
+              </div>
+              <p>
+                Supported native HTTP intake endpoints:
+                <code>/v0.4/traces</code>, <code>/v0.3/traces</code>,
+                <code>/api/v2/series</code>, <code>/api/v1/series</code>,
+                <code>/api/v2/logs</code>, <code>/v1/input</code>, and
+                <code>/api/v1/validate</code>.
+              </p>
+
+              <h3>Via OTel Collector (private network, APM + DogStatsD UDP)</h3>
+              <p>
+                For services running on the same private network as the bundled
+                <code>otel-collector</code> (such as <code>otel-collector.railway.internal</code>
+                or <code>otel-collector.duckparq.svc.cluster.local</code>), send APM traces/metrics
+                over port <code>8126</code> and DogStatsD metrics over UDP port <code>8125</code>:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">env</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>DD_TRACE_AGENT_URL=http://&lt;collector-host&gt;:8126
+DD_DOGSTATSD_URL=udp://&lt;collector-host&gt;:8125</code></pre>
+              </div>
+              <p>
+                The collector's <code>datadog</code> and <code>statsd</code> receivers handle APM
+                traces and DogStatsD metrics while forwarding to <code>duckparq</code> using
+                <code>DUCKPARQ_INGEST_TOKEN</code>. For Datadog HTTP logs, use direct HTTPS via
+                <code>DD_LOGS_CONFIG_LOGS_DD_URL</code>.
+              </p>
+            </div>
+
+            <div
+              class="tab-panel"
+              role="tabpanel"
+              id="panel-otel"
+              aria-labelledby="tab-otel"
+              hidden
+            >
+              <h3>OTLP/HTTP SDK environment variables</h3>
+              <p>
+                Standard OTLP/HTTP configuration for Node.js, Go, Python, Rust, and Java
+                OpenTelemetry SDKs:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">env</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>OTEL_EXPORTER_OTLP_ENDPOINT=https://your-duckparq.example.com
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer &lt;YOUR_DPQ_TOKEN&gt;</code></pre>
+              </div>
+
+              <h3>External OTel Collector (<code>otlphttp/duckparq</code>)</h3>
+              <p>
+                Forward traces, metrics, and logs from an external OpenTelemetry Collector to
+                <code>duckparq</code>:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">yaml</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>exporters:
+  otlphttp/duckparq:
+    endpoint: https://your-duckparq.example.com
+    compression: gzip
+    headers:
+      Authorization: "Bearer &lt;YOUR_DPQ_TOKEN&gt;"</code></pre>
+              </div>
+
+              <h3>Private OTel Collector (gRPC <code>4317</code> / HTTP <code>4318</code>)</h3>
+              <p>
+                For services in the same cluster or private network as the bundled
+                <code>otel-collector</code> (with <code>DUCKPARQ_INGEST_TOKEN</code> configured on
+                the collector), target the collector's private OTLP ports directly:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">env</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>OTEL_EXPORTER_OTLP_ENDPOINT=http://&lt;collector-host&gt;:4318
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+# Or OTLP gRPC: http://&lt;collector-host&gt;:4317</code></pre>
+              </div>
+            </div>
+
+            <div
+              class="tab-panel"
+              role="tabpanel"
+              id="panel-curl"
+              aria-labelledby="tab-curl"
+              hidden
+            >
+              <h3>Shell setup</h3>
+              <p>
+                Export your <code>duckparq</code> URL and <code>dpq_...</code> ingest key before
+                running the smoke-test commands below:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>export DUCKPARQ_URL="https://your-duckparq.example.com"
+export DUCKPARQ_KEY="dpq_..."</code></pre>
+              </div>
+
+              <h3>Send a 2-span trace (<code>POST /v1/traces</code>)</h3>
+              <p>
+                Sends a failed child span (<code>curl-smoke-child</code>) and its root span
+                (<code>curl-smoke-root</code>) separately under deterministic trace ID
+                <code>0102030405060708090a0b0c0d0e0f10</code>:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>TRACE_ID=0102030405060708090a0b0c0d0e0f10
+ROOT_SPAN_ID=0102030405060708
+CHILD_SPAN_ID=1112131415161718
+NOW_NS=$(date +%s%N)
+
+# Export the failed child first.
+curl -fsS -X POST "${DUCKPARQ_URL}/v1/traces" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${DUCKPARQ_KEY}" \
+  --data-binary @- &lt;&lt;JSON
+{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"curl-smoke-child"}}]},"scopeSpans":[{"spans":[{"traceId":"${TRACE_ID}","spanId":"${CHILD_SPAN_ID}","parentSpanId":"${ROOT_SPAN_ID}","name":"payments.charge","kind":3,"startTimeUnixNano":"$((NOW_NS+50000000))","endTimeUnixNano":"$((NOW_NS+200000000))","status":{"code":2,"message":"gateway rejected payment"},"events":[{"timeUnixNano":"$((NOW_NS+125000000))","name":"exception","attributes":[{"key":"exception.type","value":{"stringValue":"GatewayRejected"}},{"key":"exception.message","value":{"stringValue":"gateway rejected payment"}}]}]}]}]}]}
+JSON
+
+# Export the root separately.
+curl -fsS -X POST "${DUCKPARQ_URL}/v1/traces" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${DUCKPARQ_KEY}" \
+  --data-binary @- &lt;&lt;JSON
+{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"curl-smoke-root"}}]},"scopeSpans":[{"spans":[{"traceId":"${TRACE_ID}","spanId":"${ROOT_SPAN_ID}","name":"POST /curl-smoke/checkout","kind":2,"startTimeUnixNano":"${NOW_NS}","endTimeUnixNano":"$((NOW_NS+250000000))","status":{"code":1}}]}]}]}
+JSON</code></pre>
+              </div>
+
+              <h3>Send a metric gauge (<code>POST /v1/metrics</code>)</h3>
+              <p>
+                Sends a single OTLP JSON gauge point for <code>demo.queue.depth</code> under
+                service <code>curl-metric-demo</code> with expected value <code>23</code>:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>now_ns="$(date +%s)000000000"
+curl -fsS -X POST "${DUCKPARQ_URL}/v1/metrics" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${DUCKPARQ_KEY}" \
+  -d '{
+    "resourceMetrics": [{
+      "resource": {"attributes": [{
+        "key": "service.name",
+        "value": {"stringValue": "curl-metric-demo"}
+      }]},
+      "scopeMetrics": [{"metrics": [{
+        "name": "demo.queue.depth",
+        "unit": "item",
+        "gauge": {"dataPoints": [{
+          "timeUnixNano": "'"$now_ns"'",
+          "asDouble": 23
+        }]}
+      }]}]
+    }]
+  }'</code></pre>
+              </div>
+
+              <h3>Send a correlated structured log (<code>POST /v1/logs</code>)</h3>
+              <p>
+                Sends a structured <code>ERROR</code> log for service <code>curl-smoke-test</code>
+                linked to trace <code>0102030405060708090a0b0c0d0e0f10</code>:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>curl -fsS -X POST "${DUCKPARQ_URL}/v1/logs" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${DUCKPARQ_KEY}" \
+  -d '{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"curl-smoke-test"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"'"$(date +%s%N)"'","severityText":"ERROR","severityNumber":17,"body":{"kvlistValue":{"values":[{"key":"error","value":{"stringValue":"payment declined"}},{"key":"attempt","value":{"intValue":"3"}}]}},"traceId":"0102030405060708090a0b0c0d0e0f10","spanId":"0102030405060708"}]}]}]}'</code></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="verify-data">
+          <h2 id="verify-data">Verify data in the dashboard</h2>
+          <p>
+            Ingest requests are accepted immediately into the in-memory buffer and commit to
+            DuckLake on the configured <code>DUCKPARQ_FLUSH_INTERVAL</code> (<code>1m</code> by
+            default, or immediately when <code>DUCKPARQ_FLUSH_MAX_BATCH</code> reaches
+            <code>5000</code> records). When sending through <code>otel-collector</code>, allow for
+            the collector's batch window as well.
+          </p>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Signal</th>
+                  <th scope="col">Where to check</th>
+                  <th scope="col">Filter / Search</th>
+                  <th scope="col">Expected result</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Traces</td>
+                  <td><strong>Traces</strong> (Traces Explorer)</td>
+                  <td class="mono">Service = curl-smoke-child</td>
+                  <td>
+                    Select trace <code class="mono">0102030405060708090a0b0c0d0e0f10</code> to see
+                    2 spans across <code>curl-smoke-root</code> and
+                    <code>curl-smoke-child</code>, the <code>GatewayRejected</code> exception
+                    event, and <code>250 ms</code> elapsed.
+                  </td>
+                </tr>
+                <tr>
+                  <td>Metrics</td>
+                  <td><strong>Metrics</strong> (Metrics Explorer)</td>
+                  <td class="mono">demo.queue.depth · curl-metric-demo</td>
+                  <td>
+                    Unit <code>item</code>, operation <strong>Gauge level</strong>, expected chart
+                    value <code>23</code> (ensure your time range includes the export timestamp).
+                  </td>
+                </tr>
+                <tr>
+                  <td>Logs</td>
+                  <td><strong>Logs</strong> (Logs Explorer)</td>
+                  <td class="mono">curl-smoke-test · payment declined</td>
+                  <td>
+                    Displays the structured <code>ERROR</code> log correlated to trace
+                    <code class="mono">0102030405060708090a0b0c0d0e0f10</code>.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/install/" class="btn-outline">&larr; Installation Guides</a>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-primary"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            View on GitHub &rarr;
+          </a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

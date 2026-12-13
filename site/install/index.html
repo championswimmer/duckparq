@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Install — duckparq</title>
+    <meta
+      name="description"
+      content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose with embedded DuckDB, DuckLake metadata, and Parquet files on S3-compatible storage."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/" aria-current="page">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main>
+        <nav class="subnav" aria-label="Deployment targets">
+          <a href="/install/" aria-current="page">Overview</a>
+          <a href="/install/railway/">Railway</a>
+          <a href="/install/fly/">Fly.io</a>
+          <a href="/install/kubernetes/">Kubernetes</a>
+          <a href="/install/docker-compose/">Docker Compose</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Deployment</p>
+          <h1>Install duckparq</h1>
+          <p class="doc-lead">
+            <strong>duckparq</strong> runs as a single Go binary with embedded
+            DuckDB and DuckLake, writing daily partitioned Parquet files to
+            S3-compatible object storage while serving the React + uPlot UI on
+            port <code>8080</code>. Pair it with the bundled OTel Collector
+            for OTLP, Datadog, and DogStatsD ingress, and pick the deployment
+            target that fits your infrastructure.
+          </p>
+        </section>
+
+        <section class="platform-grid" aria-label="Deployment targets">
+          <a href="/install/railway/" class="platform-link">
+            <span class="platform-kicker">Managed PaaS · IaC</span>
+            <h3>Deploy to Railway</h3>
+            <p>
+              TypeScript IaC template provisioning a Tigris storage bucket, a
+              5 GB persistent volume, and a private OTel Collector service.
+            </p>
+            <span class="platform-cta">Read Railway guide →</span>
+          </a>
+
+          <a href="/install/fly/" class="platform-link">
+            <span class="platform-kicker">Edge VMs · Tigris</span>
+            <h3>Deploy to Fly.io</h3>
+            <p>
+              Single Fly Machine backed by a persistent Fly Volume and a
+              Tigris S3 bucket for cold Parquet storage.
+            </p>
+            <span class="platform-cta">Read Fly.io guide →</span>
+          </a>
+
+          <a href="/install/kubernetes/" class="platform-link">
+            <span class="platform-kicker">Kustomize · StatefulSet</span>
+            <h3>Deploy to Kubernetes Cluster</h3>
+            <p>
+              1-replica StatefulSet with a PVC, separate TCP/UDP collector
+              Services, and external S3 or local MinIO overlays.
+            </p>
+            <span class="platform-cta">Read Kubernetes guide →</span>
+          </a>
+
+          <a href="/install/docker-compose/" class="platform-link">
+            <span class="platform-kicker">VPS · Local Dev</span>
+            <h3>Deploy with Docker Compose</h3>
+            <p>
+              Provider-agnostic Compose stack for any S3 bucket via
+              environment presets or an optional local MinIO profile.
+            </p>
+            <span class="platform-cta">Read Compose guide →</span>
+          </a>
+        </section>
+
+        <section class="doc-section">
+          <h2>Compare Targets</h2>
+          <p>
+            Every target runs the same container image and storage engine,
+            differing only in volume provisioning, S3 wiring, and collector
+            networking.
+          </p>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Target</th>
+                  <th scope="col">Best For</th>
+                  <th scope="col">Object Storage</th>
+                  <th scope="col">Collector Ingress</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><a href="/install/railway/">Railway</a></td>
+                  <td>Zero-ops PaaS deploy via TypeScript IaC</td>
+                  <td>Native Railway bucket (Tigris) or external R2/S3</td>
+                  <td>
+                    Private <code>otel-collector.railway.internal</code>
+                    (<span class="mono">4317</span>/<span class="mono">4318</span>/<span class="mono">8126</span>/<span class="mono">8125</span>)
+                    + HTTPS on <span class="mono">8080</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td><a href="/install/fly/">Fly.io</a></td>
+                  <td>Single Fly Machine with persistent Fly Volume</td>
+                  <td>Tigris S3 bucket or external R2/S3</td>
+                  <td>
+                    Direct HTTPS on <span class="mono">8080</span> (OTLP/HTTP
+                    &amp; Datadog) or Fly private network
+                  </td>
+                </tr>
+                <tr>
+                  <td><a href="/install/kubernetes/">Kubernetes</a></td>
+                  <td>k3s, EKS, GKE, AKS, and homelab clusters</td>
+                  <td>
+                    <code>external-s3</code> overlay or in-cluster
+                    <code>local-minio</code>
+                  </td>
+                  <td>
+                    ClusterIP TCP (<code>otel-collector</code>) &amp; UDP
+                    (<code>otel-collector-udp</code>) Services
+                  </td>
+                </tr>
+                <tr>
+                  <td><a href="/install/docker-compose/">Docker Compose</a></td>
+                  <td>Any VPS, VM, Coolify, Dokploy, or local dev</td>
+                  <td>
+                    Any S3 bucket via <code>.env</code> or
+                    <code>local-s3</code> MinIO profile
+                  </td>
+                  <td>
+                    Bound host ports (<span class="mono">4317</span>,
+                    <span class="mono">4318</span>,
+                    <span class="mono">8126</span>,
+                    <span class="mono">8125/udp</span>)
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section">
+          <h2>Shared Deployment Invariants</h2>
+          <div class="callout callout-info">
+            <p class="callout-title">Key invariants across all targets</p>
+            <p>
+              <strong>Single-writer DuckDB invariant:</strong> Always run
+              <code>duckparq</code> at <code>1</code> replica with persistent
+              storage mounted at <code>/app/data</code> for
+              <code>catalog.ducklake</code> and <code>duckparq_auth.db</code>.
+            </p>
+            <p>
+              <strong>Always-enforced ingest auth:</strong> There is no
+              unauthenticated ingest mode and no env-based server ingest key —
+              create named <code>dpq_...</code> keys in
+              <strong>Config → Connect</strong> after first boot.
+            </p>
+          </div>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/" class="btn-outline">← Back to Home</a>
+          <a href="/quickstart/" class="btn-primary">Next: Quick Start →</a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Deploy with Docker Compose — duckparq</title>
+    <meta
+      name="description"
+      content="Deploy duckparq and the OpenTelemetry Collector with Docker Compose on any VPS, VM, Coolify, Dokploy, or local workstation using Tigris, Cloudflare R2, AWS S3, Backblaze B2, or MinIO."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/" class="is-active">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main>
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/install/">Install</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">Deploy with Docker Compose</span>
+        </nav>
+
+        <nav class="subnav" aria-label="Deployment targets">
+          <a href="/install/">Overview</a>
+          <a href="/install/railway/">Railway</a>
+          <a href="/install/fly/">Fly.io</a>
+          <a href="/install/kubernetes/">Kubernetes</a>
+          <a href="/install/docker-compose/" aria-current="page">Docker Compose</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Install &middot; Docker Compose</p>
+          <h1>Deploy with Docker Compose</h1>
+          <p class="doc-lead">
+            Run the provider-agnostic <code>docker-compose.yml</code> stack
+            (<strong>duckparq</strong> + <strong>otel-collector</strong>, plus an
+            optional <code>local-s3</code> MinIO profile) on any VPS, VM, Coolify,
+            Dokploy, or local workstation.
+          </p>
+        </section>
+
+        <section class="doc-section" aria-labelledby="quick-startup">
+          <h2 id="quick-startup">Quick stack startup</h2>
+          <p>
+            Clone the repository, copy <code>.env.example</code> to
+            <code>.env</code>, and fill in your S3-compatible bucket credentials
+            using one of the presets below (or skip external S3 and start with the
+            <code>local-s3</code> MinIO profile).
+          </p>
+
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>git clone https://github.com/championswimmer/duckparq.git &amp;&amp; cd duckparq
+cp .env.example .env</code></pre>
+          </div>
+
+          <p>
+            Leave <code>DUCKPARQ_ADMIN_PASSWORD</code> unset in
+            <code>.env</code> so you can set your admin password through the web
+            UI on first visit (Trust on First Use). Once <code>.env</code> is
+            configured, build and start the stack:
+          </p>
+
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>make deploy:compose
+# Equivalent command:
+docker compose up --build -d</code></pre>
+          </div>
+
+          <p>
+            The <code>duckparq</code> service persists its DuckDB state and
+            embedded DuckLake catalog (<code>catalog.ducklake</code>) in the
+            <code>duckparq_data</code> volume at <code>/app/data</code> while
+            flushing Parquet partitions to object storage.
+          </p>
+
+          <div class="callout callout-info">
+            <p class="callout-title">Note &mdash; Bind address &amp; reverse proxies</p>
+            <p>
+              <code>DUCKPARQ_BIND_ADDR</code> defaults to
+              <code>127.0.0.1</code> for local safety, keeping the UI,
+              collector, and optional MinIO ports bound to loopback&mdash;ideal
+              behind a Caddy or Nginx TLS reverse proxy on a VPS. Set
+              <code>DUCKPARQ_BIND_ADDR=0.0.0.0</code> only when exposing ports
+              directly on a remote host, and configure
+              <code>OTEL_COLLECTOR_BEARER_TOKEN</code> if collector receivers
+              are exposed across untrusted networks.
+            </p>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="s3-presets">
+          <h2 id="s3-presets">S3 Provider .env Presets</h2>
+          <p>
+            <code>docker-compose.yml</code> has zero hardcoded cloud storage
+            dependencies. Select your storage backend and paste its variables
+            into <code>.env</code> (<code>DUCKPARQ_S3_PREFIX</code> defaults to
+            <code>telemetry</code>).
+          </p>
+
+          <div class="tabs" data-tabs>
+            <div class="tab-list" role="tablist" aria-label="S3 storage provider presets">
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-tigris"
+                aria-controls="panel-tigris"
+                aria-selected="true"
+                tabindex="0"
+                data-tab-hash="tigris"
+              >
+                Tigris
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-r2"
+                aria-controls="panel-r2"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="r2"
+              >
+                Cloudflare R2
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-aws"
+                aria-controls="panel-aws"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="aws"
+              >
+                AWS S3
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-b2"
+                aria-controls="panel-b2"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="b2"
+              >
+                Backblaze B2 / Spaces
+              </button>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-tigris" aria-labelledby="tab-tigris">
+              <h3>Tigris (Global S3 / Railway Buckets)</h3>
+              <p>
+                Uses virtual-hosted-style requests against Tigris&rsquo;s global
+                endpoint with <code>DUCKPARQ_S3_REGION=auto</code>.
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">.env</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>DUCKPARQ_S3_ENDPOINT=https://t3.storageapi.dev
+DUCKPARQ_S3_BUCKET=my-duckparq-bucket
+DUCKPARQ_S3_REGION=auto
+DUCKPARQ_S3_ACCESS_KEY_ID=tid_...
+DUCKPARQ_S3_SECRET_ACCESS_KEY=tsec_...
+DUCKPARQ_S3_FORCE_PATH_STYLE=false</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-r2" aria-labelledby="tab-r2" hidden>
+              <h3>Cloudflare R2</h3>
+              <p>
+                Replace <code>&lt;ACCOUNT_ID&gt;</code> with your Cloudflare
+                account ID and provide an R2 API token with Object Read &amp;
+                Write permissions.
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">.env</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>DUCKPARQ_S3_ENDPOINT=https://&lt;ACCOUNT_ID&gt;.r2.cloudflarestorage.com
+DUCKPARQ_S3_BUCKET=my-duckparq-bucket
+DUCKPARQ_S3_REGION=auto
+DUCKPARQ_S3_ACCESS_KEY_ID=...
+DUCKPARQ_S3_SECRET_ACCESS_KEY=...
+DUCKPARQ_S3_FORCE_PATH_STYLE=false</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-aws" aria-labelledby="tab-aws" hidden>
+              <h3>AWS S3</h3>
+              <p>
+                Leave <code>DUCKPARQ_S3_ENDPOINT</code> empty so the SDK
+                resolves the standard AWS regional endpoint for your chosen
+                <code>DUCKPARQ_S3_REGION</code>.
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">.env</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code># Leave endpoint empty to use AWS default regional endpoint
+DUCKPARQ_S3_ENDPOINT=
+DUCKPARQ_S3_BUCKET=my-duckparq-bucket
+DUCKPARQ_S3_REGION=us-east-1
+DUCKPARQ_S3_ACCESS_KEY_ID=...
+DUCKPARQ_S3_SECRET_ACCESS_KEY=...
+DUCKPARQ_S3_FORCE_PATH_STYLE=false</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-b2" aria-labelledby="tab-b2" hidden>
+              <h3>Backblaze B2 / DigitalOcean Spaces / Garage / Ceph</h3>
+              <p>
+                Enable <code>DUCKPARQ_S3_FORCE_PATH_STYLE=true</code> and match
+                <code>DUCKPARQ_S3_REGION</code> to your endpoint region.
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">.env</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>DUCKPARQ_S3_ENDPOINT=https://s3.us-west-004.backblazeb2.com
+DUCKPARQ_S3_BUCKET=my-duckparq-bucket
+DUCKPARQ_S3_REGION=us-west-004
+DUCKPARQ_S3_ACCESS_KEY_ID=...
+DUCKPARQ_S3_SECRET_ACCESS_KEY=...
+DUCKPARQ_S3_FORCE_PATH_STYLE=true</code></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="local-minio">
+          <h2 id="local-minio">Local development with MinIO</h2>
+          <p>
+            For an offline or self-contained stack with no external cloud bucket,
+            enable the <code>local-s3</code> profile with
+            <code>deploy/compose/docker-compose.local-s3.yml</code>. It starts a
+            local <code>minio</code> container, initializes the bucket via
+            <code>minio-init</code>, and wires <code>duckparq</code> to
+            <code>http://minio:9000</code> with path-style addressing.
+          </p>
+
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>make deploy:compose:dev
+# Equivalent command:
+docker compose --profile local-s3 -f docker-compose.yml -f deploy/compose/docker-compose.local-s3.yml up --build -d</code></pre>
+          </div>
+
+          <p>
+            Browse buckets and flushed Parquet files in the MinIO Console at
+            <code>http://127.0.0.1:9001</code> using the default credentials
+            <code>minioadmin</code> / <code>minioadmin</code> (overridable via
+            <code>MINIO_ROOT_USER</code> and <code>MINIO_ROOT_PASSWORD</code>).
+            The S3 API listens on <code>http://127.0.0.1:9000</code>.
+          </p>
+
+          <p>To stop all containers including the local MinIO profile:</p>
+
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>make deploy:compose:down
+# Equivalent command:
+docker compose --profile local-s3 down</code></pre>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="collector-ports">
+          <h2 id="collector-ports">Connect the collector &amp; exposed ports</h2>
+          <p>
+            <code>duckparq</code> always enforces ingest authentication and reads
+            no server-side API key environment variables&mdash;requests without a
+            valid key are rejected with <code>401</code>. Wire the bundled
+            <code>otel-collector</code> service in three steps:
+          </p>
+          <ol>
+            <li>
+              Open <code>http://127.0.0.1:8080</code> and complete first-visit
+              admin password setup.
+            </li>
+            <li>
+              Go to <strong>Config &rarr; Connect &rarr; Ingestion</strong> and
+              create a named ingest key (prefixed with <code>dpq_</code>).
+            </li>
+            <li>
+              Add that key as <code>DUCKPARQ_INGEST_TOKEN</code> in
+              <code>.env</code> and recreate the collector container so it sends
+              <code>Authorization: Bearer dpq_...</code> to
+              <code>http://duckparq:8080</code>.
+            </li>
+          </ol>
+
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">.env</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>DUCKPARQ_INGEST_TOKEN=dpq_...</code></pre>
+          </div>
+
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>docker compose up -d otel-collector</code></pre>
+          </div>
+
+          <h3>Exposed ports</h3>
+          <p>
+            All ports bind to <code>DUCKPARQ_BIND_ADDR</code> (default
+            <code>127.0.0.1</code>). Override the web UI host port with
+            <code>DUCKPARQ_HTTP_PORT</code> (default <code>8080</code>).
+          </p>
+
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Port</th>
+                  <th scope="col">Service</th>
+                  <th scope="col">Purpose</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="mono">8080</td>
+                  <td class="mono">duckparq</td>
+                  <td>
+                    Web UI, Query/Auth/MCP API, and direct OTLP HTTP
+                    (<code>/v1/*</code>) &amp; Datadog HTTP intake
+                  </td>
+                </tr>
+                <tr>
+                  <td class="mono">4317</td>
+                  <td class="mono">otel-collector</td>
+                  <td>OTLP gRPC receiver</td>
+                </tr>
+                <tr>
+                  <td class="mono">4318</td>
+                  <td class="mono">otel-collector</td>
+                  <td>OTLP HTTP receiver</td>
+                </tr>
+                <tr>
+                  <td class="mono">8125/udp</td>
+                  <td class="mono">otel-collector</td>
+                  <td>DogStatsD / StatsD metrics receiver</td>
+                </tr>
+                <tr>
+                  <td class="mono">8126</td>
+                  <td class="mono">otel-collector</td>
+                  <td>Datadog Agent HTTP receiver (APM traces &amp; metrics)</td>
+                </tr>
+                <tr>
+                  <td class="mono">13133</td>
+                  <td class="mono">otel-collector</td>
+                  <td>Collector healthcheck endpoint (<code>GET /</code>)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/install/" class="btn-outline">&larr; All Install Targets</a>
+          <a href="/quickstart/" class="btn-primary">Continue to Quick Start &rarr;</a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

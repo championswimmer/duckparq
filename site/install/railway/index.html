@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Deploy to Railway — duckparq</title>
+    <meta
+      name="description"
+      content="Deploy duckparq, the unified OTel and Datadog collector, a 5 GB persistent volume, and a Tigris S3 bucket on Railway using Infrastructure as Code."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/" class="is-active">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main>
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/install/">Install</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">Deploy to Railway</span>
+        </nav>
+
+        <nav class="subnav" aria-label="Deployment targets">
+          <a href="/install/">Overview</a>
+          <a href="/install/railway/" aria-current="page">Railway</a>
+          <a href="/install/fly/">Fly.io</a>
+          <a href="/install/kubernetes/">Kubernetes</a>
+          <a href="/install/docker-compose/">Docker Compose</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Install &middot; Railway</p>
+          <h1>Deploy to Railway</h1>
+          <p class="doc-lead">
+            <strong>duckparq</strong> ships a turnkey Infrastructure as Code
+            definition in <code>deploy/railway/railway.ts</code> built on the
+            <code>railway/iac</code> TypeScript SDK. Running one apply command
+            provisions the <code>duckparq</code> server, the private
+            <code>otel-collector</code> ingress service, a Tigris
+            <code>duckparq-storage</code> bucket, and a 5 GB
+            <code>duckparq-data</code> persistent volume.
+          </p>
+        </section>
+
+        <section class="doc-section" aria-labelledby="provisioned-resources">
+          <h2 id="provisioned-resources">Provisioned resources</h2>
+          <p>
+            <code>deploy/railway/railway.ts</code> delegates to
+            <code>buildDuckparqProject</code> in
+            <code>deploy/railway/template.ts</code> to declare four linked
+            resources inside your Railway project:
+          </p>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th>Resource</th>
+                  <th>Kind</th>
+                  <th>Configuration</th>
+                  <th>Purpose</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="mono">duckparq-storage</td>
+                  <td class="mono">bucket</td>
+                  <td>Railway Storage Bucket (Tigris S3-compatible, default region <code>iad</code>)</td>
+                  <td>Cold-tier Parquet storage (<code>telemetry</code> prefix) and catalog backup, wired to <code>duckparq</code> via <code>ref(...)</code>.</td>
+                </tr>
+                <tr>
+                  <td class="mono">duckparq-data</td>
+                  <td class="mono">volume</td>
+                  <td>5 GB (<code>sizeMB: 5000</code>) mounted at <code>/app/data</code></td>
+                  <td>Persists <code>duckparq.duckdb</code>, DuckLake catalog <code>catalog.ducklake</code>, and auth store <code>duckparq_auth.db</code>.</td>
+                </tr>
+                <tr>
+                  <td class="mono">duckparq</td>
+                  <td class="mono">service</td>
+                  <td>Root <code>Dockerfile</code>, <code>numReplicas: 1</code>, port <code>8080</code>, healthcheck <code>/api/v1/health</code></td>
+                  <td>Go server, embedded DuckDB/DuckLake query engine, and React + uPlot web UI (<code>DUCKPARQ_RETENTION=720h</code>).</td>
+                </tr>
+                <tr>
+                  <td class="mono">otel-collector</td>
+                  <td class="mono">service</td>
+                  <td>Private service built from <code>collector/Dockerfile</code>, healthcheck <code>/</code> on <code>13133</code></td>
+                  <td>Unified OTLP, Datadog APM, and DogStatsD ingress forwarding to <code>http://${{duckparq.RAILWAY_PRIVATE_DOMAIN}}:8080</code>.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Single-replica deployment on <code>duckparq</code> ensures exclusive
+            writer access to the mounted <code>/app/data</code> DuckLake catalog
+            and auth database.
+          </p>
+        </section>
+
+        <section class="doc-section" aria-labelledby="prerequisites-deploy">
+          <h2 id="prerequisites-deploy">Prerequisites &amp; deploy</h2>
+          <p>
+            Install the Railway CLI and authenticate before planning or applying
+            the project graph. By default, <code>deploy/railway/template.ts</code>
+            tracks <code>championswimmer/duckparq</code> on <code>main</code>;
+            edit <code>repo</code>, <code>branch</code>, or
+            <code>bucketRegion</code> if deploying from your own fork.
+          </p>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>git clone https://github.com/championswimmer/duckparq.git
+cd duckparq
+
+railway login
+railway init
+
+# Preview the infrastructure diff
+make deploy:railway:plan
+# or: railway config plan --file deploy/railway/railway.ts
+
+# Provision bucket, volume, duckparq, and otel-collector
+make deploy:railway
+# or: railway config apply --file deploy/railway/railway.ts
+
+# Generate a public *.up.railway.app domain for duckparq (port 8080)
+railway domain --service duckparq</code></pre>
+          </div>
+          <p>
+            If you customize <code>deploy/railway/template.ts</code>, you can
+            typecheck and validate the resource graph locally with
+            <code>cd deploy/railway &amp;&amp; bun install &amp;&amp; bun run check</code>
+            before applying.
+          </p>
+        </section>
+
+        <section class="doc-section" aria-labelledby="wire-ingest-key">
+          <h2 id="wire-ingest-key">Wire the collector ingest key</h2>
+          <div class="callout callout-info">
+            <p class="callout-title">Secure-by-default ingest auth</p>
+            <p>
+              <strong>duckparq</strong> always enforces ingest authentication
+              &mdash; there is no open mode and no environment-based server
+              ingest key. Every key is a named, revocable token stored in
+              <code>duckparq_auth.db</code>, and <code>duckparq</code> never
+              reads <code>DUCKPARQ_INGEST_TOKEN</code>.
+            </p>
+            <p>
+              On a fresh deploy, <code>otel-collector</code> starts with an
+              empty <code>DUCKPARQ_INGEST_TOKEN</code> and receives
+              <code>401</code> responses until you create a key in the UI and
+              assign it to <code>otel-collector</code>.
+            </p>
+          </div>
+          <ol>
+            <li>
+              Open your new <code>https://&lt;duckparq-domain&gt;</code> URL and
+              set the initial admin password on first visit.
+            </li>
+            <li>
+              Navigate to <strong>Config &rarr; Connect &rarr; Ingestion</strong>
+              and create a named ingest key called <code>otel-collector</code>.
+            </li>
+            <li>
+              Copy the generated <code>dpq_...</code> token and set it as
+              <code>DUCKPARQ_INGEST_TOKEN</code> on the
+              <strong><code>otel-collector</code> service only</strong> (never
+              on the <code>duckparq</code> service).
+            </li>
+            <li>
+              Redeploy <code>otel-collector</code> so the collector reloads
+              <code>DUCKPARQ_INGEST_TOKEN</code> and begins forwarding telemetry
+              over Railway private networking.
+            </li>
+          </ol>
+        </section>
+
+        <section class="doc-section" aria-labelledby="connect-applications">
+          <h2 id="connect-applications">Connect applications</h2>
+
+          <h3>Same-project Railway services (private network, zero egress)</h3>
+          <p>
+            Services running in the same Railway project send telemetry directly
+            to <code>otel-collector.railway.internal</code> over Railway&rsquo;s
+            private network with zero public egress:
+          </p>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">env</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code># OpenTelemetry SDKs (OTLP/HTTP)
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.railway.internal:4318
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+
+# Or for OTLP/gRPC:
+# OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.railway.internal:4317
+# OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+
+# Datadog APM / Metrics / DogStatsD
+DD_TRACE_AGENT_URL=http://otel-collector.railway.internal:8126
+DD_DOGSTATSD_URL=udp://otel-collector.railway.internal:8125</code></pre>
+          </div>
+
+          <h3>External apps (public HTTPS)</h3>
+          <p>
+            Workloads outside your Railway project send telemetry directly over
+            HTTPS to <code>https://&lt;duckparq-domain&gt;</code>. Create a
+            separate named ingest key per application in
+            <strong>Config &rarr; Connect &rarr; Ingestion</strong> so any
+            credential can be revoked independently:
+          </p>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">env</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>OTEL_EXPORTER_OTLP_ENDPOINT=https://&lt;duckparq-domain&gt;
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer &lt;dpq_ingest_token&gt;</code></pre>
+          </div>
+          <p>
+            The <strong>Config &rarr; Connect &rarr; Ingestion</strong> tab also
+            generates pre-filled snippets for external OTel Collectors and
+            Datadog HTTP intake (authenticating via
+            <code>Authorization: Bearer &lt;dpq_ingest_token&gt;</code>,
+            <code>X-API-Key</code>, or <code>DD-API-KEY</code>).
+          </p>
+
+          <h3>Optional external OTLP gRPC (4317)</h3>
+          <p>
+            If external services require <strong>OTLP gRPC</strong> on port
+            <code>4317</code> instead of public OTLP/HTTP on <code>duckparq</code>:
+          </p>
+          <ul>
+            <li>
+              Enable a Railway <strong>TCP Proxy</strong> on the
+              <code>otel-collector</code> service targeting port
+              <code>4317</code> (in Railway dashboard networking or via
+              <code>tcpProxies: { "4317": {} }</code>).
+            </li>
+            <li>
+              Set <code>OTEL_COLLECTOR_BEARER_TOKEN</code> on
+              <code>otel-collector</code>. When set,
+              <code>collector/entrypoint.sh</code> switches automatically to
+              <code>otel-collector-config.public.yaml</code> so both OTLP gRPC
+              (<code>4317</code>) and OTLP HTTP (<code>4318</code>) require
+              bearer token authentication.
+            </li>
+            <li>
+              Point external gRPC clients at the Railway TCP proxy host and port
+              with <code>Authorization: Bearer &lt;OTEL_COLLECTOR_BEARER_TOKEN&gt;</code>.
+            </li>
+          </ul>
+
+          <h3>Swapping Tigris for Cloudflare R2 or AWS S3</h3>
+          <p>
+            By default, <code>deploy/railway/template.ts</code> provisions the
+            <code>duckparq-storage</code> Tigris bucket and binds it via
+            <code>ref(storage, ...)</code>. To store Parquet cold-tier files in
+            Cloudflare R2 or AWS S3 instead, remove <code>storage</code> (and
+            its <code>ref</code> bindings) from <code>deploy/railway/template.ts</code>
+            or override <code>DUCKPARQ_S3_*</code> directly on the
+            <code>duckparq</code> service:
+          </p>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">env</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code># Cloudflare R2 overrides on the duckparq service
+DUCKPARQ_S3_ENDPOINT=https://&lt;ACCOUNT_ID&gt;.r2.cloudflarestorage.com
+DUCKPARQ_S3_BUCKET=my-duckparq-bucket
+DUCKPARQ_S3_REGION=auto
+DUCKPARQ_S3_ACCESS_KEY_ID=&lt;access_key_id&gt;
+DUCKPARQ_S3_SECRET_ACCESS_KEY=&lt;secret_access_key&gt;
+DUCKPARQ_S3_PREFIX=telemetry
+DUCKPARQ_S3_FORCE_PATH_STYLE=false
+
+# For AWS S3, leave DUCKPARQ_S3_ENDPOINT empty and set DUCKPARQ_S3_REGION (e.g. us-east-1)</code></pre>
+          </div>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/install/" class="btn-outline">&larr; All Install Targets</a>
+          <a href="/quickstart/" class="btn-primary">Continue to Quick Start &rarr;</a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

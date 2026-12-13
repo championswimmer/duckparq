@@ -55,7 +55,7 @@ jobs:
           }
 
           check_paths go cmd internal go.mod go.sum
-          check_paths web web design/tokens.css site/tokens.css site/styles.css site/index.html scripts/sync-design-tokens.sh ':(exclude)web/scripts/metrics-browser-smoke.mjs' ':(exclude,glob)web/**/*.md'
+          check_paths web web design/tokens.css site scripts/sync-design-tokens.sh ':(exclude)web/scripts/metrics-browser-smoke.mjs' ':(exclude,glob)web/**/*.md'
           check_paths compose docker-compose.yml deploy/compose/docker-compose.local-s3.yml
           check_paths railway deploy/railway ':(exclude,glob)deploy/railway/**/*.md'
           check_paths kubernetes deploy/k8s/base deploy/k8s/overlays/external-s3 deploy/k8s/overlays/local-minio
