@@ -85,29 +85,32 @@ type duckLakeFile struct {
 // DuckLakeEngine implements Engine and periodic lakehouse
 // maintenance using embedded DuckDB + the DuckLake extension.
 type DuckLakeEngine struct {
-	poolMu                  sync.RWMutex
-	admission               *lakeAdmission
-	db                      *sql.DB
-	connector               *initializingDuckDBConnector
-	poolErr                 error
-	openPool                func(duckDBConnectionSetup, int) (*sql.DB, *initializingDuckDBConnector, error)
-	connectionSetup         duckDBConnectionSetup
-	maxOpenConnections      int
-	catalogPath             string
-	dataPath                string
-	tempDataDir             string
-	tempCatalogDir          string
-	isMemory                bool
-	attachSQL               string
-	s3Ready                 bool
-	retention               time.Duration
-	snapshotExpireAge       time.Duration
-	catalogBackupStore      ObjectStore
-	catalogBackupKey        string
-	nowFunc                 func() time.Time
-	compactionMinFiles      int
-	compactionMaxFileSize   int64
-	compactionMaxFiles      int
+	poolMu                sync.RWMutex
+	admission             *lakeAdmission
+	db                    *sql.DB
+	connector             *initializingDuckDBConnector
+	poolErr               error
+	openPool              func(duckDBConnectionSetup, int) (*sql.DB, *initializingDuckDBConnector, error)
+	connectionSetup       duckDBConnectionSetup
+	maxOpenConnections    int
+	catalogPath           string
+	dataPath              string
+	tempDataDir           string
+	tempCatalogDir        string
+	isMemory              bool
+	attachSQL             string
+	s3Ready               bool
+	retention             time.Duration
+	snapshotExpireAge     time.Duration
+	catalogBackupStore    ObjectStore
+	catalogBackupKey      string
+	nowFunc               func() time.Time
+	compactionMinFiles    int
+	compactionMaxFileSize int64
+	compactionMaxFiles    int
+	// tuningMu guards retention and the compaction* fields, which the admin
+	// can change at runtime through the settings API.
+	tuningMu                sync.RWMutex
 	nextLogSequence         uint64
 	diagnostics             engineDiagnosticState
 	appenderClose           func(context.Context, *duckdb.Appender) error
@@ -1697,6 +1700,40 @@ func queryLakeRows[T any](
 	return out, nil
 }
 
+// Retention returns the current retention window (0 disables pruning).
+func (e *DuckLakeEngine) Retention() time.Duration {
+	e.tuningMu.RLock()
+	defer e.tuningMu.RUnlock()
+	return e.retention
+}
+
+// SetRetention changes the retention window used by the next maintenance run.
+// Zero disables pruning; negative values are treated as zero.
+func (e *DuckLakeEngine) SetRetention(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	e.tuningMu.Lock()
+	e.retention = d
+	e.tuningMu.Unlock()
+}
+
+// SetCompactionLimits changes the thresholds used by the next compaction run.
+// Non-positive values leave the corresponding threshold unchanged.
+func (e *DuckLakeEngine) SetCompactionLimits(minFiles int, maxFileSize int64, maxFiles int) {
+	e.tuningMu.Lock()
+	defer e.tuningMu.Unlock()
+	if minFiles > 0 {
+		e.compactionMinFiles = minFiles
+	}
+	if maxFileSize > 0 {
+		e.compactionMaxFileSize = maxFileSize
+	}
+	if maxFiles > 0 {
+		e.compactionMaxFiles = maxFiles
+	}
+}
+
 // RunCompaction merges small DuckLake data files without retention pruning,
 // snapshot expiration, cleanup, or catalog backup.
 func (e *DuckLakeEngine) RunCompaction(ctx context.Context) (report CompactionReport, retErr error) {
@@ -1714,6 +1751,10 @@ func (e *DuckLakeEngine) RunCompaction(ctx context.Context) (report CompactionRe
 		report.Elapsed = time.Since(totalStart)
 	}()
 
+	e.tuningMu.RLock()
+	maxFileSize, minFiles, maxFiles := e.compactionMaxFileSize, e.compactionMinFiles, e.compactionMaxFiles
+	e.tuningMu.RUnlock()
+
 	conn, err := e.databaseMust().Conn(ctx)
 	if err != nil {
 		return report, fmt.Errorf("acquire duckdb conn for compaction: %w", contextOrError(ctx, err))
@@ -1730,20 +1771,20 @@ func (e *DuckLakeEngine) RunCompaction(ctx context.Context) (report CompactionRe
 		}
 		var candidateFiles, candidateBytes int64
 		for _, file := range before {
-			if file.size < e.compactionMaxFileSize {
+			if file.size < maxFileSize {
 				candidateFiles++
 				candidateBytes += file.size
 			}
 		}
 		report.FilesConsidered += candidateFiles
 		report.BytesConsidered += candidateBytes
-		if candidateFiles < int64(e.compactionMinFiles) {
+		if candidateFiles < int64(minFiles) {
 			continue
 		}
 
 		callSQL := fmt.Sprintf(
 			"CALL ducklake_merge_adjacent_files('lake', '%s', max_file_size => %d, max_compacted_files => %d)",
-			spec.table, e.compactionMaxFileSize, e.compactionMaxFiles,
+			spec.table, maxFileSize, maxFiles,
 		)
 		merged, err := e.callFileMaintenanceProc(ctx, conn, callSQL)
 		if err != nil {
@@ -1878,11 +1919,12 @@ func (e *DuckLakeEngine) runMaintenanceExclusive(ctx context.Context, nowUTC tim
 	}
 	defer func() { _ = conn.Close() }()
 
-	if e.retention > 0 {
+	retention := e.Retention()
+	if retention > 0 {
 		if err := e.invalidateServiceIndexLocked(ctx); err != nil {
 			return report, "", fmt.Errorf("invalidate service last-seen index: %w", err)
 		}
-		cutoff := nowUTC.Add(-e.retention).Truncate(time.Microsecond)
+		cutoff := nowUTC.Add(-retention).Truncate(time.Microsecond)
 		for _, sig := range allSignals {
 			spec := signalSpecs[sig]
 			delSQL := fmt.Sprintf("DELETE FROM lake.%s WHERE %s < ?", spec.table, spec.tsCol)
@@ -1930,7 +1972,7 @@ func (e *DuckLakeEngine) runMaintenanceExclusive(ctx context.Context, nowUTC tim
 		return report, "", fmt.Errorf("ducklake cleanup old files: %w", err)
 	}
 	report.FilesCleaned = cleaned
-	if e.retention > 0 {
+	if retention > 0 {
 		if err := e.rebuildServiceIndexOn(ctx, conn); err != nil {
 			return report, "", fmt.Errorf("rebuild service last-seen index: %w", err)
 		}

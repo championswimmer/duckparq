@@ -21,6 +21,7 @@ import (
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/query"
 	"github.com/championswimmer/duckparq/internal/server"
+	"github.com/championswimmer/duckparq/internal/settings"
 	"github.com/championswimmer/duckparq/internal/storage"
 	"github.com/championswimmer/duckparq/internal/tags"
 )
@@ -48,6 +49,21 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	authStore, err := auth.NewSQLiteStore(cfg.AuthDBPath)
+	if err != nil {
+		log.Fatalf("error initializing auth store (%s): %v", cfg.AuthDBPath, err)
+	}
+	defer func() {
+		if err := authStore.Close(); err != nil {
+			log.Printf("error closing auth store: %v", err)
+		}
+	}()
+	settingsStore, err := settings.NewStore(ctx, authStore.DB())
+	if err != nil {
+		log.Fatalf("error initializing settings: %v", err)
+	}
+	runtime := settingsStore.Get()
+
 	var (
 		s3Enabled   bool
 		backupStore storage.ObjectStore
@@ -68,12 +84,12 @@ func main() {
 		DataPath:              cfg.DuckLakeDataPath,
 		S3:                    cfg.S3,
 		ExtensionDir:          cfg.DuckDBExtensionDir,
-		Retention:             cfg.Retention,
+		Retention:             runtime.Retention,
 		CatalogBackupStore:    backupStore,
 		MaxConcurrentReads:    cfg.DuckDBReadConcurrency,
-		CompactionMinFiles:    cfg.CompactionMinFiles,
-		CompactionMaxFileSize: cfg.CompactionMaxFileSize,
-		CompactionMaxFiles:    cfg.CompactionMaxFiles,
+		CompactionMinFiles:    runtime.CompactionMinFiles,
+		CompactionMaxFileSize: runtime.CompactionMaxFileSize,
+		CompactionMaxFiles:    runtime.CompactionMaxFiles,
 	})
 	if err != nil {
 		log.Fatalf("error initializing ducklake engine (%s): %v", cfg.DuckLakeCatalogPath, err)
@@ -87,7 +103,7 @@ func main() {
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	var bgWG sync.WaitGroup
 
-	buffer := ingest.NewBufferWithMaxRecords(cfg.FlushMaxBatch, cfg.BufferMaxRecords, cfg.FlushInterval, engine)
+	buffer := ingest.NewBufferWithMaxRecords(runtime.FlushMaxBatch, runtime.BufferMaxRecords, runtime.FlushInterval, engine)
 	bgWG.Add(1)
 	go func() {
 		defer bgWG.Done()
@@ -125,58 +141,25 @@ func main() {
 		}
 	}()
 
-	if cfg.CompactionInterval > 0 {
-		bgWG.Add(1)
-		go func() {
-			defer bgWG.Done()
-			retryWait := storage.DefaultCompactionRetryWait
-			compactionTimer := time.NewTimer(time.Until(storage.NextCompactionTime(time.Now(), cfg.CompactionInterval)))
-			defer compactionTimer.Stop()
-
-			for {
-				select {
-				case <-bgCtx.Done():
-					return
-				case <-compactionTimer.C:
-					compactionCtx, cancel := context.WithTimeout(bgCtx, storage.DefaultCompactionTimeout)
-					report, err := engine.RunCompaction(compactionCtx)
-					cancel()
-					if err != nil {
-						if !errors.Is(err, context.Canceled) {
-							log.Printf("ducklake compaction error (retry_in=%s): %v", retryWait, err)
-						}
-						compactionTimer.Reset(retryWait)
-						retryWait *= 2
-						if retryWait > storage.MaxCompactionRetryWait {
-							retryWait = storage.MaxCompactionRetryWait
-						}
-						continue
-					}
-
-					retryWait = storage.DefaultCompactionRetryWait
-					log.Printf(
-						"ducklake compaction completed (tables=%d, considered=%d, merged=%d, created=%d, input_bytes=%d, output_bytes=%d, considered_bytes=%d, admission_wait=%s, elapsed=%s)",
-						report.TablesCompacted, report.FilesConsidered, report.FilesMerged,
-						report.FilesCreated, report.BytesMerged, report.BytesCreated,
-						report.BytesConsidered, report.AdmissionWait, report.Elapsed,
-					)
-					compactionTimer.Reset(time.Until(storage.NextCompactionTime(time.Now(), cfg.CompactionInterval)))
-				}
-			}
-		}()
-	}
-
-	authStore, err := auth.NewSQLiteStore(cfg.AuthDBPath)
-	if err != nil {
-		log.Fatalf("error initializing auth store (%s): %v", cfg.AuthDBPath, err)
-	}
-	defer func() {
-		if err := authStore.Close(); err != nil {
-			log.Printf("error closing auth store: %v", err)
-		}
+	compactionInterval := newDurationVar(runtime.CompactionInterval)
+	bgWG.Add(1)
+	go func() {
+		defer bgWG.Done()
+		runCompactionLoop(bgCtx, engine, compactionInterval)
 	}()
 
-	authService := auth.NewService(authStore, cfg.SessionTTL)
+	authService := auth.NewService(authStore, runtime.SessionTTL)
+
+	// Apply admin changes from the Settings page without a restart.
+	settingsStore.Subscribe(func(next settings.Settings) {
+		buffer.SetFlushInterval(next.FlushInterval)
+		buffer.SetLimits(next.FlushMaxBatch, next.BufferMaxRecords)
+		engine.SetRetention(next.Retention)
+		engine.SetCompactionLimits(next.CompactionMinFiles, next.CompactionMaxFileSize, next.CompactionMaxFiles)
+		compactionInterval.Set(next.CompactionInterval)
+		authService.SetSessionTTL(next.SessionTTL)
+		log.Printf("runtime settings updated: %v", next.Map())
+	})
 	// API keys are managed only in the auth DB (UI, REST API). The old env-based key
 	// variables are no longer read; warn loudly so an upgrade does not fail silently.
 	for _, name := range []string{"DUCKPARQ_INGEST_TOKEN", "DUCKPARQ_INGEST_API_KEYS", "DUCKPARQ_AGENT_TOKEN", "DUCKPARQ_AGENT_API_KEYS"} {
@@ -250,6 +233,7 @@ func main() {
 	authHandler := auth.NewHandler(authService)
 	handler := server.NewHandlerWithOptions(otlpHandler, queryAPI, authHandler, server.Options{
 		Dashboards:         dashboardStore,
+		Settings:           settingsStore,
 		StaticDir:          cfg.StaticDir,
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
 		Datadog:            ddHandler,
@@ -264,7 +248,7 @@ func main() {
 	go func() {
 		log.Printf(
 			"duckparq listening on %s (s3_configured=%v, s3_ready=%v, retention=%s, flush_interval=%s)",
-			cfg.HTTPAddr, s3Enabled, engine.S3Ready(), cfg.Retention, cfg.FlushInterval,
+			cfg.HTTPAddr, s3Enabled, engine.S3Ready(), engine.Retention(), buffer.FlushInterval(),
 		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("http server error: %v", err)
@@ -285,6 +269,98 @@ func main() {
 	defer flushCancel()
 	if err := buffer.Flush(flushCtx); err != nil {
 		log.Printf("final buffer flush error: %v", err)
+	}
+}
+
+// durationVar is a duration that can be changed at runtime; Changed fires
+// (non-blocking, coalesced) after every Set that alters the value.
+type durationVar struct {
+	mu      sync.Mutex
+	value   time.Duration
+	changed chan struct{}
+}
+
+func newDurationVar(d time.Duration) *durationVar {
+	return &durationVar{value: d, changed: make(chan struct{}, 1)}
+}
+
+func (v *durationVar) Get() time.Duration {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.value
+}
+
+func (v *durationVar) Set(d time.Duration) {
+	v.mu.Lock()
+	if v.value == d {
+		v.mu.Unlock()
+		return
+	}
+	v.value = d
+	v.mu.Unlock()
+	select {
+	case v.changed <- struct{}{}:
+	default:
+	}
+}
+
+// runCompactionLoop runs DuckLake compaction on the interval's schedule. An
+// interval of 0 disables compaction until the admin sets a positive value.
+func runCompactionLoop(ctx context.Context, engine *storage.DuckLakeEngine, interval *durationVar) {
+	retryWait := storage.DefaultCompactionRetryWait
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	defer timer.Stop()
+
+	schedule := func(wait time.Duration) {
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		if wait >= 0 {
+			timer.Reset(wait)
+		}
+	}
+	scheduleNext := func() {
+		if every := interval.Get(); every > 0 {
+			schedule(time.Until(storage.NextCompactionTime(time.Now(), every)))
+		} else {
+			schedule(-1)
+		}
+	}
+	scheduleNext()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-interval.changed:
+			retryWait = storage.DefaultCompactionRetryWait
+			scheduleNext()
+		case <-timer.C:
+			compactionCtx, cancel := context.WithTimeout(ctx, storage.DefaultCompactionTimeout)
+			report, err := engine.RunCompaction(compactionCtx)
+			cancel()
+			if err != nil {
+				if !errors.Is(err, context.Canceled) {
+					log.Printf("ducklake compaction error (retry_in=%s): %v", retryWait, err)
+				}
+				schedule(retryWait)
+				retryWait = min(retryWait*2, storage.MaxCompactionRetryWait)
+				continue
+			}
+
+			retryWait = storage.DefaultCompactionRetryWait
+			log.Printf(
+				"ducklake compaction completed (tables=%d, considered=%d, merged=%d, created=%d, input_bytes=%d, output_bytes=%d, considered_bytes=%d, admission_wait=%s, elapsed=%s)",
+				report.TablesCompacted, report.FilesConsidered, report.FilesMerged,
+				report.FilesCreated, report.BytesMerged, report.BytesCreated,
+				report.BytesConsidered, report.AdmissionWait, report.Elapsed,
+			)
+			scheduleNext()
+		}
 	}
 }
 

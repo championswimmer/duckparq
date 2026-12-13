@@ -485,9 +485,9 @@ curl -fsS -X POST "${DUCKPARQ_URL}/v1/metrics" \
           <h2 id="verify-data">Verify data in the dashboard</h2>
           <p>
             Ingest requests are accepted immediately into the in-memory buffer and commit to
-            DuckLake on the configured <code>DUCKPARQ_FLUSH_INTERVAL</code> (<code>1m</code> by
-            default, or immediately when <code>DUCKPARQ_FLUSH_MAX_BATCH</code> reaches
-            <code>5000</code> records). When sending through <code>otel-collector</code>, allow for
+            DuckLake on the configured flush interval (<code>1m</code> by default, or immediately
+            once <code>5000</code> records are buffered). Both are adjustable under
+            <strong>Config → Settings</strong>. When sending through <code>otel-collector</code>, allow for
             the collector's batch window as well.
           </p>
           <div class="table-wrap">

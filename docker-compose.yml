@@ -11,15 +11,14 @@ services:
       DUCKPARQ_HTTP_ADDR: ":8080"
       DUCKPARQ_STATIC_DIR: "/app/web/dist"
       DUCKPARQ_DB_PATH: "/app/data/duckparq.duckdb"
-      DUCKPARQ_RETENTION: "${DUCKPARQ_RETENTION:-720h}"
       DUCKPARQ_DUCKLAKE_CATALOG_PATH: "${DUCKPARQ_DUCKLAKE_CATALOG_PATH:-}"
       DUCKPARQ_DUCKLAKE_DATA_PATH: "${DUCKPARQ_DUCKLAKE_DATA_PATH:-}"
       # Trust on First Use is recommended when left unset (set password via UI on first visit)
       DUCKPARQ_ADMIN_PASSWORD: "${DUCKPARQ_ADMIN_PASSWORD:-}"
       # Ingest/agent API keys are created in the web UI (Connect page) or via the REST API;
       # there are no env-based server keys. Ingest is rejected until a key exists.
-      DUCKPARQ_FLUSH_INTERVAL: "${DUCKPARQ_FLUSH_INTERVAL:-1m}"
-      DUCKPARQ_FLUSH_MAX_BATCH: "${DUCKPARQ_FLUSH_MAX_BATCH:-5000}"
+      # Flush cadence, buffer limits, retention, compaction and session TTL are
+      # runtime settings: change them in the web UI (Config > Settings).
       # Provider-agnostic S3-compatible storage (Tigris, R2, AWS S3, B2, MinIO)
       DUCKPARQ_S3_ENDPOINT: "${DUCKPARQ_S3_ENDPOINT:-}"
       DUCKPARQ_S3_BUCKET: "${DUCKPARQ_S3_BUCKET:-}"

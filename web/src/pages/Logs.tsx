@@ -1,3 +1,4 @@
+import { useDurationSetting } from "../lib/settings";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   ArrowLeft,
@@ -111,13 +112,14 @@ export function Logs({
     revision,
   ]);
 
+  const followMs = useDurationSetting("logs_follow_interval", 5_000);
   useEffect(() => {
     if (!following || location.cursor) return;
     const timer = window.setInterval(() => {
       if (!busy.current) setRevision((value) => value + 1);
-    }, 5_000);
+    }, Math.max(followMs, 1_000));
     return () => window.clearInterval(timer);
-  }, [following, location.cursor]);
+  }, [following, location.cursor, followMs]);
 
   useEffect(() => {
     if (location.cursor && following) setFollowing(false);

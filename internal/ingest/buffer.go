@@ -50,9 +50,10 @@ type Buffer struct {
 	logs          []LogRecord
 	maxBatch      int
 	maxRecords    int
-	flushInterval time.Duration
+	flushInterval atomic.Int64 // nanoseconds
 	flusher       Flusher
 	notifyFlush   chan struct{}
+	intervalReset chan struct{}
 
 	acceptedSpans      atomic.Uint64
 	acceptedMetrics    atomic.Uint64
@@ -85,12 +86,44 @@ func NewBufferWithMaxRecords(maxBatch, maxRecords int, flushInterval time.Durati
 	if flushInterval <= 0 {
 		flushInterval = 5 * time.Second
 	}
-	return &Buffer{
+	b := &Buffer{
 		maxBatch:      maxBatch,
 		maxRecords:    maxRecords,
-		flushInterval: flushInterval,
 		flusher:       flusher,
 		notifyFlush:   make(chan struct{}, 1),
+		intervalReset: make(chan struct{}, 1),
+	}
+	b.flushInterval.Store(int64(flushInterval))
+	return b
+}
+
+// SetLimits changes the flush batch size and maximum buffered records at
+// runtime. Non-positive values leave the corresponding limit unchanged.
+// Records already buffered beyond a lowered maxRecords are kept and flushed.
+func (b *Buffer) SetLimits(maxBatch, maxRecords int) {
+	b.mu.Lock()
+	if maxBatch > 0 {
+		b.maxBatch = maxBatch
+	}
+	if maxRecords > 0 {
+		b.maxRecords = maxRecords
+	}
+	shouldTrigger := b.totalLocked() >= b.maxBatch
+	b.mu.Unlock()
+	if shouldTrigger {
+		b.triggerAsyncFlush()
+	}
+}
+
+// SetFlushInterval changes the periodic flush interval at runtime; a running
+// Start loop picks it up immediately. Non-positive values are ignored.
+func (b *Buffer) SetFlushInterval(d time.Duration) {
+	if d <= 0 || time.Duration(b.flushInterval.Swap(int64(d))) == d {
+		return
+	}
+	select {
+	case b.intervalReset <- struct{}{}:
+	default:
 	}
 }
 
@@ -186,9 +219,11 @@ func (b *Buffer) Stats() Stats {
 		LastFlushMS:     float64(b.lastFlushNano.Load()) / float64(time.Millisecond),
 		FlushInProgress: b.flushInProgress.Load(),
 		FlushCanceled:   b.flushCanceled.Load(),
-		BufferedRecords: b.Len(),
-		MaxRecords:      b.maxRecords,
 	}
+	b.mu.Lock()
+	s.BufferedRecords = b.totalLocked()
+	s.MaxRecords = b.maxRecords
+	b.mu.Unlock()
 	if ns := b.lastIngestUnixNano.Load(); ns > 0 {
 		t := time.Unix(0, ns).UTC()
 		s.LastIngestAt = &t
@@ -198,12 +233,12 @@ func (b *Buffer) Stats() Stats {
 
 // FlushInterval returns the configured periodic flush interval.
 func (b *Buffer) FlushInterval() time.Duration {
-	return b.flushInterval
+	return time.Duration(b.flushInterval.Load())
 }
 
 // Start runs the periodic flush loop until ctx is cancelled, then performs a final flush.
 func (b *Buffer) Start(ctx context.Context) error {
-	ticker := time.NewTicker(b.flushInterval)
+	ticker := time.NewTicker(b.FlushInterval())
 	defer ticker.Stop()
 
 	for {
@@ -214,6 +249,8 @@ func (b *Buffer) Start(ctx context.Context) error {
 			return b.Flush(flushCtx)
 		case <-ticker.C:
 			_ = b.Flush(ctx)
+		case <-b.intervalReset:
+			ticker.Reset(b.FlushInterval())
 		case <-b.notifyFlush:
 			_ = b.Flush(ctx)
 		}

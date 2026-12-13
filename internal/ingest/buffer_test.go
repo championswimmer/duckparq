@@ -186,3 +186,32 @@ func TestBufferStartShutdownFlushIsBounded(t *testing.T) {
 		t.Fatalf("shutdown flush deadline remaining = %v", remaining)
 	}
 }
+
+func TestBufferRuntimeSettings(t *testing.T) {
+	f := &stubFlusher{}
+	b := NewBufferWithMaxRecords(100, 1000, time.Hour, f)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = b.Start(ctx) }()
+
+	b.AddLogs(LogRecord{Body: "a"})
+	b.SetFlushInterval(10 * time.Millisecond)
+	if b.FlushInterval() != 10*time.Millisecond {
+		t.Fatalf("FlushInterval = %v", b.FlushInterval())
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for b.Len() > 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("lowered flush interval did not take effect")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	b.SetLimits(0, 2)
+	if err := b.TryAddLogs(LogRecord{}, LogRecord{}, LogRecord{}); !errors.Is(err, ErrBufferFull) {
+		t.Fatalf("TryAddLogs over lowered max = %v, want ErrBufferFull", err)
+	}
+	if got := b.Stats().MaxRecords; got != 2 {
+		t.Fatalf("MaxRecords = %d, want 2", got)
+	}
+}

@@ -44,5 +44,7 @@ describe("application navigation", () => {
     expect(appRoutePath("logs")).toBe("/logs");
     expect(appRoutePath("services")).toBe("/config/services");
     expect(appRoutePath("connect")).toBe("/config/connect");
+    expect(appRoutePath("settings")).toBe("/config/settings");
+    expect(readAppRoute("/config/settings").view).toBe("settings");
   });
 });

@@ -20,7 +20,7 @@ Deploying the template provisions `duckparq-storage`, `duckparq-data`, `duckparq
 
 1. **`duckparq-storage`** (`bucket`): Railway Storage Bucket (Tigris S3-compatible) for DuckLake Parquet data files and catalog backup.
 2. **`duckparq-data`** (`volume`): 5 GB persistent volume mounted at `/app/data` for the embedded DuckLake metadata catalog (`catalog.ducklake`) and auth DB.
-3. **`duckparq`** (`service`): Built from root `Dockerfile`, single replica (`numReplicas: 1`), `/api/v1/health` healthcheck on port `8080`, `DUCKPARQ_RETENTION=720h`, wired to `duckparq-storage` via `ref(...)`.
+3. **`duckparq`** (`service`): Built from root `Dockerfile`, single replica (`numReplicas: 1`), `/api/v1/health` healthcheck on port `8080`, wired to `duckparq-storage` via `ref(...)`.
 4. **`otel-collector`** (`service`): Private internal service built from `collector/Dockerfile`, healthcheck `/` on port `13133`, forwarding OTLP/Datadog/DogStatsD to `http://${{duckparq.RAILWAY_PRIVATE_DOMAIN}}:8080`.
 
 ### Secure-by-Default Ingest Auth

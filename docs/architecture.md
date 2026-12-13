@@ -19,7 +19,7 @@ The Go server requires a named ingest key (`dpq_`) for both direct HTTP requests
 
 ## 2. In-Memory Buffer (`internal/ingest/buffer.go`)
 
-- **In-memory buffer.** Handlers enqueue records without waiting for storage. A background worker flushes on a timer (`DUCKPARQ_FLUSH_INTERVAL`, default `1m`) or batch threshold (`DUCKPARQ_FLUSH_MAX_BATCH`, default `5000`). If a batch would exceed `DUCKPARQ_BUFFER_MAX_RECORDS` (default `100000`), the server rejects it with HTTP 429 and a `Retry-After` header.
+- **In-memory buffer.** Handlers enqueue records without waiting for storage. A background worker flushes on a timer (`flush_interval`, default `1m`) or batch threshold (`flush_max_batch`, default `5000`). If a batch would exceed `buffer_max_records` (default `100000`), the server rejects it with HTTP 429 and a `Retry-After` header. These, plus retention, compaction, and session TTL, are runtime settings stored in the `app_settings` table of the SQLite metadata DB (`internal/settings`); the admin edits them under **Config → Settings** and they apply without a restart.
 - **Direct DuckLake Appends**: Each buffer flush writes batches directly into the partitioned DuckLake tables (`lake.spans`, `lake.metrics`, `lake.logs`) inside a single transaction using `duckdb.NewAppender`.
 
 ## 3. DuckLake Lakehouse Storage (`internal/storage/ducklake.go`, `internal/storage/engine.go`, `internal/storage/s3.go`)
@@ -68,7 +68,7 @@ start or end bound continues to use the exact time-pruned SQL query.
 
 ## 4. Compaction, Daily Maintenance & Catalog Backup
 
-Every six hours (`DUCKPARQ_COMPACTION_INTERVAL`, aligned to UTC at 06:00,
+Every six hours (`compaction_interval`, aligned to UTC at 06:00,
 12:00, and 18:00), `RunCompaction` performs a bounded merge-only pass:
 
 1. It reads active file counts and sizes from `ducklake_list_files` without an
@@ -90,7 +90,7 @@ full retention, cleanup, and catalog backup.
 
 A background scheduler triggers `DuckLakeEngine.RunMaintenance` once daily (at `00:30 UTC` via `DefaultMaintenanceOffset = 30 * time.Minute`):
 
-1. **Retention Pruning**: If `DUCKPARQ_RETENTION > 0` (default `720h` = 30 days; `0` disables pruning), deletes rows older than `now - retention` from `lake.spans`, `lake.metrics`, and `lake.logs`. Whole-day deletes drop entire Parquet file references directly without creating delete files; partial-day deletes write `*-delete.parquet` sidecars.
+1. **Retention Pruning**: If the `retention` setting is `> 0` (default `720h` = 30 days; `0` disables pruning), deletes rows older than `now - retention` from `lake.spans`, `lake.metrics`, and `lake.logs`. Whole-day deletes drop entire Parquet file references directly without creating delete files; partial-day deletes write `*-delete.parquet` sidecars.
 2. **Delete-File Rewrite**: Calls `CALL ducklake_rewrite_data_files('lake', delete_threshold => 0.0)` when partial-day delete files were produced so obsolete rows are physically rewritten out.
 3. **Compaction**: Calls `CALL ducklake_merge_adjacent_files('lake')` to merge small flush files within partitions into larger query-friendly Parquet files.
 4. **Snapshot Expiration**: Calls `CALL ducklake_expire_snapshots('lake', older_than => TIMESTAMP '...')` (default 24h snapshot age) to retire old metadata snapshots.

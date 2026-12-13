@@ -82,7 +82,7 @@ The **Config → Connect → Ingestion** page's **Quick Verification (curl)** ca
 its root separately. The expected trace ID is
 `0102030405060708090a0b0c0d0e0f10`; open **Traces**, filter by service
 `curl-smoke-child`, and select that ID. The first query can appear after the
-configured `DUCKPARQ_FLUSH_INTERVAL` (one minute by default), plus the
+configured flush interval (one minute by default; **Config → Settings**), plus the
 collector's batch window when traffic is sent through the collector.
 
 For a deployed workspace, the same check can be run with a fresh, unique trace
@@ -125,7 +125,37 @@ claude mcp add --transport http duckparq https://your-duckparq.example.com/mcp \
 
 See [docs/mcp.md](docs/mcp.md) for Codex and agy setup, the stdio proxy (`duckparq-mcp`), key rotation, the tool list and the security model.
 
+## Runtime Settings
+
+Tuning that an admin may want to change while the server runs lives in the
+metadata database, not in env vars. Edit it under **Config → Settings** (or
+`GET`/`PUT /api/v1/settings` with an admin session); changes apply immediately
+without a restart.
+
+| Setting | Default | Description |
+| :--- | :--- | :--- |
+| `flush_interval` | `1m` | In-memory buffer flush cadence to DuckLake |
+| `flush_max_batch` | `5000` | Records buffered before an immediate flush |
+| `buffer_max_records` | `100000` | Buffer capacity; ingest beyond it gets HTTP 429 |
+| `retention` | `720h` (`30d`) | Retention window for daily DuckLake maintenance (`0` disables pruning) |
+| `compaction_interval` | `6h` | UTC-aligned merge-only compaction cadence (`0` disables; `12h` lowers write amplification) |
+| `compaction_min_files` | `8` | Minimum small files in a table before a compaction pass runs |
+| `compaction_max_file_size` | `4096` | Largest input file (bytes) considered small enough to compact |
+| `compaction_max_files` | `64` | Maximum candidate files merged per table in one pass |
+| `session_ttl` | `168h` (`7d`) | Admin session lifetime (applies to new logins) |
+| `dashboard_refresh_interval` | `1m` | Dashboard auto-refresh in the web UI (`0` disables) |
+| `logs_follow_interval` | `5s` | Logs explorer live-tail polling interval |
+
+Upgrading from an older version: the former `DUCKPARQ_FLUSH_INTERVAL`,
+`DUCKPARQ_FLUSH_MAX_BATCH`, `DUCKPARQ_BUFFER_MAX_RECORDS`, `DUCKPARQ_RETENTION`,
+`DUCKPARQ_COMPACTION_*` and `DUCKPARQ_SESSION_TTL` variables are read once to
+seed a fresh database, then ignored (the server logs a warning if one still
+differs from the stored value). You can remove them.
+
 ## Environment Variables
+
+Env vars hold infrastructure configuration only: addresses, paths, storage
+credentials and CORS.
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
@@ -138,14 +168,6 @@ See [docs/mcp.md](docs/mcp.md) for Codex and agy setup, the stdio proxy (`duckpa
 | `DUCKPARQ_DUCKDB_READ_CONCURRENCY` | `2` | Maximum concurrent DuckLake reads (bounded to 8); writers remain serialized and exclusive with reads |
 | `DUCKPARQ_AUTH_DB_PATH` | `<dir(DUCKPARQ_DB_PATH)>/duckparq_auth.db` | Embedded SQLite path for salted password hashes and sessions |
 | `DUCKPARQ_ADMIN_PASSWORD` | `""` | Optional initial admin password (insecure plaintext env var; leave unset for recommended Trust-on-First-Use UI setup) |
-| `DUCKPARQ_SESSION_TTL` | `168h` (`7d`) | Admin session cookie lifetime |
-| `DUCKPARQ_FLUSH_INTERVAL` | `1m` | In-memory buffer flush cadence to DuckLake |
-| `DUCKPARQ_FLUSH_MAX_BATCH` | `5000` | Max records buffered before immediate flush |
-| `DUCKPARQ_RETENTION` | `720h` (`30d`) | Retention window for daily DuckLake maintenance (`0` disables retention pruning) |
-| `DUCKPARQ_COMPACTION_INTERVAL` | `6h` | UTC-aligned merge-only DuckLake compaction cadence (`0` disables; use `12h` for lower write amplification) |
-| `DUCKPARQ_COMPACTION_MIN_FILES` | `8` | Minimum small files in a table before a compaction pass is attempted |
-| `DUCKPARQ_COMPACTION_MAX_FILE_SIZE` | `4096` | Largest input file considered small enough to compact, in bytes |
-| `DUCKPARQ_COMPACTION_MAX_FILES` | `64` | Maximum candidate file groups considered per table during one bounded pass |
 | `DUCKPARQ_S3_ENDPOINT` | `""` | S3-compatible endpoint (Tigris, R2, MinIO) |
 | `DUCKPARQ_S3_BUCKET` | `""` | Target bucket name |
 | `DUCKPARQ_S3_REGION` | `auto` | S3 region |

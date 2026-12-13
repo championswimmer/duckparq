@@ -1,3 +1,4 @@
+import { useDurationSetting } from "../lib/settings";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowDown,
@@ -195,10 +196,12 @@ export function DashboardView({ id, axes, query, onServices, onBack }: ViewProps
     return () => controller.abort();
   }, [id, dataRevision]);
 
+  const refreshMs = useDurationSetting("dashboard_refresh_interval", 60_000);
   useEffect(() => {
-    const timer = window.setInterval(() => setRefreshRevision((value) => value + 1), 60_000);
+    if (refreshMs <= 0) return;
+    const timer = window.setInterval(() => setRefreshRevision((value) => value + 1), refreshMs);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [refreshMs]);
 
   async function removeWidget(widget: Widget) {
     if (!window.confirm(`Delete "${widget.title}"?`)) return;

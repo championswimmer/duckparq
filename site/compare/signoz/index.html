@@ -341,7 +341,7 @@
             <li>
               <strong>Cold-tier storage simplicity:</strong> duckparq writes
               open ZSTD Parquet partitioned by UTC day on S3/Tigris/R2 or local
-              disk with a 30-day default retention (<code>DUCKPARQ_RETENTION=720h</code>),
+              disk with a 30-day default retention (adjustable in Settings),
               trading sub-second high-cardinality indexing for negligible storage
               cost and zero-LIST pruning.
             </li>
