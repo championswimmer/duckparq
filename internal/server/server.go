@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/championswimmer/duckparq/internal/settings"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -25,6 +26,7 @@ type Options struct {
 	StaticDir          string
 	CORSAllowedOrigins []string
 	Datadog            *ingest.DatadogHandler
+	Settings           *settings.Store
 	Dashboards         *dashboards.Store
 }
 
@@ -80,6 +82,9 @@ func NewHandlerWithOptions(otlp *ingest.OTLPHandler, api *query.API, authHandler
 
 	if opts.Dashboards != nil {
 		opts.Dashboards.RegisterRoutes(mux, authHandler.RequireAuth)
+	}
+	if opts.Settings != nil {
+		opts.Settings.RegisterRoutes(mux, authHandler.RequireAuth)
 	}
 
 	// Protected Query REST API: session OR read-only agent key (GET/HEAD and POST /api/v1/query only);

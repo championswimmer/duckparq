@@ -82,10 +82,6 @@ assert(
   templateDuckparq.deploy?.healthcheckPath === "/api/v1/health",
   "service.duckparq must configure healthcheckPath /api/v1/health",
 );
-assert(
-  literalValue(templateDuckparq.variables?.DUCKPARQ_RETENTION) === "720h",
-  "service.duckparq must set DUCKPARQ_RETENTION=720h",
-);
 
 for (const removed of [
   "DUCKPARQ_INGEST_TOKEN",

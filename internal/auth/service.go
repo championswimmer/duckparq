@@ -53,6 +53,17 @@ func NewService(store Store, sessionTTL time.Duration) *Service {
 	}
 }
 
+// SetSessionTTL changes the lifetime of sessions created from now on.
+// Existing sessions keep their expiry. Non-positive values are ignored.
+func (s *Service) SetSessionTTL(ttl time.Duration) {
+	if ttl <= 0 {
+		return
+	}
+	s.mu.Lock()
+	s.sessionTTL = ttl
+	s.mu.Unlock()
+}
+
 // BootstrapFromEnv optionally initializes or synchronizes the admin password from
 // an environment variable (e.g. DUCKPARQ_ADMIN_PASSWORD). When envPassword is empty,
 // no changes are made so Trust-on-First-Use or existing DB credentials remain intact.
@@ -380,7 +391,10 @@ func (s *Service) issueSession(ctx context.Context, userID string, now time.Time
 		return "", time.Time{}, err
 	}
 
-	expiresAt := now.Add(s.sessionTTL)
+	s.mu.RLock()
+	ttl := s.sessionTTL
+	s.mu.RUnlock()
+	expiresAt := now.Add(ttl)
 	err = s.store.CreateSession(ctx, Session{
 		ID:        sessID,
 		UserID:    userID,

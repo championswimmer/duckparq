@@ -1,7 +1,7 @@
-export const APP_VIEWS = ["dashboards", "traces", "metrics", "logs", "services", "connect"] as const;
+export const APP_VIEWS = ["dashboards", "traces", "metrics", "logs", "services", "connect", "settings"] as const;
 
 export type AppView = (typeof APP_VIEWS)[number];
-export type ConfigView = Extract<AppView, "services" | "connect">;
+export type ConfigView = Extract<AppView, "services" | "connect" | "settings">;
 
 export interface AppRoute {
   view: AppView;
@@ -13,7 +13,7 @@ export function isAppView(value: string | null): value is AppView {
 }
 
 function isConfigView(value: string | undefined): value is ConfigView {
-  return value === "services" || value === "connect";
+  return value === "services" || value === "connect" || value === "settings";
 }
 
 export function readAppRoute(pathname = window.location.pathname): AppRoute {

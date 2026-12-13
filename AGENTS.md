@@ -15,6 +15,7 @@ Pipeline: `OTel Collector (+ DD compat) -> Go Server (In-Memory Buffer -> DuckLa
 - `internal/query/` — REST API handlers (`/api/v1/*`)
 - `internal/mcp/` — Read-only MCP server (official Go SDK): tools, result envelope, REST `Backend`s. Must not import `storage`/`query`/`ingest`/duckdb; it talks to the REST API only
 - `cmd/duckparq-mcp/` — stdio MCP proxy binary (`DUCKPARQ_URL`, `DUCKPARQ_AGENT_KEY`), CGO-free
+- `internal/settings/` — Admin-tunable runtime settings in the SQLite metadata DB (`app_settings`), seeded with defaults, `GET`/`PUT /api/v1/settings`
 - `internal/server/` — HTTP mux, CORS, static SPA serving
 - `collector/` — OpenTelemetry Collector Contrib config (OTLP + Datadog + DogStatsD) & Dockerfile
 - `web/` — React + TypeScript + Vite + Tailwind CSS v4 + uPlot frontend
@@ -26,7 +27,8 @@ Pipeline: `OTel Collector (+ DD compat) -> Go Server (In-Memory Buffer -> DuckLa
 ## Key Invariants
 
 1. **Zero external DB servers**: All query/storage state lives in an embedded DuckLake metadata catalog (`catalog.ducklake`) + Parquet files on S3-compatible storage (Tigris, R2, S3, MinIO) or local disk.
-2. **Keep the hot path non-blocking**: Ingest handlers write to the in-memory buffer; DuckLake flushes happen on batch intervals (`DUCKPARQ_FLUSH_INTERVAL`, default `1m`).
+2. **Keep the hot path non-blocking**: Ingest handlers write to the in-memory buffer; DuckLake flushes happen on batch intervals (`flush_interval` runtime setting, default `1m`).
+8. **Runtime settings live in the DB, not env**: admin-tunable values (flush/buffer, retention, compaction, session TTL, UI refresh) are rows in `app_settings` managed by `internal/settings` and the **Config → Settings** page; they apply live via `Store.Subscribe`. Env vars are for infrastructure only (addresses, paths, S3, CORS). Do not add new tuning env vars.
 3. **DuckLake zero-LIST layout**: `ATTACH` with `DATA_INLINING_ROW_LIMIT 0` and `(year(ts), month(ts), day(ts))` partitioning so queries prune via local catalog metadata with zero S3 `LIST` calls.
 4. **S3 provider neutrality**: Support `DUCKPARQ_S3_*` first, falling back to `AWS_*` and Railway Bucket env vars (`ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `REGION`).
 5. **High-performance charts**: Use `uplot` for time-series charts in `web/`; pass columnar arrays (`[unixSeconds, ...values]`) and always clean up `uPlot` instances on unmount.

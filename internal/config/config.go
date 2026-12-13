@@ -5,11 +5,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 )
 
-// Config holds runtime configuration for the duckparq server, ingest buffer,
-// embedded DuckLake storage, authentication store, and S3-compatible object storage.
+// Config holds infrastructure configuration read from the environment: listen
+// address, file paths, DuckDB, the auth store, CORS and S3-compatible object
+// storage. Admin-tunable runtime settings (flush cadence, buffer limits,
+// retention, compaction, session TTL) live in the metadata DB instead; see
+// internal/settings.
 type Config struct {
 	HTTPAddr              string
 	StaticDir             string
@@ -20,16 +22,7 @@ type Config struct {
 	DuckDBReadConcurrency int
 	AuthDBPath            string
 	AdminPassword         string
-	SessionTTL            time.Duration
-	FlushInterval         time.Duration
-	FlushMaxBatch         int
-	BufferMaxRecords      int
 	CORSAllowedOrigins    []string
-	Retention             time.Duration
-	CompactionInterval    time.Duration
-	CompactionMinFiles    int
-	CompactionMaxFileSize int64
-	CompactionMaxFiles    int
 	S3                    S3Config
 }
 
@@ -96,16 +89,7 @@ func LoadFromEnv() Config {
 		DuckDBReadConcurrency: envInt("DUCKPARQ_DUCKDB_READ_CONCURRENCY", 2),
 		AuthDBPath:            authDBPath,
 		AdminPassword:         adminPassword,
-		SessionTTL:            envDuration("DUCKPARQ_SESSION_TTL", 7*24*time.Hour),
-		FlushInterval:         envDuration("DUCKPARQ_FLUSH_INTERVAL", time.Minute),
-		FlushMaxBatch:         envInt("DUCKPARQ_FLUSH_MAX_BATCH", 5000),
-		BufferMaxRecords:      envInt("DUCKPARQ_BUFFER_MAX_RECORDS", 100000),
 		CORSAllowedOrigins:    loadCORSAllowedOrigins(),
-		Retention:             envNonNegativeDuration("DUCKPARQ_RETENTION", 720*time.Hour),
-		CompactionInterval:    envNonNegativeDuration("DUCKPARQ_COMPACTION_INTERVAL", 6*time.Hour),
-		CompactionMinFiles:    envPositiveInt("DUCKPARQ_COMPACTION_MIN_FILES", 8),
-		CompactionMaxFileSize: envPositiveInt64("DUCKPARQ_COMPACTION_MAX_FILE_SIZE", 4096),
-		CompactionMaxFiles:    envPositiveInt("DUCKPARQ_COMPACTION_MAX_FILES", 64),
 		S3: S3Config{
 			Endpoint:        firstEnv("DUCKPARQ_S3_ENDPOINT", "AWS_ENDPOINT_URL", "ENDPOINT"),
 			Bucket:          firstEnv("DUCKPARQ_S3_BUCKET", "AWS_S3_BUCKET", "BUCKET"),
@@ -134,44 +118,6 @@ func firstEnvDefault(def string, keys ...string) string {
 	return def
 }
 
-func envDuration(key string, def time.Duration) time.Duration {
-	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
-		if d, err := time.ParseDuration(v); err == nil && d > 0 {
-			return d
-		}
-	}
-	return def
-}
-
-func envPositiveInt(key string, def int) int {
-	value := envInt(key, def)
-	if value <= 0 {
-		return def
-	}
-	return value
-}
-
-func envPositiveInt64(key string, def int64) int64 {
-	raw := strings.TrimSpace(os.Getenv(key))
-	if raw == "" {
-		return def
-	}
-	value, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || value <= 0 {
-		return def
-	}
-	return value
-}
-
-func envNonNegativeDuration(key string, def time.Duration) time.Duration {
-	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
-		if d, err := time.ParseDuration(v); err == nil && d >= 0 {
-			return d
-		}
-	}
-	return def
-}
-
 func envInt(key string, def int) int {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
@@ -189,9 +135,6 @@ func envBool(key string, def bool) bool {
 	}
 	return def
 }
-
-// loadAPIKeys reads a single token env var plus a comma-separated list env var,
-// trimming blanks and dropping duplicates while preserving order.
 
 func loadCORSAllowedOrigins() []string {
 	raw := strings.TrimSpace(os.Getenv("DUCKPARQ_CORS_ALLOWED_ORIGINS"))

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/championswimmer/duckparq/internal/settings"
 	"io"
 	"io/fs"
 	"net/http"
@@ -99,12 +100,17 @@ func newE2EHarness(t *testing.T, now time.Time, retention time.Duration, seedKey
 	if err != nil {
 		t.Fatal(err)
 	}
+	settingsStore, err := settings.NewStore(context.Background(), authStore.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
 	api := query.NewAPI(engine, false, registry)
 	api.SetIngestStats(buf)
 	authHandler := auth.NewHandler(authSvc)
 
 	handler := NewHandlerWithOptions(otlp, api, authHandler, Options{
 		Dashboards:         dashboardStore,
+		Settings:           settingsStore,
 		CORSAllowedOrigins: corsOrigins,
 		Datadog:            dd,
 	})

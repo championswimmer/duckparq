@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
-	"time"
 )
 
 func TestLoadFromEnvDefaults(t *testing.T) {
@@ -17,19 +16,11 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	t.Setenv("DUCKPARQ_DUCKDB_READ_CONCURRENCY", "")
 	t.Setenv("DUCKPARQ_AUTH_DB_PATH", "")
 	t.Setenv("DUCKPARQ_ADMIN_PASSWORD", "")
-	t.Setenv("DUCKPARQ_SESSION_TTL", "")
 	t.Setenv("DUCKPARQ_INGEST_AUTH_REQUIRED", "")
-	t.Setenv("DUCKPARQ_FLUSH_INTERVAL", "")
 	t.Setenv("DUCKPARQ_S3_BUCKET", "")
 	t.Setenv("AWS_S3_BUCKET", "")
 	t.Setenv("BUCKET", "")
-	t.Setenv("DUCKPARQ_BUFFER_MAX_RECORDS", "")
 	t.Setenv("DUCKPARQ_CORS_ALLOWED_ORIGINS", "")
-	t.Setenv("DUCKPARQ_RETENTION", "")
-	t.Setenv("DUCKPARQ_COMPACTION_INTERVAL", "")
-	t.Setenv("DUCKPARQ_COMPACTION_MIN_FILES", "")
-	t.Setenv("DUCKPARQ_COMPACTION_MAX_FILE_SIZE", "")
-	t.Setenv("DUCKPARQ_COMPACTION_MAX_FILES", "")
 
 	cfg := LoadFromEnv()
 	if cfg.HTTPAddr != ":8080" {
@@ -53,86 +44,15 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	if cfg.AdminPassword != "" {
 		t.Fatalf("expected empty AdminPassword, got %q", cfg.AdminPassword)
 	}
-	if cfg.SessionTTL != 7*24*time.Hour {
-		t.Fatalf("expected 168h session TTL, got %v", cfg.SessionTTL)
-	}
-	if cfg.FlushInterval != time.Minute {
-		t.Fatalf("expected 1m flush interval, got %v", cfg.FlushInterval)
-	}
-	if cfg.FlushMaxBatch != 5000 {
-		t.Fatalf("expected 5000 max batch, got %d", cfg.FlushMaxBatch)
-	}
-	if cfg.BufferMaxRecords != 100000 {
-		t.Fatalf("expected 100000 buffer max records, got %d", cfg.BufferMaxRecords)
-	}
 	if !reflect.DeepEqual(cfg.CORSAllowedOrigins, []string{"*"}) {
 		t.Fatalf("expected default CORSAllowedOrigins [*], got %v", cfg.CORSAllowedOrigins)
-	}
-	if cfg.Retention != 720*time.Hour {
-		t.Fatalf("expected 720h retention, got %v", cfg.Retention)
-	}
-	if cfg.CompactionInterval != 6*time.Hour ||
-		cfg.CompactionMinFiles != 8 ||
-		cfg.CompactionMaxFileSize != 4096 ||
-		cfg.CompactionMaxFiles != 64 {
-		t.Fatalf("unexpected compaction defaults: %+v", cfg)
 	}
 	if cfg.S3.Region != "auto" {
 		t.Fatalf("expected default region auto, got %q", cfg.S3.Region)
 	}
 }
 
-func TestLoadFromEnvCompaction(t *testing.T) {
-	t.Setenv("DUCKPARQ_COMPACTION_INTERVAL", "12h")
-	t.Setenv("DUCKPARQ_COMPACTION_MIN_FILES", "16")
-	t.Setenv("DUCKPARQ_COMPACTION_MAX_FILE_SIZE", "4096")
-	t.Setenv("DUCKPARQ_COMPACTION_MAX_FILES", "32")
-	cfg := LoadFromEnv()
-	if cfg.CompactionInterval != 12*time.Hour ||
-		cfg.CompactionMinFiles != 16 ||
-		cfg.CompactionMaxFileSize != 4096 ||
-		cfg.CompactionMaxFiles != 32 {
-		t.Fatalf("custom compaction config = %+v", cfg)
-	}
-
-	t.Setenv("DUCKPARQ_COMPACTION_INTERVAL", "0")
-	cfg = LoadFromEnv()
-	if cfg.CompactionInterval != 0 {
-		t.Fatalf("disabled compaction interval = %v, want 0", cfg.CompactionInterval)
-	}
-}
-
-func TestLoadFromEnvRetention(t *testing.T) {
-	t.Run("custom positive duration", func(t *testing.T) {
-		t.Setenv("DUCKPARQ_RETENTION", "168h")
-		cfg := LoadFromEnv()
-		if cfg.Retention != 168*time.Hour {
-			t.Fatalf("Retention = %v, want 168h", cfg.Retention)
-		}
-	})
-
-	t.Run("zero disables retention pruning", func(t *testing.T) {
-		for _, raw := range []string{"0", "0s", "0h"} {
-			t.Setenv("DUCKPARQ_RETENTION", raw)
-			cfg := LoadFromEnv()
-			if cfg.Retention != 0 {
-				t.Fatalf("Retention(%q) = %v, want 0", raw, cfg.Retention)
-			}
-		}
-	})
-
-	t.Run("negative or invalid falls back to 720h", func(t *testing.T) {
-		for _, raw := range []string{"-1h", "not-a-duration"} {
-			t.Setenv("DUCKPARQ_RETENTION", raw)
-			cfg := LoadFromEnv()
-			if cfg.Retention != 720*time.Hour {
-				t.Fatalf("Retention(%q) = %v, want 720h", raw, cfg.Retention)
-			}
-		}
-	})
-}
-
-func TestLoadFromEnvDuckLakePathsAndFlushInterval(t *testing.T) {
+func TestLoadFromEnvDuckLakePaths(t *testing.T) {
 	t.Run("derived from custom DUCKPARQ_DB_PATH", func(t *testing.T) {
 		t.Setenv("DUCKPARQ_DB_PATH", "/app/data/duckparq.duckdb")
 		t.Setenv("DUCKPARQ_DUCKLAKE_CATALOG_PATH", "")
@@ -159,12 +79,11 @@ func TestLoadFromEnvDuckLakePathsAndFlushInterval(t *testing.T) {
 		}
 	})
 
-	t.Run("explicit ducklake catalog, data path, extension dir, flush interval", func(t *testing.T) {
+	t.Run("explicit ducklake catalog, data path, extension dir", func(t *testing.T) {
 		t.Setenv("DUCKPARQ_DUCKLAKE_CATALOG_PATH", "/var/lib/duckparq/meta.ducklake")
 		t.Setenv("DUCKPARQ_DUCKLAKE_DATA_PATH", "/mnt/parquet")
 		t.Setenv("DUCKPARQ_DUCKDB_EXTENSION_DIR", "/app/extensions")
 		t.Setenv("DUCKPARQ_DUCKDB_READ_CONCURRENCY", "4")
-		t.Setenv("DUCKPARQ_FLUSH_INTERVAL", "5s")
 		cfg := LoadFromEnv()
 		if cfg.DuckLakeCatalogPath != "/var/lib/duckparq/meta.ducklake" {
 			t.Fatalf("DuckLakeCatalogPath = %q", cfg.DuckLakeCatalogPath)
@@ -178,20 +97,13 @@ func TestLoadFromEnvDuckLakePathsAndFlushInterval(t *testing.T) {
 		if cfg.DuckDBReadConcurrency != 4 {
 			t.Fatalf("DuckDBReadConcurrency = %d, want 4", cfg.DuckDBReadConcurrency)
 		}
-		if cfg.FlushInterval != 5*time.Second {
-			t.Fatalf("FlushInterval = %v, want 5s", cfg.FlushInterval)
-		}
 	})
 }
 
-func TestLoadFromEnvBufferAndCORS(t *testing.T) {
-	t.Setenv("DUCKPARQ_BUFFER_MAX_RECORDS", "25000")
+func TestLoadFromEnvCORS(t *testing.T) {
 	t.Setenv("DUCKPARQ_CORS_ALLOWED_ORIGINS", " https://app.example.com/ , http://localhost:5173, https://app.example.com ")
 
 	cfg := LoadFromEnv()
-	if cfg.BufferMaxRecords != 25000 {
-		t.Fatalf("BufferMaxRecords = %d, want 25000", cfg.BufferMaxRecords)
-	}
 	wantOrigins := []string{"https://app.example.com", "http://localhost:5173"}
 	if !reflect.DeepEqual(cfg.CORSAllowedOrigins, wantOrigins) {
 		t.Fatalf("CORSAllowedOrigins = %v, want %v", cfg.CORSAllowedOrigins, wantOrigins)
@@ -228,13 +140,9 @@ func TestLoadFromEnvAuthConfig(t *testing.T) {
 
 	t.Run("admin password preserves exact non-whitespace string", func(t *testing.T) {
 		t.Setenv("DUCKPARQ_ADMIN_PASSWORD", "  my-secret!  ")
-		t.Setenv("DUCKPARQ_SESSION_TTL", "24h")
 		cfg := LoadFromEnv()
 		if cfg.AdminPassword != "  my-secret!  " {
 			t.Fatalf("expected exact AdminPassword preserved, got %q", cfg.AdminPassword)
-		}
-		if cfg.SessionTTL != 24*time.Hour {
-			t.Fatalf("expected 24h session TTL, got %v", cfg.SessionTTL)
 		}
 	})
 

@@ -10,6 +10,7 @@ import {
   LineChart,
   Loader2,
   LogOut,
+  Settings as SettingsIcon,
   RefreshCw,
   WifiOff,
   X,
@@ -23,6 +24,8 @@ import { Traces } from "./pages/Traces";
 import { Metrics } from "./pages/Metrics";
 import { Logs } from "./pages/Logs";
 import { Connect } from "./pages/Connect";
+import { Settings } from "./pages/Settings";
+import { preloadSettings } from "./lib/settings";
 import { Onboarding } from "./pages/Onboarding";
 import { Login } from "./pages/Login";
 import { type AuthStatus, fetchAuthStatus, logoutAdmin } from "./lib/auth";
@@ -82,6 +85,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "services", label: "Services", icon: Tags },
       { id: "connect", label: "Connect", icon: KeyRound },
+      { id: "settings", label: "Settings", icon: SettingsIcon },
     ],
   },
 ];
@@ -114,6 +118,9 @@ export function App() {
   };
   const { query, select, clear: clearTagQuery } = useTagQuery();
   const tagAxes = useTagAxes(Boolean(auth?.authenticated), tagRevision);
+  useEffect(() => {
+    if (auth?.authenticated) preloadSettings();
+  }, [auth?.authenticated]);
   const requestSeqRef = useRef(0);
 
   useEffect(() => {
@@ -552,6 +559,7 @@ export function App() {
         )}
         {tab === "services" && <Services axes={tagAxes.axes} query={query} revision={tagRevision} refresh={refreshTags} />}
         {tab === "connect" && <Connect />}
+        {tab === "settings" && <Settings />}
       </main>
     </div>
   );

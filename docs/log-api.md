@@ -89,9 +89,9 @@ not expose continuation cursors; use `/api/v1/logs/search` for explorer paging.
 
 ## First-flush timing
 
-The ingest endpoints enqueue quickly and DuckLake receives records on the next
-`DUCKPARQ_FLUSH_INTERVAL` (default `1m`). The Logs explorer's Follow mode polls
-every five seconds; a result is not expected to become visible until the
+The ingest endpoints enqueue quickly and DuckLake receives records on the next flush, set by the `flush_interval` runtime
+setting (default `1m`, **Config → Settings**). The Logs explorer's Follow mode
+polls every five seconds by default (`logs_follow_interval`); a result is not expected to become visible until the
 configured flush completes. Use the effective `start`/`end` shown by the API
 when reproducing or sharing an investigation.
 

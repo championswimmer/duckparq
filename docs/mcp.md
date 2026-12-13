@@ -146,7 +146,7 @@ Ask the agent:
 
 Expected: a status of `ok` with ingest counters, then the services that sent telemetry (empty with
 `"empty": true` if nothing has been ingested, or flushed, yet). Telemetry becomes queryable after the ingest flush
-(`DUCKPARQ_FLUSH_INTERVAL`, default 1 minute). Then try the headline question:
+(the `flush_interval` setting, default 1 minute). Then try the headline question:
 
 > Which checkout errors appeared in the last 30 minutes? Show me one failing trace and the request volume around it.
 
