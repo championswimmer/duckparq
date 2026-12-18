@@ -348,8 +348,10 @@ export function operationLabel(operation: MetricOperation) {
 }
 
 export function displayMetricUnit(metric: MetricMetadata, operation: MetricOperation | "") {
+  if (operation === "throughput" && metric.kind !== "rate") {
+    return metric.unit ? `${metric.unit}/s` : "/s";
+  }
   if (!metric.unit) return "unitless";
-  if (operation === "throughput" && metric.kind !== "rate") return `${metric.unit}/s`;
   return metric.unit;
 }
 

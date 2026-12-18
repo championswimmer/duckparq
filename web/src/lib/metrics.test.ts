@@ -3,8 +3,10 @@ import {
   DEFAULT_METRIC_LOCATION,
   METRIC_URL_KEYS,
   buildMetricDiscoveryURL,
+  displayMetricUnit,
   readMetricLocation,
   writeMetricLocation,
+  type MetricMetadata,
 } from "./metrics";
 
 const window = { start: "2026-12-11T11:00:00.000Z", end: "2026-12-11T12:00:00.000Z" };
@@ -71,5 +73,30 @@ describe("buildMetricDiscoveryURL", () => {
       "http://test",
     );
     expect(url.searchParams.has("q")).toBe(false);
+  });
+});
+
+describe("displayMetricUnit", () => {
+  const baseMetric: MetricMetadata = {
+    kind: "cumulative_counter",
+    type: "sum",
+    name: "dctycoon.player.register.total",
+    unit: "",
+    services: ["api"],
+    last_seen: "2026-12-18T01:50:56.811Z",
+    dimension_keys: [],
+    dimension_values: {},
+    valid_operations: ["cumulative_increase", "throughput"],
+  };
+
+  it("formats throughput of unitless counters as /s and other unitless ops as unitless", () => {
+    expect(displayMetricUnit(baseMetric, "throughput")).toBe("/s");
+    expect(displayMetricUnit(baseMetric, "cumulative_increase")).toBe("unitless");
+    expect(displayMetricUnit({ ...baseMetric, kind: "rate" }, "throughput")).toBe("unitless");
+  });
+
+  it("preserves explicit units and appends /s for non-rate throughput", () => {
+    expect(displayMetricUnit({ ...baseMetric, unit: "request" }, "throughput")).toBe("request/s");
+    expect(displayMetricUnit({ ...baseMetric, kind: "gauge", unit: "ms" }, "gauge_level")).toBe("ms");
   });
 });

@@ -30,6 +30,74 @@ interface TimeSeriesChartProps {
   framed?: boolean;
 }
 
+const COMPACT_UNITS: ReadonlyArray<readonly [threshold: number, divisor: number, suffix: string]> = [
+  [1e12, 1e12, "T"],
+  [1e9, 1e9, "G"],
+  [1e6, 1e6, "M"],
+  [1e4, 1e3, "K"],
+];
+const tickNumberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 });
+
+export function axisUnitSuffix(unit: string): string {
+  const trimmed = unit.trim();
+  if (
+    !trimmed ||
+    trimmed.toLowerCase() === "unitless" ||
+    trimmed === "1" ||
+    trimmed.includes("{") ||
+    trimmed.includes("}") ||
+    trimmed.length > 4
+  ) {
+    return "";
+  }
+  return trimmed;
+}
+
+export function formatYAxisValue(value: number | null, unit: string): string {
+  if (value == null || !Number.isFinite(value)) return "";
+  let formatted: string;
+  if (value === 0) {
+    formatted = "0";
+  } else {
+    const abs = Math.abs(value);
+    const compact = COMPACT_UNITS.find(([threshold]) => abs >= threshold);
+    if (compact) {
+      const [, divisor, suffix] = compact;
+      formatted = `${Number((value / divisor).toFixed(2))}${suffix}`;
+    } else if (abs < 1e-4) {
+      formatted = value.toExponential(1).replace(/\.0+e/, "e");
+    } else {
+      formatted = tickNumberFormat.format(value);
+    }
+  }
+  return `${formatted}${axisUnitSuffix(unit)}`;
+}
+
+export function measureYAxisSize(
+  values: Array<string | number | null> | null,
+  font: string,
+  ctx?: CanvasRenderingContext2D | null,
+  baseSize = 23,
+): number {
+  if (!values || values.length === 0) return 50;
+  let longest = "";
+  for (const value of values) {
+    if (value == null) continue;
+    const text = String(value);
+    if (text.length > longest.length) longest = text;
+  }
+  if (!longest) return 50;
+  let textWidth = longest.length * 7;
+  if (ctx && typeof ctx.measureText === "function") {
+    ctx.save();
+    ctx.font = font;
+    const measured = ctx.measureText(longest).width;
+    ctx.restore();
+    if (measured > 0) textWidth = measured;
+  }
+  return Math.max(50, Math.ceil(baseSize + textWidth));
+}
+
 export function TimeSeriesChart({
   title,
   subtitle,
@@ -71,7 +139,12 @@ export function TimeSeriesChart({
           font: chrome.axisFont,
           grid: { stroke: chrome.gridStroke, width: 1 },
           ticks: { stroke: chrome.tickStroke, width: 1 },
-          values: (_u, vals) => vals.map((v) => `${v}${unit}`),
+          values: (_u, vals) => vals.map((v) => formatYAxisValue(v, unit)),
+          size: (u, vals, axisIdx) => {
+            const axis = u.axes[axisIdx];
+            const baseSize = (axis?.ticks?.size ?? 10) + (axis?.gap ?? 5) + 8;
+            return measureYAxisSize(vals, chrome.axisFont, u.ctx, baseSize);
+          },
         },
       ],
       series: [
