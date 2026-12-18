@@ -266,3 +266,44 @@ func TestDashboardTagResolutionDoesNotNestPoolAcquisition(t *testing.T) {
 		t.Fatalf("tag-group widget deadlocked on one-connection pool: %v", err)
 	}
 }
+
+func TestDashboardWidgetStructuredMetricAndQueryRoundTrip(t *testing.T) {
+	authStore, store := openStore(t, ":memory:")
+	defer authStore.Close()
+	ctx := t.Context()
+	if err := store.registry.Replace(ctx, "api", map[string]string{"env": "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := store.SaveDashboard(ctx, 0, DashboardInput{Name: "Metrics QL"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := store.SaveWidget(ctx, d.ID, 0, WidgetInput{
+		Title: "Throughput",
+		Kind:  "line",
+		Width: "half",
+		Query: aggregate.Spec{
+			Query: `http.requests{tag:env=prod, type=cumulative_counter, unit="request"} | throughput by tag:env`,
+			Range: []byte(`"1h"`),
+		},
+	})
+	if err != nil {
+		t.Fatalf("save query widget: %v", err)
+	}
+	if saved.Query.Operation != "throughput" || saved.Query.Agg != "" || saved.Query.GroupBy != "tag:env" {
+		t.Fatalf("unexpected saved query spec: %+v", saved.Query)
+	}
+	// Saving the returned widget spec again (re-planning) must succeed.
+	updated, err := store.SaveWidget(ctx, 0, saved.ID, WidgetInput{
+		Title: "Throughput v2",
+		Kind:  "line",
+		Width: "half",
+		Query: saved.Query,
+	})
+	if err != nil {
+		t.Fatalf("re-save structured metric widget: %v", err)
+	}
+	if updated.Query.Operation != "throughput" || updated.Query.MetricType != "sum" || updated.Query.AggregationTemporality != "CUMULATIVE" {
+		t.Fatalf("unexpected re-saved query spec: %+v", updated.Query)
+	}
+}

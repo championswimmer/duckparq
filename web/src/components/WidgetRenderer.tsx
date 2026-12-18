@@ -84,7 +84,7 @@ export function WidgetRenderer({ input, range, tags, revision = 0, actions, onSe
         <div className="min-w-0">
           <h2 className="truncate text-sm font-semibold text-dp-heading">{input.title}</h2>
           <p className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-dp-muted">
-            {input.query.signal} · {input.query.agg} · {range}
+            {input.query.signal} · {input.query.operation ?? input.query.agg} · {range}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">{actions}</div>
@@ -105,6 +105,13 @@ export function WidgetRenderer({ input, range, tags, revision = 0, actions, onSe
         <StatWidget result={result as SingleResult} />
       ) : (
         <TableWidget result={result as TopResult} />
+      )}
+      {result && result.notices && result.notices.length > 0 && (
+        <div role="status" className="dp-alert-warn mt-3 space-y-1">
+          {result.notices.map((notice) => (
+            <p key={notice}>{notice}</p>
+          ))}
+        </div>
       )}
     </div>
   );
@@ -149,6 +156,9 @@ function StatWidget({ result }: { result: SingleResult }) {
     <div className="flex flex-1 flex-col items-center justify-center py-6 text-center">
       <p className="font-mono text-4xl font-semibold tracking-tight tabular-nums text-dp-heading">
         {formatNumber(value)}
+        {result.unit && (
+          <span className="ml-1.5 text-sm font-normal text-dp-muted">{result.unit}</span>
+        )}
       </p>
       <p className="mt-2 font-mono text-xs tabular-nums text-dp-secondary">
         {result.delta == null
@@ -170,7 +180,10 @@ function TableWidget({ result }: { result: TopResult }) {
               <span className={`truncate ${row.name === "(untagged)" ? "text-dp-muted" : "text-dp-primary"}`}>
                 {row.name}
               </span>
-              <span className="font-mono tabular-nums text-dp-secondary">{formatNumber(row.value)}</span>
+              <span className="font-mono tabular-nums text-dp-secondary">
+                {formatNumber(row.value)}
+                {result.unit && <span className="ml-1 text-dp-muted">{result.unit}</span>}
+              </span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-[2px] bg-dp-inset">
               <div

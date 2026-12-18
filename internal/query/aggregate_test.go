@@ -333,4 +333,25 @@ func exerciseWidgets(t *testing.T, s3 config.S3Config) {
 			t.Fatalf("%s => %s", tc.path, rec.Body.String())
 		}
 	}
+
+	// Text query language execution via POST /api/v1/query.
+	var qlTop aggregate.Top
+	postWidget(t, api, map[string]any{
+		"query": `requests{tag:role=worker, stream.id="a"} | sum by tag:role`,
+		"range": window,
+		"shape": "top",
+	}, 200, &qlTop)
+	if len(qlTop.Rows) != 1 || qlTop.Rows[0].Name != "worker" || math.Abs(qlTop.Rows[0].Value-17) > 1e-9 {
+		t.Fatalf("QL top query = %+v", qlTop)
+	}
+
+	var qlStruct aggregate.Single
+	postWidget(t, api, map[string]any{
+		"query": `requests{service=api, type=cumulative_counter, unit=""} | cumulative_increase`,
+		"range": window,
+		"shape": "single",
+	}, 200, &qlStruct)
+	if qlStruct.Value == nil || math.Abs(*qlStruct.Value-31) > 1e-9 || qlStruct.Unit != "" {
+		t.Fatalf("QL structured single = %+v (val=%v)", qlStruct, qlStruct.Value)
+	}
 }

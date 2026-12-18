@@ -55,6 +55,191 @@ describe("WidgetEditor", () => {
 
     expect(screen.getByText("Each attribute filter needs both a key and value.")).toBeTruthy();
   });
+
+  it("switches to Query mode, parses tag filters and split by tag, and saves", async () => {
+    const user = userEvent.setup();
+    render(<WidgetEditor {...commonProps} />);
+
+    await user.type(screen.getByLabelText("Title"), "API requests");
+    await user.click(screen.getByRole("tab", { name: /Query/ }));
+
+    const queryBox = screen.getByLabelText("Widget query");
+    await user.click(queryBox);
+    await user.paste('http.requests{tag:env=prod, http.route="/api"} | sum by tag:lang');
+    await user.click(screen.getByRole("button", { name: "Save widget" }));
+
+    expect(commonProps.onSave).toHaveBeenCalledWith({
+      title: "API requests",
+      kind: "line",
+      width: "third",
+      query: {
+        signal: "metrics",
+        name: "http.requests",
+        filters: [{ key: "http.route", eq: "/api" }],
+        agg: "sum",
+        field: "value",
+        group_by: "tag:lang",
+        tags: { env: "prod" },
+        range: "1h",
+        shape: "timeseries",
+      },
+    });
+  });
+
+  it("supports structured metric query words and Builder <-> Query round-trip", async () => {
+    const user = userEvent.setup();
+    render(<WidgetEditor {...commonProps} />);
+
+    await user.type(screen.getByLabelText("Title"), "Throughput");
+    await user.click(screen.getByRole("tab", { name: /Query/ }));
+
+    const queryBox = screen.getByLabelText("Widget query");
+    await user.click(queryBox);
+    await user.paste(
+      'http.requests{type=cumulative_counter, unit="request", tag:env=prod} | throughput by tag:lang',
+    );
+
+    // Round-trip to Builder and back to Query
+    await user.click(screen.getByRole("tab", { name: /Builder/ }));
+    expect((screen.getByLabelText("Name") as HTMLSelectElement).value).toBe("http.requests");
+    expect((screen.getByLabelText("Group by") as HTMLSelectElement).value).toBe("tag:lang");
+    expect((screen.getByLabelText("Metric type") as HTMLSelectElement).value).toBe("cumulative_counter");
+    expect((screen.getByLabelText("Unit") as HTMLInputElement).value).toBe("request");
+
+    await user.click(screen.getByRole("tab", { name: /Query/ }));
+    expect((screen.getByLabelText("Widget query") as HTMLTextAreaElement).value).toBe(
+      "http.requests{tag:env=prod, type=cumulative_counter, unit=request} | throughput by tag:lang",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Save widget" }));
+    expect(commonProps.onSave).toHaveBeenCalledWith({
+      title: "Throughput",
+      kind: "line",
+      width: "third",
+      query: {
+        signal: "metrics",
+        name: "http.requests",
+        filters: [],
+        operation: "throughput",
+        metric_type: "cumulative_counter",
+        unit: "request",
+        group_by: "tag:lang",
+        tags: { env: "prod" },
+        range: "1h",
+        shape: "timeseries",
+      },
+    });
+  });
+
+  it("saves histogram structured operations and reports syntax errors", async () => {
+    const user = userEvent.setup();
+    render(<WidgetEditor {...commonProps} />);
+
+    await user.type(screen.getByLabelText("Title"), "Latency p95");
+    await user.click(screen.getByRole("tab", { name: /Query/ }));
+
+    const queryBox = screen.getByLabelText("Widget query");
+    await user.click(queryBox);
+    await user.paste("http.duration{tag:env=prod");
+    await user.click(screen.getByRole("button", { name: "Save widget" }));
+    expect(commonProps.onSave).not.toHaveBeenCalled();
+    expect(screen.getAllByText(/Unterminated/i).length).toBeGreaterThan(0);
+
+    await user.clear(queryBox);
+    await user.paste(
+      'http.duration{type=histogram, temporality=DELTA, unit="ms"} | histogram_p95 by service',
+    );
+    await user.click(screen.getByRole("button", { name: "Save widget" }));
+
+    expect(commonProps.onSave).toHaveBeenCalledWith({
+      title: "Latency p95",
+      kind: "line",
+      width: "third",
+      query: {
+        signal: "metrics",
+        name: "http.duration",
+        filters: [],
+        operation: "histogram_p95",
+        metric_type: "histogram",
+        aggregation_temporality: "DELTA",
+        unit: "ms",
+        group_by: "service_name",
+        range: "1h",
+        shape: "timeseries",
+      },
+    });
+  });
+
+  it("inserts structured qualifiers from autocomplete using discovered metrics", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes("/metrics/discover")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                metrics: [
+                  {
+                    kind: "cumulative_counter",
+                    type: "sum",
+                    name: "http.requests",
+                    unit: "request",
+                    temporality: "CUMULATIVE",
+                    monotonic: true,
+                    services: ["api"],
+                    last_seen: "2026-12-18T00:00:00Z",
+                    dimension_keys: ["http.method"],
+                    dimension_values: { "http.method": ["GET"] },
+                    valid_operations: ["cumulative_increase", "throughput"],
+                  },
+                ],
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(
+              url.includes("/attributes") ? { attributes: ["http.route"] } : { names: ["http.requests"] },
+            ),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<WidgetEditor {...commonProps} />);
+
+    await user.click(screen.getByRole("tab", { name: /Query/ }));
+    const queryBox = screen.getByLabelText("Widget query");
+    await user.click(queryBox);
+    await user.paste("http.requests | thr");
+
+    const option = await screen.findByRole("option", { name: /throughput/ });
+    await user.click(option);
+    expect((queryBox as HTMLTextAreaElement).value).toBe(
+      "http.requests{type=cumulative_counter, temporality=CUMULATIVE, unit=request} | throughput",
+    );
+  });
+
+  it("rejects by-grouping in Query mode on stat widgets", async () => {
+    const user = userEvent.setup();
+    render(<WidgetEditor {...commonProps} />);
+
+    await user.type(screen.getByLabelText("Title"), "Total requests");
+    await user.selectOptions(screen.getByLabelText("Kind"), "stat");
+    await user.click(screen.getByRole("tab", { name: /Query/ }));
+
+    const queryBox = screen.getByLabelText("Widget query");
+    await user.click(queryBox);
+    await user.paste("http.requests | sum by tag:lang");
+    await user.click(screen.getByRole("button", { name: "Save widget" }));
+
+    expect(screen.getByText("Stat widgets cannot use group by.")).toBeTruthy();
+    expect(commonProps.onSave).not.toHaveBeenCalled();
+  });
 });
 
 describe("buildWidgetInput", () => {

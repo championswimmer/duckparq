@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ type Filter struct {
 }
 
 type Spec struct {
+	Query                  string            `json:"query,omitempty"`
 	Signal                 string            `json:"signal"`
 	Name                   string            `json:"name,omitempty"`
 	Service                string            `json:"service,omitempty"`
@@ -70,6 +72,27 @@ func ValidateSource(signal, name string) error {
 
 func (s Spec) Plan(now time.Time) (Plan, error) {
 	var p Plan
+	if s.Query != "" {
+		if s.Signal != "" || s.Name != "" || s.Service != "" || s.Agg != "" || s.Operation != "" ||
+			s.MetricType != "" || s.Type != "" || s.Unit != nil || s.MetricUnit != nil ||
+			s.AggregationTemporality != "" || s.Temporality != "" || s.Monotonic != nil ||
+			s.Field != "" || s.GroupBy != "" || len(s.Filters) > 0 {
+			return p, errors.New("query cannot be combined with explicit query fields")
+		}
+		parsed, err := ParseQuery(s.Query)
+		if err != nil {
+			return p, err
+		}
+		if len(s.Tags) > 0 || len(parsed.Tags) > 0 {
+			merged := make(map[string]string, len(s.Tags)+len(parsed.Tags))
+			maps.Copy(merged, s.Tags)
+			maps.Copy(merged, parsed.Tags)
+			parsed.Tags = merged
+		}
+		parsed.Range = s.Range
+		parsed.Shape = s.Shape
+		s = parsed
+	}
 	if err := ValidateSource(s.Signal, s.Name); err != nil {
 		return p, err
 	}
@@ -125,29 +148,23 @@ func (s Spec) Plan(now time.Time) (Plan, error) {
 			if metricType != "gauge" {
 				return p, errors.New("gauge_level requires metric_type gauge")
 			}
-			s.Agg = "avg"
 		case "delta_total":
 			metricType, temporality, err = normalizeCounterSelector(metricType, temporality, s.Monotonic, "delta_counter", "DELTA")
 			if err != nil {
 				return p, err
 			}
-			s.Agg = "sum"
 		case "cumulative_increase":
 			metricType, temporality, err = normalizeCounterSelector(metricType, temporality, s.Monotonic, "cumulative_counter", "CUMULATIVE")
 			if err != nil {
 				return p, err
 			}
-			s.Agg = "sum"
 		case "throughput":
-			if metricType == "rate" {
-				metricType = "gauge"
-			} else {
+			if metricType != "rate" {
 				metricType, temporality, err = normalizeCounterSelector(metricType, temporality, s.Monotonic, "", "")
 				if err != nil {
 					return p, err
 				}
 			}
-			s.Agg = "rate"
 		}
 	case "observation_count", "weighted_mean", "histogram_p50", "histogram_p95", "histogram_p99":
 		if s.Signal != "metrics" {
@@ -319,7 +336,7 @@ func normalizeCounterSelector(metricType, temporality string, monotonic *bool, r
 
 func metricKind(metricType, temporality, operation string) string {
 	switch {
-	case operation == "throughput" && metricType == "gauge":
+	case metricType == "rate":
 		return "rate"
 	case metricType == "sum" && temporality == "DELTA":
 		return "delta_counter"

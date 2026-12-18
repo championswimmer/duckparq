@@ -1,3 +1,5 @@
+import type { MetricKind, MetricOperation } from "./metrics";
+
 export type DashboardRange = "1h" | "6h" | "24h" | "7d";
 export type WidgetKind = "line" | "stat" | "table";
 export type WidgetWidth = "third" | "half" | "full";
@@ -33,10 +35,20 @@ export interface QueryFilter {
 }
 
 export interface QuerySpec {
+  query?: string;
   signal: Signal;
   name: string;
+  service?: string;
   filters: QueryFilter[];
-  agg: Aggregation;
+  agg?: Aggregation;
+  operation?: MetricOperation;
+  metric_type?: MetricKind;
+  type?: MetricKind;
+  unit?: string;
+  metric_unit?: string;
+  aggregation_temporality?: "DELTA" | "CUMULATIVE";
+  temporality?: "DELTA" | "CUMULATIVE";
+  monotonic?: boolean;
   field?: "value" | "duration_ms";
   group_by?: string;
   tags?: Record<string, string>;
@@ -66,7 +78,13 @@ export interface WidgetForm {
   width: WidgetWidth;
   signal: Signal;
   name: string;
+  service?: string;
   agg: Aggregation;
+  operation?: MetricOperation | "";
+  metricType?: MetricKind | "";
+  unit?: string | null;
+  temporality?: "" | "DELTA" | "CUMULATIVE";
+  monotonic?: "" | "true" | "false";
   groupBy: string;
   filters: QueryFilter[];
   tags: Record<string, string>;
@@ -76,17 +94,23 @@ export interface TimeseriesResult {
   timestamps: number[];
   series: Array<{ name: string; values: Array<number | null> }>;
   truncated: boolean;
+  unit?: string;
+  notices?: string[];
 }
 
 export interface TopResult {
   rows: Array<{ name: string; value: number }>;
   truncated: boolean;
+  unit?: string;
+  notices?: string[];
 }
 
 export interface SingleResult {
   value: number | null;
   previous: number | null;
   delta: number | null;
+  unit?: string;
+  notices?: string[];
 }
 
 export type QueryResult = TimeseriesResult | TopResult | SingleResult;
@@ -115,16 +139,26 @@ export function mergeTags(
 }
 
 export function widgetFormFrom(widget?: Widget): WidgetForm {
+  const query = widget?.query;
+  const rawType = query?.metric_type ?? query?.type ?? "";
+  const rawTemporality = query?.aggregation_temporality ?? query?.temporality ?? "";
+  const rawUnit = query?.unit !== undefined ? query.unit : query?.metric_unit;
   return {
     title: widget?.title ?? "",
     kind: widget?.kind ?? "line",
     width: widget?.width ?? "third",
-    signal: widget?.query.signal ?? "metrics",
-    name: widget?.query.name ?? "",
-    agg: widget?.query.agg ?? "avg",
-    groupBy: widget?.query.group_by ?? "",
-    filters: widget?.query.filters ?? [{ key: "", eq: "" }],
-    tags: widget?.query.tags ?? {},
+    signal: query?.signal ?? "metrics",
+    name: query?.name ?? "",
+    service: query?.service ?? "",
+    agg: query?.agg ?? "avg",
+    operation: query?.operation ?? "",
+    metricType: rawType,
+    unit: rawUnit !== undefined ? rawUnit : null,
+    temporality: rawTemporality,
+    monotonic: query?.monotonic === undefined ? "" : query.monotonic ? "true" : "false",
+    groupBy: query?.group_by ?? "",
+    filters: query?.filters ?? [{ key: "", eq: "" }],
+    tags: query?.tags ?? {},
   };
 }
 
@@ -139,6 +173,92 @@ export function validateWidgetForm(form: WidgetForm): string[] {
   if (form.filters.filter((filter) => filter.key.trim()).length > 3) {
     errors.push("Use at most three attribute filters.");
   }
+  const operation = form.operation ?? "";
+  if (operation) {
+    if (form.signal !== "metrics") {
+      errors.push("Structured metric operations require the metrics signal.");
+    }
+    const metricType = form.metricType ?? "";
+    const temporality = form.temporality ?? "";
+    const unit = form.unit ?? null;
+    if (!metricType) errors.push("Metric operations require metric_type.");
+    if (unit === null) errors.push('Metric operations require unit (use "" for unitless).');
+    switch (operation) {
+      case "gauge_level":
+        if (metricType && metricType !== "gauge") {
+          errors.push("gauge_level requires metric_type gauge.");
+        }
+        break;
+      case "delta_total":
+        if (
+          metricType &&
+          metricType !== "delta_counter" &&
+          !(metricType === "sum" && (!temporality || temporality === "DELTA"))
+        ) {
+          errors.push("delta_total requires delta_counter or sum with DELTA temporality.");
+        }
+        if (metricType === "delta_counter" && temporality && temporality !== "DELTA") {
+          errors.push("delta_counter requires DELTA temporality.");
+        }
+        if (form.monotonic === "false") {
+          errors.push("delta_total requires monotonic events.");
+        }
+        break;
+      case "cumulative_increase":
+        if (
+          metricType &&
+          metricType !== "cumulative_counter" &&
+          !(metricType === "sum" && (!temporality || temporality === "CUMULATIVE"))
+        ) {
+          errors.push("cumulative_increase requires cumulative_counter or sum with CUMULATIVE temporality.");
+        }
+        if (metricType === "cumulative_counter" && temporality && temporality !== "CUMULATIVE") {
+          errors.push("cumulative_counter requires CUMULATIVE temporality.");
+        }
+        if (form.monotonic === "false") {
+          errors.push("cumulative_increase requires monotonic events.");
+        }
+        break;
+      case "throughput":
+        if (metricType) {
+          if (metricType === "rate") {
+            // Valid Datadog rate
+          } else if (metricType === "delta_counter") {
+            if (temporality && temporality !== "DELTA") {
+              errors.push("delta_counter requires DELTA temporality.");
+            }
+          } else if (metricType === "cumulative_counter") {
+            if (temporality && temporality !== "CUMULATIVE") {
+              errors.push("cumulative_counter requires CUMULATIVE temporality.");
+            }
+          } else if (metricType === "sum") {
+            if (!temporality) errors.push("throughput sum requires temporality.");
+          } else {
+            errors.push("throughput requires a counter or rate metric.");
+          }
+          if (metricType !== "rate" && form.monotonic === "false") {
+            errors.push("throughput requires monotonic events.");
+          }
+        }
+        break;
+      case "observation_count":
+      case "weighted_mean":
+      case "histogram_p50":
+      case "histogram_p95":
+      case "histogram_p99":
+        if (metricType === "histogram" || metricType === "exponential_histogram") {
+          if (temporality !== "DELTA" && temporality !== "CUMULATIVE") {
+            errors.push("Distribution operations require DELTA or CUMULATIVE temporality.");
+          }
+        } else if (metricType === "summary") {
+          if (temporality) errors.push("Summary operations do not accept temporality.");
+        } else if (metricType) {
+          errors.push("Distribution operations require histogram, exponential_histogram, or summary.");
+        }
+        break;
+    }
+    return errors;
+  }
   if (form.signal === "metrics" && form.agg.match(/^p\d+$/)) {
     errors.push("Metric percentiles are not supported.");
   }
@@ -150,6 +270,30 @@ export function validateWidgetForm(form: WidgetForm): string[] {
 
 export function buildWidgetInput(form: WidgetForm, range: DashboardRange): WidgetInput {
   const filters = form.filters.filter((filter) => filter.key.trim() && filter.eq.trim());
+  const operation = form.signal === "metrics" ? form.operation ?? "" : "";
+  const service = form.signal === "metrics" ? form.service?.trim() ?? "" : "";
+  if (operation) {
+    return {
+      title: form.title.trim(),
+      kind: form.kind,
+      width: form.width,
+      query: {
+        signal: form.signal,
+        name: form.name.trim(),
+        ...(service ? { service } : {}),
+        filters,
+        operation,
+        ...(form.metricType ? { metric_type: form.metricType } : {}),
+        unit: form.unit ?? "",
+        ...(form.temporality ? { aggregation_temporality: form.temporality } : {}),
+        ...(form.monotonic ? { monotonic: form.monotonic === "true" } : {}),
+        ...(form.groupBy.trim() ? { group_by: form.groupBy.trim() } : {}),
+        ...(Object.keys(form.tags).length ? { tags: form.tags } : {}),
+        range,
+        shape: shapes[form.kind],
+      },
+    };
+  }
   return {
     title: form.title.trim(),
     kind: form.kind,
@@ -157,6 +301,7 @@ export function buildWidgetInput(form: WidgetForm, range: DashboardRange): Widge
     query: {
       signal: form.signal,
       name: form.name.trim(),
+      ...(service ? { service } : {}),
       filters,
       agg: form.agg,
       ...(form.signal === "metrics" ? { field: "value" as const } : {}),

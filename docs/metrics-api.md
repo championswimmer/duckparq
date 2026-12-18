@@ -328,3 +328,49 @@ Unavailable weighted means and percentiles remain `null` and add an actionable
 top-level `notices` array to the existing `single`, `timeseries`, or `top`
 response shape. The existing 100,000 input-row bound, ten-series/row ranking,
 and approximately ten-second query timeout and cancellation behavior apply.
+
+## Widget query language
+
+`POST /api/v1/query` and saved dashboard widgets also accept a RailQL-style
+pipeline string via `"query"` (which compiles into the structured query spec):
+
+```text
+[signal] <name>[{<filters>}] [| <verb> [by <group>]]
+```
+
+- **Signal prefix** (optional, defaults to `metrics`): `metric`/`metrics`,
+  `span`/`spans`, or `log`/`logs`.
+- **Filters (`{...}`)**: comma- or whitespace-separated `key=value` predicates
+  (quote names or values containing spaces or punctuation; use `""` for an empty
+  unit):
+  - `tag:<axis>=<value>` pins a global service tag axis (for example `tag:env=prod`).
+  - `service=<name>` filters by service name.
+  - `type=<kind>`, `unit=<unit>`, `temporality=DELTA|CUMULATIVE`, and
+    `monotonic=true|false` supply metric shape qualifiers for structured
+    operations.
+  - Any other `key=value` filters on an attribute (prefix with `attr:` if the
+    attribute key matches a reserved keyword such as `attr:service=custom`).
+- **Verbs (`| <verb>`)**:
+  - Standard aggregations: `avg`, `sum`, `min`, `max`, `count`, `rate`, plus
+    `p50`/`p95`/`p99` on spans (on metrics, `p50`/`p95`/`p99` map to
+    `histogram_p50`/`histogram_p95`/`histogram_p99`).
+  - Structured metric operations: `gauge_level`, `delta_total`,
+    `cumulative_increase`, `throughput`, `observation_count`, `weighted_mean`,
+    `histogram_p50`, `histogram_p95`, `histogram_p99`.
+- **Grouping (`by <group>`)**: group by `service` (or `service_name`),
+  `tag:<axis>`, or any attribute key.
+
+Example `POST /api/v1/query` payload using `"query"`:
+
+```json
+{
+  "query": "http.requests{tag:env=prod, type=cumulative_counter, unit=\"request\"} | throughput by tag:region",
+  "range": "1h",
+  "shape": "timeseries"
+}
+```
+
+`"query"` cannot be combined with explicit structural fields (`signal`, `name`,
+`agg`, `operation`, `filters`, `group_by`, `service`, `metric_type`, `unit`,
+`temporality`, `monotonic`). Any `tags` object supplied alongside `"query"` is
+merged underneath `tag:<axis>=<value>` pins in the query string.

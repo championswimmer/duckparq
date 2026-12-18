@@ -182,4 +182,41 @@ describe("WidgetRenderer service diagnostics", () => {
     await act(async () => serviceResolvers[1](jsonResponse({ serviceDetails: [] })));
     expect(await screen.findByText("No services match these tags")).toBeTruthy();
   });
+
+  it("displays structured operation subtitle, unit, and notices", async () => {
+    vi.stubGlobal("fetch", vi.fn(() =>
+      Promise.resolve(
+        jsonResponse({
+          value: 42.5,
+          previous: 40,
+          delta: 2.5,
+          unit: "ms",
+          notices: ["Estimated from explicit bins"],
+        }),
+      ),
+    ));
+
+    const structuredInput: WidgetInput = {
+      title: "Latency p95",
+      kind: "stat",
+      width: "third",
+      query: {
+        signal: "metrics",
+        name: "http.duration",
+        filters: [],
+        operation: "histogram_p95",
+        metric_type: "histogram",
+        aggregation_temporality: "DELTA",
+        unit: "ms",
+        range: "1h",
+        shape: "single",
+      },
+    };
+
+    render(<WidgetRenderer input={structuredInput} range="1h" tags={{}} onServices={vi.fn()} />);
+
+    expect(await screen.findByText("metrics · histogram_p95 · 1h")).toBeTruthy();
+    expect(screen.getByText("ms")).toBeTruthy();
+    expect(screen.getByText("Estimated from explicit bins")).toBeTruthy();
+  });
 });

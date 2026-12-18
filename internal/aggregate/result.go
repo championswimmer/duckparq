@@ -96,7 +96,7 @@ func (p Plan) ResultUnit() string {
 func (p Plan) Result(buckets []Bucket, truncated bool) any {
 	duration := p.End.Sub(p.Start)
 	value := func(b Bucket) float64 {
-		if p.Agg != "rate" || p.MetricKind == "rate" {
+		if (p.Agg != "rate" && p.Operation != "throughput") || p.MetricKind == "rate" {
 			return b.Value
 		}
 		width := duration
