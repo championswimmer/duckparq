@@ -32,6 +32,7 @@ import {
 } from "../lib/metrics";
 import { highlightRanges, rankMetrics, searchTokens } from "../lib/metricSearch";
 import { fetchServices, type ServiceDetail } from "../lib/tags";
+import { formatRelativeTime } from "../lib/timeRange";
 
 const fieldClass = "dp-input min-w-0";
 const secondaryButton = "dp-btn-secondary";
@@ -65,6 +66,11 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
   const [queryError, setQueryError] = useState<MetricRequestError | null>(null);
   const [revision, setRevision] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
   const searchRef = useRef(location.search);
   const searchTimer = useRef<number | null>(null);
   const latest = useRef({ location, onLocationChange });
@@ -434,8 +440,11 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
                       <span>{metric.unit || "unitless"}</span>
                     </span>
                     <span className="mt-2 block truncate text-[11px] text-dp-muted">
-                      Last seen {formatTimestamp(metric.last_seen)} · {metric.services.length} service
-                      {metric.services.length === 1 ? "" : "s"}
+                      Last seen{" "}
+                      <time dateTime={metric.last_seen} title={formatTimestamp(metric.last_seen)}>
+                        {formatRelativeTime(metric.last_seen, now)}
+                      </time>{" "}
+                      · {metric.services.length} service{metric.services.length === 1 ? "" : "s"}
                     </span>
                     <span className="mt-1.5 block truncate text-[10px] text-dp-accent-ink">
                       {metric.valid_operations.map(operationLabel).join(" · ")}
@@ -472,6 +481,7 @@ export function Metrics({ location, tagQuery, onLocationChange, onConnect }: Pro
               <MetricConfiguration
                 metric={selectedMetric}
                 location={location}
+                now={now}
                 onChange={onLocationChange}
               />
               <QueryPanel
@@ -511,10 +521,12 @@ function HighlightedName({ name, tokens }: { name: string; tokens: string[] }) {
 function MetricConfiguration({
   metric,
   location,
+  now,
   onChange,
 }: {
   metric: MetricMetadata;
   location: MetricLocation;
+  now: number;
   onChange: (location: MetricLocation) => void;
 }) {
   function changeFilter(index: number, filter: MetricDimensionFilter) {
@@ -536,7 +548,10 @@ function MetricConfiguration({
           </p>
         </div>
         <span className="font-mono text-[10px] tabular-nums text-dp-muted">
-          {formatTimestamp(metric.last_seen)}
+          Last seen{" "}
+          <time dateTime={metric.last_seen} title={formatTimestamp(metric.last_seen)}>
+            {formatRelativeTime(metric.last_seen, now)}
+          </time>
         </span>
       </div>
 

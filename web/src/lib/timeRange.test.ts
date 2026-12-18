@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_LOG_LOCATION, buildLogSearchURL, logLocationError, readLogLocation, writeLogLocation } from "./logs";
 import {
   TIME_RANGE_PRESETS,
+  formatRelativeTime,
   formatUTCTimestamp,
   parseUTCInputValue,
   validateCustomRange,
@@ -107,5 +108,38 @@ describe("custom range validation", () => {
   it("formats UTC timestamps for display", () => {
     expect(formatUTCTimestamp("2026-12-11T23:30:00Z")).toBe("2026-12-11 23:30:00");
     expect(formatUTCTimestamp("2026-12-11T23:30:00.250Z")).toBe("2026-12-11 23:30:00.250");
+  });
+});
+
+describe("formatRelativeTime", () => {
+  const ref = Date.parse("2026-12-11T12:00:00.000Z");
+  const isoAgo = (ms: number) => new Date(ref - ms).toISOString();
+
+  it("formats seconds, minutes, hours, days, months, and years", () => {
+    expect(formatRelativeTime(isoAgo(0), ref)).toBe("just now");
+    expect(formatRelativeTime(isoAgo(4_000), ref)).toBe("just now");
+    expect(formatRelativeTime(isoAgo(-30_000), ref)).toBe("just now");
+    expect(formatRelativeTime(isoAgo(5_000), ref)).toBe("5s ago");
+    expect(formatRelativeTime(isoAgo(45_000), ref)).toBe("45s ago");
+    expect(formatRelativeTime(isoAgo(MIN), ref)).toBe("1min ago");
+    expect(formatRelativeTime(isoAgo(5 * MIN), ref)).toBe("5min ago");
+    expect(formatRelativeTime(isoAgo(59 * MIN), ref)).toBe("59min ago");
+    expect(formatRelativeTime(isoAgo(HOUR), ref)).toBe("1hr ago");
+    expect(formatRelativeTime(isoAgo(4 * HOUR), ref)).toBe("4hrs ago");
+    expect(formatRelativeTime(isoAgo(23 * HOUR), ref)).toBe("23hrs ago");
+    expect(formatRelativeTime(isoAgo(DAY), ref)).toBe("1 day ago");
+    expect(formatRelativeTime(isoAgo(7 * DAY), ref)).toBe("7 days ago");
+    expect(formatRelativeTime(isoAgo(29 * DAY), ref)).toBe("29 days ago");
+    expect(formatRelativeTime(isoAgo(30 * DAY), ref)).toBe("1mo ago");
+    expect(formatRelativeTime(isoAgo(180 * DAY), ref)).toBe("6mos ago");
+    expect(formatRelativeTime(isoAgo(330 * DAY), ref)).toBe("11mos ago");
+    expect(formatRelativeTime(isoAgo(360 * DAY), ref)).toBe("1yr ago");
+    expect(formatRelativeTime(isoAgo(365 * DAY), ref)).toBe("1yr ago");
+    expect(formatRelativeTime(isoAgo(730 * DAY), ref)).toBe("2yrs ago");
+  });
+
+  it("falls back to UTC ISO for timestamps more than a minute in the future and passes invalid values through", () => {
+    expect(formatRelativeTime("2026-12-11T12:05:00.000Z", ref)).toBe("2026-12-11T12:05:00Z");
+    expect(formatRelativeTime("not-a-timestamp", ref)).toBe("not-a-timestamp");
   });
 });

@@ -572,4 +572,46 @@ describe("Metrics", () => {
     expect(within(table).getByText("No point")).toBeTruthy();
     expect(within(table).getByText("api (request/s)")).toBeTruthy();
   });
+
+  it("shows human-readable relative last-seen times with exact UTC timestamps in tooltips", async () => {
+    const fourHoursAgo: MetricMetadata = {
+      ...latency,
+      name: "worker.jobs.duration",
+      last_seen: "2026-12-11T08:00:00.000Z",
+    };
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/metrics/discover")) {
+        return Promise.resolve(jsonResponse({ metrics: [queue, fourHoursAgo] }));
+      }
+      if (url.includes("/api/v1/services")) return Promise.resolve(jsonResponse(serviceResponse()));
+      return Promise.resolve(jsonResponse({ timestamps: [], series: [], truncated: false, notices: [] }));
+    });
+
+    const spy = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-11T12:00:00.000Z"));
+    try {
+      const user = userEvent.setup();
+      render(<Harness />);
+
+      const queueButton = await screen.findByRole("button", { name: /queue\.depth/ });
+      expect(queueButton.textContent).toContain("Last seen 1min ago · 1 service");
+      const queueTime = within(queueButton).getByText("1min ago");
+      expect(queueTime.tagName).toBe("TIME");
+      expect(queueTime.getAttribute("dateTime")).toBe("2026-12-11T11:59:00.000Z");
+      expect(queueTime.getAttribute("title")).toBe("2026-12-11T11:59:00Z");
+
+      const fourHourButton = screen.getByRole("button", { name: /worker\.jobs\.duration/ });
+      expect(fourHourButton.textContent).toContain("4hrs ago");
+
+      await user.click(queueButton);
+      const configHeading = await screen.findByRole("heading", { name: "queue.depth" });
+      const configHeader = configHeading.closest("div")?.parentElement as HTMLElement;
+      expect(configHeader.textContent).toContain("Last seen 1min ago");
+      const configTime = within(configHeader).getByText("1min ago");
+      expect(configTime.getAttribute("dateTime")).toBe("2026-12-11T11:59:00.000Z");
+      expect(configTime.getAttribute("title")).toBe("2026-12-11T11:59:00Z");
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

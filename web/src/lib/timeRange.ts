@@ -79,6 +79,33 @@ export function formatUTCTimestamp(iso: string): string {
   return text.endsWith(".000") ? text.slice(0, -4) : text;
 }
 
+/** Human-readable relative elapsed time (e.g. `1min ago`, `4hrs ago`). */
+export function formatRelativeTime(iso: string, now = Date.now()): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return iso;
+  const diffMs = now - ms;
+  if (diffMs <= -MINUTE_MS) {
+    return new Date(ms).toISOString().replace(".000Z", "Z");
+  }
+  if (diffMs < 5_000) return "just now";
+  if (diffMs < MINUTE_MS) return `${Math.floor(diffMs / 1000)}s ago`;
+  if (diffMs < HOUR_MS) return `${Math.floor(diffMs / MINUTE_MS)}min ago`;
+  if (diffMs < DAY_MS) {
+    const hours = Math.floor(diffMs / HOUR_MS);
+    return `${hours === 1 ? "1hr" : `${hours}hrs`} ago`;
+  }
+  const days = Math.floor(diffMs / DAY_MS);
+  if (days < 30) {
+    return `${days === 1 ? "1 day" : `${days} days`} ago`;
+  }
+  const months = Math.floor(days / 30);
+  if (months < 12) {
+    return `${months === 1 ? "1mo" : `${months}mos`} ago`;
+  }
+  const years = Math.max(1, Math.floor(days / 365));
+  return `${years === 1 ? "1yr" : `${years}yrs`} ago`;
+}
+
 export interface CustomRangeErrors {
   from?: string;
   to?: string;
