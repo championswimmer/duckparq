@@ -3,6 +3,8 @@ import type { MetricMetadata } from "./metrics";
 import {
   applyParsedQueryToForm,
   applyQueryCompletion,
+  detectQueryContextForFetch,
+  detectQuerySignal,
   formatWidgetQuery,
   getQueryCompletions,
   parseWidgetQuery,
@@ -226,5 +228,72 @@ describe("tokenizeWidgetQuery & getQueryCompletions", () => {
 
     const grpComp = getQueryCompletions("http.requests | throughput by tag:", 34, ctx);
     expect(grpComp.items.map((i) => i.label)).toEqual(["tag:env", "tag:region"]);
+  });
+
+  it("autocompletes after metric prefix, multi-word fuzzy search, and exact metric space", () => {
+    const ctx = {
+      discoveredMetrics: sampleMetrics,
+      names: ["http.requests", "http.server.duration", "system.cpu.utilization"],
+      attributes: ["http.route"],
+      axes: { env: ["prod"], region: ["us-east"] },
+      widgetKind: "line" as const,
+    };
+
+    const afterMetricSpace = getQueryCompletions("metric ", 7, ctx);
+    expect(afterMetricSpace.items.map((i) => i.label)).toEqual([
+      "http.requests",
+      "http.server.duration",
+      "system.cpu.utilization",
+    ]);
+
+    const partial = getQueryCompletions("metric req", 10, ctx);
+    expect(partial.items.map((i) => i.label)).toEqual(["http.requests"]);
+    const appliedPartial = applyQueryCompletion(
+      "metric req",
+      partial.replaceStart,
+      partial.replaceEnd,
+      partial.items[0],
+    );
+    expect(appliedPartial.text).toBe("metric http.requests");
+
+    const multiWord = getQueryCompletions("metric http dur", 15, ctx);
+    expect(multiWord.items.map((i) => i.label)).toEqual(["http.server.duration"]);
+    const appliedMulti = applyQueryCompletion(
+      "metric http dur",
+      multiWord.replaceStart,
+      multiWord.replaceEnd,
+      multiWord.items[0],
+    );
+    expect(appliedMulti.text).toBe("metric http.server.duration");
+
+    const afterExactMetric = getQueryCompletions("metric http.requests ", 21, ctx);
+    expect(afterExactMetric.items.map((i) => i.label)).toEqual(["{", "|"]);
+
+    const spansComp = getQueryCompletions("spans ", 6, {
+      ...ctx,
+      names: ["POST /checkout", "GET /health"],
+    });
+    expect(spansComp.items.map((i) => i.label)).toEqual([
+      "GET /health",
+      "POST /checkout",
+    ]);
+  });
+
+  it("detects signal and fetch context while typing", () => {
+    expect(detectQuerySignal("metric ")).toBe("metrics");
+    expect(detectQuerySignal("spans ")).toBe("spans");
+    expect(detectQuerySignal("logs error")).toBe("logs");
+    expect(detectQuerySignal("http.requests")).toBe("metrics");
+
+    expect(detectQueryContextForFetch("metric http req", 15)).toEqual({
+      signal: "metrics",
+      nameSearch: "http req",
+      activeName: "",
+    });
+    expect(detectQueryContextForFetch("metric http.requests{tag:", 25)).toEqual({
+      signal: "metrics",
+      nameSearch: "",
+      activeName: "http.requests",
+    });
   });
 });

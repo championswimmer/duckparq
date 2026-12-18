@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Code2, Plus, Save, SlidersHorizontal, Trash2, X } from "lucide-react";
 import {
   type Aggregation,
@@ -17,16 +17,19 @@ import {
   widgetFormFrom,
 } from "../lib/dashboards";
 import {
+  metricIdentity,
   metricWindow,
   operationLabel,
   type MetricKind,
   type MetricMetadata,
   type MetricOperation,
+  type MetricRange,
 } from "../lib/metrics";
 import {
   STRUCTURED_OPERATIONS,
   applyParsedQueryToForm,
   applyResolvedMetricToParsed,
+  detectQueryContextForFetch,
   formatWidgetQuery,
   parseWidgetQuery,
   resolveStructuredMetric,
@@ -98,6 +101,57 @@ function resolveQueryTextToForm(
   return { form: nextForm, errors: [] };
 }
 
+function discoveryWindows(range: DashboardRange): MetricRange[] {
+  const order: MetricRange[] = ["7d", "24h", "6h", "1h", "15m"];
+  const start = order.indexOf(range);
+  return (start >= 0 ? order.slice(start) : ["24h", "6h", "1h", "15m"]) as MetricRange[];
+}
+
+async function fetchDiscoverWithFallback(
+  range: DashboardRange,
+  formTags: Record<string, string>,
+  searchQuery: string,
+  signal: AbortSignal,
+): Promise<MetricMetadata[]> {
+  const windows = discoveryWindows(range);
+  const runWindow = async (win: MetricRange) => {
+    const { start, end } = metricWindow(win);
+    const params = queryTags(formTags);
+    params.set("start", start);
+    params.set("end", end);
+    params.set("limit", "100");
+    if (searchQuery) params.set("q", searchQuery);
+    const response = await fetch(`/api/v1/metrics/discover?${params}`, {
+      credentials: "same-origin",
+      signal,
+    });
+    if (response.status === 422) {
+      return { retry: true, metrics: [] as MetricMetadata[] };
+    }
+    if (!response.ok) {
+      return { retry: false, metrics: [] as MetricMetadata[] };
+    }
+    const page = (await response.json()) as { metrics?: MetricMetadata[] } | null;
+    return {
+      retry: false,
+      metrics: Array.isArray(page?.metrics) ? page.metrics : [],
+    };
+  };
+
+  let collected: MetricMetadata[] = [];
+  for (const win of windows) {
+    const res = await runWindow(win);
+    if (res.retry) continue;
+    collected = res.metrics;
+    break;
+  }
+  if (range === "1h" && collected.length === 0 && !searchQuery) {
+    const broader = await runWindow("24h");
+    if (!broader.retry) collected = broader.metrics;
+  }
+  return collected;
+}
+
 export function WidgetEditor({
   widget,
   axes,
@@ -111,68 +165,101 @@ export function WidgetEditor({
   const [form, setForm] = useState(() => widgetFormFrom(widget));
   const [mode, setMode] = useState<"builder" | "query">("builder");
   const [queryText, setQueryText] = useState(() => formatWidgetQuery(widgetFormFrom(widget)));
+  const [queryCursor, setQueryCursor] = useState(queryText.length);
+  const [focusQueryEditor, setFocusQueryEditor] = useState(false);
   const [debouncedQueryText, setDebouncedQueryText] = useState(queryText);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [names, setNames] = useState<string[]>([]);
   const [attributes, setAttributes] = useState<string[]>([]);
   const [discoveredMetrics, setDiscoveredMetrics] = useState<MetricMetadata[]>([]);
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+  const lastDiscoverTagsRef = useRef("");
 
   const formTags = useMemo(() => mergeTags(dashboardTags, headerTags, form.tags), [
     dashboardTags,
     headerTags,
     form.tags,
   ]);
+  const formTagsKey = JSON.stringify(formTags);
   const axesWithSaved = Array.from(new Set([...Object.keys(axes), ...Object.keys(form.tags)])).sort();
+
+  const queryFetchCtx = useMemo(
+    () => detectQueryContextForFetch(queryText, queryCursor),
+    [queryText, queryCursor],
+  );
+  const activeSignal: Signal = mode === "query" ? queryFetchCtx.signal : form.signal;
+  const activeName = mode === "query" ? queryFetchCtx.activeName || form.name : form.name;
+
+  useEffect(() => {
+    if (mode !== "query" || activeSignal !== "metrics") {
+      setDebouncedSearch("");
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedSearch(queryFetchCtx.nameSearch), 150);
+    return () => window.clearTimeout(timer);
+  }, [mode, activeSignal, queryFetchCtx.nameSearch]);
 
   useEffect(() => {
     const controller = new AbortController();
     setNames([]);
-    queryNames(form.signal, formTags, controller.signal)
+    setSuggestionsLoading(true);
+    queryNames(activeSignal, formTags, controller.signal)
       .then((items) => {
         if (!controller.signal.aborted) setNames(items);
       })
       .catch(() => {
         if (!controller.signal.aborted) setNames([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && activeSignal !== "metrics") {
+          setSuggestionsLoading(false);
+        }
       });
     return () => controller.abort();
-  }, [form.signal, JSON.stringify(formTags)]);
+  }, [activeSignal, formTagsKey]);
 
   useEffect(() => {
-    if (form.signal !== "metrics") {
+    if (activeSignal !== "metrics") {
       setDiscoveredMetrics([]);
       return;
     }
     const controller = new AbortController();
-    const { start, end } = metricWindow("7d");
-    const params = queryTags(formTags);
-    params.set("start", start);
-    params.set("end", end);
-    params.set("limit", "100");
-    fetch(`/api/v1/metrics/discover?${params}`, {
-      credentials: "same-origin",
-      signal: controller.signal,
-    })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((page: { metrics?: MetricMetadata[] } | null) => {
-        if (!controller.signal.aborted) {
-          setDiscoveredMetrics(Array.isArray(page?.metrics) ? page.metrics : []);
-        }
+    const tagsChanged = lastDiscoverTagsRef.current !== formTagsKey;
+    lastDiscoverTagsRef.current = formTagsKey;
+    if (tagsChanged) {
+      setDiscoveredMetrics([]);
+    }
+    setSuggestionsLoading(true);
+    fetchDiscoverWithFallback(range, formTags, debouncedSearch, controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return;
+        setDiscoveredMetrics((previous) => {
+          if (tagsChanged || !debouncedSearch) return items;
+          const byId = new Map<string, MetricMetadata>();
+          for (const item of previous) byId.set(metricIdentity(item), item);
+          for (const item of items) byId.set(metricIdentity(item), item);
+          return Array.from(byId.values());
+        });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setDiscoveredMetrics([]);
+        if (!controller.signal.aborted && tagsChanged) setDiscoveredMetrics([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSuggestionsLoading(false);
       });
     return () => controller.abort();
-  }, [form.signal, JSON.stringify(formTags)]);
+  }, [activeSignal, range, formTagsKey, debouncedSearch]);
 
   useEffect(() => {
-    if (!form.name) {
+    if (!activeName) {
       setAttributes([]);
       return;
     }
     const controller = new AbortController();
-    queryAttributes(form.signal, form.name, formTags, controller.signal)
+    queryAttributes(activeSignal, activeName, formTags, controller.signal)
       .then((items) => {
         if (!controller.signal.aborted) setAttributes(items);
       })
@@ -180,7 +267,7 @@ export function WidgetEditor({
         if (!controller.signal.aborted) setAttributes([]);
       });
     return () => controller.abort();
-  }, [form.signal, form.name, JSON.stringify(formTags)]);
+  }, [activeSignal, activeName, formTagsKey]);
 
   useEffect(() => {
     if (mode !== "query") return;
@@ -201,12 +288,15 @@ export function WidgetEditor({
   function switchToQuery() {
     const formatted = formatWidgetQuery(form);
     setQueryText(formatted);
+    setQueryCursor(formatted.length);
     setDebouncedQueryText(formatted);
+    setFocusQueryEditor(true);
     setErrors([]);
     setMode("query");
   }
 
   function switchToBuilder() {
+    setFocusQueryEditor(false);
     if (!queryText.trim()) {
       setErrors([]);
       setMode("builder");
@@ -346,7 +436,7 @@ export function WidgetEditor({
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-dp-canvas/95 p-3 sm:p-6">
-      <form onSubmit={submit} className="dp-modal-card mx-auto grid max-w-6xl overflow-hidden lg:grid-cols-[minmax(0,1fr)_minmax(340px,0.85fr)]">
+      <form onSubmit={submit} className="dp-modal-card mx-auto grid max-w-6xl overflow-visible lg:grid-cols-[minmax(0,1fr)_minmax(340px,0.85fr)]">
         <section className="min-w-0 p-4 sm:p-6">
           <div className="flex items-start justify-between gap-4 border-b border-dp-subtle pb-4">
             <div>
@@ -430,12 +520,15 @@ export function WidgetEditor({
                 <QueryCodeEditor
                   value={queryText}
                   onChange={handleQueryTextChange}
+                  onCursorChange={setQueryCursor}
                   onSubmit={() => void submitForm()}
                   discoveredMetrics={discoveredMetrics}
                   names={names}
                   attributes={attributes}
                   axes={axes}
                   widgetKind={form.kind}
+                  loading={suggestionsLoading}
+                  autoFocus={focusQueryEditor}
                   disabled={busy}
                 />
               </div>
@@ -629,7 +722,7 @@ export function WidgetEditor({
           </div>
         </section>
 
-        <aside className="min-w-0 border-t border-dp-subtle bg-dp-canvas/60 p-4 sm:p-6 lg:border-t-0 lg:border-l">
+        <aside className="min-w-0 rounded-b-lg border-t border-dp-subtle bg-dp-canvas/60 p-4 sm:p-6 lg:rounded-b-none lg:rounded-r-lg lg:border-t-0 lg:border-l">
           <p className="dp-label mb-3">Live preview</p>
           {previewInput ? (
             <WidgetRenderer input={previewInput} range={range} tags={formTags} onServices={onServices} />

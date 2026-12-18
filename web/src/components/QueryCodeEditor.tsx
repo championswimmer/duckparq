@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { BookOpen, CheckCircle2, Sparkles } from "lucide-react";
 import type { WidgetKind } from "../lib/dashboards";
 import type { MetricMetadata } from "../lib/metrics";
@@ -19,11 +19,14 @@ interface Props {
   value: string;
   onChange: (value: string) => void;
   onSubmit?: () => void;
+  onCursorChange?: (cursor: number) => void;
   discoveredMetrics: MetricMetadata[];
   names: string[];
   attributes: string[];
   axes: Record<string, string[]>;
   widgetKind: WidgetKind;
+  loading?: boolean;
+  autoFocus?: boolean;
   disabled?: boolean;
 }
 
@@ -54,19 +57,38 @@ export function QueryCodeEditor({
   value,
   onChange,
   onSubmit,
+  onCursorChange,
   discoveredMetrics,
   names,
   attributes,
   axes,
   widgetKind,
+  loading = false,
+  autoFocus = false,
   disabled = false,
 }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const listboxRef = useRef<HTMLUListElement | null>(null);
   const [cursor, setCursor] = useState(value.length);
   const [focused, setFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [showExamples, setShowExamples] = useState(false);
+
+  function updateCursor(nextCursor: number) {
+    setCursor(nextCursor);
+    onCursorChange?.(nextCursor);
+  }
+
+  useEffect(() => {
+    if (!autoFocus || disabled) return;
+    const el = textareaRef.current;
+    if (!el) return;
+    el.focus();
+    const pos = el.value.length;
+    el.setSelectionRange(pos, pos);
+    updateCursor(pos);
+  }, [autoFocus, disabled]);
 
   const parsed = useMemo(() => parseWidgetQuery(value), [value]);
   const resolution = useMemo(
@@ -86,8 +108,17 @@ export function QueryCodeEditor({
     [value, cursor, discoveredMetrics, names, attributes, axes, widgetKind],
   );
 
-  const showPopover = focused && menuOpen && !disabled && completion.items.length > 0;
+  const showPopover =
+    focused && menuOpen && !disabled && (completion.items.length > 0 || loading);
   const clampedIndex = Math.min(activeIndex, Math.max(0, completion.items.length - 1));
+
+  useEffect(() => {
+    if (!showPopover) return;
+    const selected = listboxRef.current?.querySelector('[aria-selected="true"]');
+    if (selected && typeof selected.scrollIntoView === "function") {
+      selected.scrollIntoView({ block: "nearest" });
+    }
+  }, [showPopover, clampedIndex]);
 
   const highlighted = useMemo(() => {
     const tokens = tokenizeWidgetQuery(value);
@@ -130,9 +161,13 @@ export function QueryCodeEditor({
       completion.matchedMetric,
     );
     onChange(applied.text);
-    setCursor(applied.cursor);
+    updateCursor(applied.cursor);
     setActiveIndex(0);
-    setMenuOpen(item.insertText.endsWith("=") || item.insertText.endsWith(" "));
+    setMenuOpen(
+      item.insertText.endsWith("=") ||
+        item.insertText.endsWith(" ") ||
+        item.insertText.endsWith("{"),
+    );
     requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (el) {
@@ -155,7 +190,7 @@ export function QueryCodeEditor({
       setActiveIndex(0);
       return;
     }
-    if (!showPopover) return;
+    if (!showPopover || completion.items.length === 0) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       setActiveIndex((i) => (i + 1) % completion.items.length);
@@ -176,7 +211,7 @@ export function QueryCodeEditor({
     const enriched = applyResolvedMetricToParsed(parsed.value, metric);
     const formatted = formatWidgetQuery(enriched);
     onChange(formatted);
-    setCursor(formatted.length);
+    updateCursor(formatted.length);
     setMenuOpen(false);
   }
 
@@ -200,27 +235,29 @@ export function QueryCodeEditor({
               rows={3}
               placeholder='http.requests{tag:env=prod} | throughput by tag:region'
               className="relative z-10 min-h-24 w-full resize-none bg-transparent px-3 py-2.5 font-mono text-sm leading-6 text-transparent caret-dp-primary placeholder:text-dp-muted focus:outline-none"
-              onFocus={() => {
+              onFocus={(event) => {
                 setFocused(true);
                 setMenuOpen(true);
+                updateCursor(event.currentTarget.selectionStart ?? value.length);
               }}
               onBlur={() => {
                 setFocused(false);
                 setMenuOpen(false);
               }}
-              onClick={(event) => setCursor(event.currentTarget.selectionStart ?? value.length)}
+              onClick={(event) => updateCursor(event.currentTarget.selectionStart ?? value.length)}
+              onSelect={(event) => updateCursor(event.currentTarget.selectionStart ?? value.length)}
               onKeyUp={(event) => {
                 if (
                   event.key !== "ArrowDown" &&
                   event.key !== "ArrowUp" &&
                   event.key !== "Escape"
                 ) {
-                  setCursor(event.currentTarget.selectionStart ?? value.length);
+                  updateCursor(event.currentTarget.selectionStart ?? value.length);
                 }
               }}
               onChange={(event) => {
                 onChange(event.target.value);
-                setCursor(event.target.selectionStart ?? event.target.value.length);
+                updateCursor(event.target.selectionStart ?? event.target.value.length);
                 setMenuOpen(true);
                 setActiveIndex(0);
               }}
@@ -302,35 +339,49 @@ export function QueryCodeEditor({
 
         {showPopover && (
           <ul
+            ref={listboxRef}
             role="listbox"
             aria-label="Query suggestions"
-            className="dp-modal-card absolute left-0 right-0 z-30 mt-1 max-h-56 overflow-y-auto py-1"
+            className="dp-modal-card absolute left-0 right-0 z-50 mt-1 max-h-56 overflow-y-auto py-1"
           >
-            {completion.items.map((item, idx) => {
-              const active = idx === clampedIndex;
-              return (
-                <li
-                  key={`${item.kind}-${item.label}-${idx}`}
-                  role="option"
-                  aria-selected={active}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                    selectCompletion(item);
-                  }}
-                  onMouseEnter={() => setActiveIndex(idx)}
-                  className={`flex cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-xs ${
-                    active ? "bg-dp-elevated text-dp-heading" : "text-dp-primary hover:bg-dp-elevated/60"
-                  }`}
-                >
-                  <span className="truncate font-mono font-medium">{item.label}</span>
-                  {item.detail && (
-                    <span className="shrink-0 font-mono text-[11px] text-dp-muted">
-                      {item.detail}
-                    </span>
-                  )}
-                </li>
-              );
-            })}
+            {completion.items.length === 0 ? (
+              <li className="px-3 py-1.5 font-mono text-xs text-dp-muted">
+                Loading suggestions…
+              </li>
+            ) : (
+              <>
+                {loading && (
+                  <li className="border-b border-dp-subtle px-3 py-1 font-mono text-[10px] text-dp-muted">
+                    Refreshing…
+                  </li>
+                )}
+                {completion.items.map((item, idx) => {
+                  const active = idx === clampedIndex;
+                  return (
+                    <li
+                      key={`${item.kind}-${item.label}-${idx}`}
+                      role="option"
+                      aria-selected={active}
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                        selectCompletion(item);
+                      }}
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      className={`flex cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-xs ${
+                        active ? "bg-dp-elevated text-dp-heading" : "text-dp-primary hover:bg-dp-elevated/60"
+                      }`}
+                    >
+                      <span className="truncate font-mono font-medium">{item.label}</span>
+                      {item.detail && (
+                        <span className="shrink-0 font-mono text-[11px] text-dp-muted">
+                          {item.detail}
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </>
+            )}
           </ul>
         )}
       </div>
@@ -345,7 +396,7 @@ export function QueryCodeEditor({
                 type="button"
                 onClick={() => {
                   onChange(example);
-                  setCursor(example.length);
+                  updateCursor(example.length);
                   setShowExamples(false);
                 }}
                 className="rounded border border-dp-subtle bg-dp-inset px-2.5 py-1.5 text-left font-mono text-[11px] text-dp-primary hover:border-dp-default hover:bg-dp-elevated"

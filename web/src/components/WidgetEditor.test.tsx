@@ -240,6 +240,117 @@ describe("WidgetEditor", () => {
     expect(screen.getByText("Stat widgets cannot use group by.")).toBeTruthy();
     expect(commonProps.onSave).not.toHaveBeenCalled();
   });
+
+  it("autocompletes metrics when typing metric + partial or multi-word search and falls back on 422", async () => {
+    let discoverCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes("/metrics/discover")) {
+          discoverCalls += 1;
+          if (discoverCalls === 1) {
+            return Promise.resolve(
+              new Response(JSON.stringify({ error: "query exceeds 100000 matching rows" }), {
+                status: 422,
+                headers: { "Content-Type": "application/json" },
+              }),
+            );
+          }
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                metrics: [
+                  {
+                    kind: "cumulative_counter",
+                    type: "sum",
+                    name: "http.requests",
+                    unit: "request",
+                    temporality: "CUMULATIVE",
+                    monotonic: true,
+                    services: ["api"],
+                    last_seen: "2026-12-18T00:00:00Z",
+                    dimension_keys: ["http.method"],
+                    dimension_values: { "http.method": ["GET"] },
+                    valid_operations: ["cumulative_increase", "throughput"],
+                  },
+                  {
+                    kind: "histogram",
+                    type: "histogram",
+                    name: "http.server.duration",
+                    unit: "ms",
+                    temporality: "DELTA",
+                    services: ["api"],
+                    last_seen: "2026-12-18T00:00:00Z",
+                    dimension_keys: ["http.route"],
+                    dimension_values: { "http.route": ["/orders"] },
+                    valid_operations: ["histogram_p95"],
+                  },
+                ],
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ names: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<WidgetEditor {...commonProps} range="7d" />);
+
+    await user.click(screen.getByRole("tab", { name: /Query/ }));
+    const queryBox = screen.getByLabelText("Widget query") as HTMLTextAreaElement;
+    await user.type(queryBox, "metric ");
+
+    expect(await screen.findByRole("option", { name: /http\.requests/ })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /http\.server\.duration/ })).toBeTruthy();
+
+    await user.type(queryBox, "http dur");
+    expect(screen.queryByRole("option", { name: /http\.requests/ })).toBeNull();
+    expect(screen.getByRole("option", { name: /http\.server\.duration/ })).toBeTruthy();
+
+    await user.keyboard("{Enter}");
+    expect(queryBox.value).toBe("metric http.server.duration");
+    expect(discoverCalls).toBeGreaterThanOrEqual(2);
+  });
+
+  it("switches discovery to spans when typing spans prefix in Query mode", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes("/query/names") && url.includes("signal=spans")) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ names: ["POST /checkout", "GET /health"] }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ metrics: [], names: ["http.requests"] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<WidgetEditor {...commonProps} />);
+
+    await user.click(screen.getByRole("tab", { name: /Query/ }));
+    const queryBox = screen.getByLabelText("Widget query") as HTMLTextAreaElement;
+    await user.type(queryBox, "spans check");
+
+    const option = await screen.findByRole("option", { name: /POST \/checkout/ });
+    await user.click(option);
+    expect(queryBox.value).toBe('spans "POST /checkout"');
+  });
 });
 
 describe("buildWidgetInput", () => {

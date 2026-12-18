@@ -995,6 +995,93 @@ function fuzzyWordsMatch(name: string, query: string): boolean {
   return words.every((w) => target.includes(w));
 }
 
+function rankNameMatch(name: string, needle: string): number {
+  const q = needle.trim().toLowerCase();
+  if (!q) return 3;
+  const target = name.toLowerCase();
+  if (target === q) return 0;
+  if (target.startsWith(q)) return 1;
+  const firstWord = q.split(/\s+/)[0] ?? q;
+  if (
+    target.startsWith(firstWord) ||
+    target.includes(`.${firstWord}`) ||
+    target.includes(`_${firstWord}`) ||
+    target.includes(`-${firstWord}`) ||
+    target.includes(`/${firstWord}`)
+  ) {
+    return 2;
+  }
+  return 3;
+}
+
+export function detectQuerySignal(input: string): Signal {
+  const lexed = lexQuery(input);
+  const tokens = lexed.tokens;
+  const first = tokens[0];
+  if (!first || first.kind !== "word") return "metrics";
+  const sig = parseSignalKeyword(first.text);
+  if (!sig) return "metrics";
+  const second = tokens[1];
+  if (second && (second.kind === "word" || second.kind === "string")) {
+    return sig;
+  }
+  if (
+    (!second || second.kind === "eof") &&
+    first.end < input.length &&
+    isSpace(input[first.end])
+  ) {
+    return sig;
+  }
+  return "metrics";
+}
+
+export function detectQueryContextForFetch(
+  input: string,
+  cursor: number,
+): { signal: Signal; nameSearch: string; activeName: string } {
+  const signal = detectQuerySignal(input);
+  const fullTokens = lexQuery(input).tokens.slice(0, -1);
+  let fullIdx = 0;
+  if (
+    fullTokens[0]?.kind === "word" &&
+    parseSignalKeyword(fullTokens[0].text) &&
+    (fullTokens.length > 1 ||
+      (fullTokens[0].end < input.length && isSpace(input[fullTokens[0].end])))
+  ) {
+    fullIdx = 1;
+  }
+  const nameTok = fullTokens[fullIdx];
+  const nextTok = fullTokens[fullIdx + 1];
+  const activeName =
+    nameTok &&
+    (nameTok.kind === "word" || nameTok.kind === "string") &&
+    (nextTok?.kind === "lbrace" || nextTok?.kind === "pipe")
+      ? nameTok.text
+      : "";
+
+  const before = input.slice(0, cursor);
+  const beforeTokens = lexQuery(before).tokens.slice(0, -1);
+  let beforeIdx = 0;
+  if (
+    beforeTokens[0]?.kind === "word" &&
+    parseSignalKeyword(beforeTokens[0].text) &&
+    (beforeTokens.length > 1 ||
+      (beforeTokens[0].end < before.length && isSpace(before[beforeTokens[0].end])))
+  ) {
+    beforeIdx = 1;
+  }
+  const hasBraceOrPipe = beforeTokens
+    .slice(beforeIdx)
+    .some((t) => t.kind === "lbrace" || t.kind === "pipe");
+  if (hasBraceOrPipe) {
+    return { signal, nameSearch: "", activeName };
+  }
+  const nameStart =
+    beforeTokens[beforeIdx]?.start ?? cursor;
+  const rawSlice = before.slice(nameStart, cursor).replace(/^['"]/, "").trim();
+  return { signal, nameSearch: rawSlice, activeName };
+}
+
 function findTokenPrefix(
   input: string,
   cursor: number,
@@ -1311,70 +1398,104 @@ export function getQueryCompletions(
 
   // 3. Name / signal position (before `{` or `|`)
   const trailingSpace = before.length > 0 && isSpace(before[before.length - 1]);
-  if (tokens.length === 0 || (tokens.length === 1 && !trailingSpace && idx === 0) || (idx === 1 && (tokens.length === 1 || (tokens.length === 2 && !trailingSpace)))) {
-    const activeTok = tokens[idx];
-    const prefixInfo =
-      activeTok && !trailingSpace
-        ? { start: activeTok.start, text: activeTok.text }
-        : { start: cursor, text: "" };
-    const needle = prefixInfo.text.replace(/^['"]/, "");
-    const items: CompletionItem[] = [];
+  const nameTokens = tokens.slice(idx);
+  const knownNames = new Set<string>([
+    ...ctx.discoveredMetrics.map((m) => m.name),
+    ...ctx.names,
+  ]);
 
-    if (idx === 0) {
-      for (const sig of ["spans ", "logs ", "metric "]) {
-        if (sig.trim().includes(needle.toLowerCase())) {
-          items.push({
-            label: sig.trim(),
-            insertText: sig,
-            detail: "signal",
-            kind: "signal",
-          });
-        }
-      }
-    }
-
-    if (signal === "metrics") {
-      const seenNames = new Set<string>();
-      for (const m of ctx.discoveredMetrics) {
-        if (!fuzzyWordsMatch(m.name, needle)) continue;
-        if (seenNames.has(m.name)) continue;
-        seenNames.add(m.name);
-        items.push({
-          label: m.name,
-          insertText: formatQLValue(m.name),
-          detail: `${m.kind}${m.unit ? ` · ${m.unit}` : ""}`,
-          kind: "metric",
-        });
-      }
-      for (const n of ctx.names) {
-        if (seenNames.has(n) || !fuzzyWordsMatch(n, needle)) continue;
-        seenNames.add(n);
-        items.push({
-          label: n,
-          insertText: formatQLValue(n),
-          kind: "metric",
-        });
-      }
-    } else {
-      for (const n of ctx.names) {
-        if (!fuzzyWordsMatch(n, needle)) continue;
-        items.push({
-          label: n,
-          insertText: formatQLValue(n),
-          detail: signal,
-          kind: "metric",
-        });
-      }
-    }
-
+  if (
+    nameTokens.length === 1 &&
+    (nameTokens[0].kind === "word" || nameTokens[0].kind === "string") &&
+    trailingSpace &&
+    knownNames.has(nameTokens[0].text)
+  ) {
     return {
-      replaceStart: prefixInfo.start,
+      replaceStart: cursor,
       replaceEnd: cursor,
-      items: items.slice(0, 20),
+      items: [
+        {
+          label: "{",
+          insertText: "{",
+          detail: "filter by tag, service, or attribute",
+          kind: "keyword",
+        },
+        {
+          label: "|",
+          insertText: "| ",
+          detail: "aggregate or apply operation",
+          kind: "keyword",
+        },
+      ],
+      matchedMetric: uniqueMetric,
     };
   }
 
-  return { replaceStart: cursor, replaceEnd: cursor, items: [] };
+  const nameStart = nameTokens[0] ? nameTokens[0].start : cursor;
+  const rawNameSlice = before.slice(nameStart, cursor);
+  const needle = rawNameSlice.replace(/^['"]/, "");
+  const nameItems: CompletionItem[] = [];
+
+  if (signal === "metrics") {
+    const seenNames = new Set<string>();
+    for (const m of ctx.discoveredMetrics) {
+      if (!fuzzyWordsMatch(m.name, needle)) continue;
+      if (seenNames.has(m.name)) continue;
+      seenNames.add(m.name);
+      nameItems.push({
+        label: m.name,
+        insertText: formatQLValue(m.name),
+        detail: `${m.kind}${m.unit ? ` · ${m.unit}` : ""}`,
+        kind: "metric",
+      });
+    }
+    for (const n of ctx.names) {
+      if (seenNames.has(n) || !fuzzyWordsMatch(n, needle)) continue;
+      seenNames.add(n);
+      nameItems.push({
+        label: n,
+        insertText: formatQLValue(n),
+        kind: "metric",
+      });
+    }
+  } else {
+    for (const n of ctx.names) {
+      if (!fuzzyWordsMatch(n, needle)) continue;
+      nameItems.push({
+        label: n,
+        insertText: formatQLValue(n),
+        detail: signal,
+        kind: "metric",
+      });
+    }
+  }
+
+  nameItems.sort((a, b) => {
+    const rankDiff = rankNameMatch(a.label, needle) - rankNameMatch(b.label, needle);
+    return rankDiff !== 0 ? rankDiff : a.label.localeCompare(b.label);
+  });
+
+  const signalItems: CompletionItem[] = [];
+  if (idx === 0) {
+    const trimmedNeedle = needle.trim().toLowerCase();
+    for (const sig of ["metric ", "spans ", "logs "]) {
+      const kw = sig.trim();
+      if (!trimmedNeedle || (!/\s/.test(trimmedNeedle) && kw.startsWith(trimmedNeedle))) {
+        signalItems.push({
+          label: kw,
+          insertText: sig,
+          detail: "signal",
+          kind: "signal",
+        });
+      }
+    }
+  }
+
+  return {
+    replaceStart: nameStart,
+    replaceEnd: cursor,
+    items: [...nameItems, ...signalItems].slice(0, 25),
+  };
 }
 
 export function applyQueryCompletion(

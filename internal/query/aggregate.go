@@ -144,8 +144,18 @@ func (a *API) querySuggestions(w http.ResponseWriter, r *http.Request, attribute
 		valid = aggregate.ValidAttributeKey
 	}
 	values := map[string]bool{}
+	windows := []time.Duration{7 * 24 * time.Hour, 24 * time.Hour, 6 * time.Hour, time.Hour, 15 * time.Minute}
 	for _, signal := range signals {
-		items, err := engine.QuerySuggestions(ctx, signal, name, attributes, services, end.Add(-7*24*time.Hour), end)
+		var (
+			items []string
+			err   error
+		)
+		for _, w := range windows {
+			items, err = engine.QuerySuggestions(ctx, signal, name, attributes, services, end.Add(-w), end)
+			if !errors.Is(err, storage.ErrQueryRowLimit) {
+				break
+			}
+		}
 		if err != nil {
 			widgetError(w, err)
 			return

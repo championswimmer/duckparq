@@ -2,6 +2,7 @@ package query
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"math"
 	"net/http"
@@ -353,5 +354,43 @@ func exerciseWidgets(t *testing.T, s3 config.S3Config) {
 	}, 200, &qlStruct)
 	if qlStruct.Value == nil || math.Abs(*qlStruct.Value-31) > 1e-9 || qlStruct.Unit != "" {
 		t.Fatalf("QL structured single = %+v (val=%v)", qlStruct, qlStruct.Value)
+	}
+}
+
+type stubSuggestionEngine struct {
+	storage.Engine
+	windows []time.Duration
+}
+
+func (s *stubSuggestionEngine) Aggregate(context.Context, aggregate.Plan) (any, error) {
+	return nil, nil
+}
+
+func (s *stubSuggestionEngine) QuerySuggestions(_ context.Context, _ string, _ string, _ bool, _ []string, start, end time.Time) ([]string, error) {
+	dur := end.Sub(start).Round(time.Minute)
+	s.windows = append(s.windows, dur)
+	if dur > time.Hour {
+		return nil, storage.ErrQueryRowLimit
+	}
+	return []string{"http.requests", "system.cpu"}, nil
+}
+
+func TestQuerySuggestionsFallsBackToNarrowerWindowOnRowLimit(t *testing.T) {
+	stub := &stubSuggestionEngine{}
+	api := NewAPI(stub, false, testRegistry(t))
+	rec := doQuery(t, api.HandleQueryNames, "/api/v1/query/names?signal=metrics")
+	if rec.Code != 200 {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Names []string `json:"names"`
+	}
+	mustUnmarshal(t, rec.Body.Bytes(), &got)
+	if !slices.Equal(got.Names, []string{"http.requests", "system.cpu"}) {
+		t.Fatalf("names = %v", got.Names)
+	}
+	wantWindows := []time.Duration{7 * 24 * time.Hour, 24 * time.Hour, 6 * time.Hour, time.Hour}
+	if !slices.Equal(stub.windows, wantWindows) {
+		t.Fatalf("attempted windows = %v, want %v", stub.windows, wantWindows)
 	}
 }
