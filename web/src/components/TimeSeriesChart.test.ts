@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { axisUnitSuffix, formatYAxisValue, measureYAxisSize } from "./TimeSeriesChart";
+import {
+  axisUnitSuffix,
+  formatYAxisValue,
+  isolatedPointIndices,
+  measureYAxisSize,
+} from "./TimeSeriesChart";
 
 describe("axisUnitSuffix", () => {
   it("omits empty, unitless, dimensionless 1, braced annotations, and long units", () => {
@@ -66,5 +71,31 @@ describe("measureYAxisSize", () => {
     expect(ctx.restore).toHaveBeenCalledOnce();
     expect(measureText).toHaveBeenCalledWith("0.0005/s");
     expect(width).toBe(23 + "0.0005/s".length * 8);
+  });
+});
+
+describe("isolatedPointIndices", () => {
+  it("returns empty array for empty or continuous series", () => {
+    expect(isolatedPointIndices([])).toEqual([]);
+    expect(isolatedPointIndices([null, null, null])).toEqual([]);
+    expect(isolatedPointIndices([1, 2, 3])).toEqual([]);
+    expect(isolatedPointIndices([null, 1, 2, null])).toEqual([]);
+  });
+
+  it("detects single-element, leading, middle, trailing, and all-sparse isolated points", () => {
+    expect(isolatedPointIndices([42])).toEqual([0]);
+    expect(isolatedPointIndices([1, null, 2, null, 3])).toEqual([0, 2, 4]);
+    expect(isolatedPointIndices([1, null, 2, 3, null, 4, null, 5, 6])).toEqual([0, 5]);
+    expect(isolatedPointIndices([null, 7, null])).toEqual([1]);
+  });
+
+  it("respects zoomed sub-ranges without misclassifying edge points connected to outside neighbors", () => {
+    // Index 1 is connected to index 0, index 3 is connected to index 4, index 2 is null.
+    const values = [10, 20, null, 30, 40];
+    expect(isolatedPointIndices(values, 1, 3)).toEqual([]);
+
+    // Index 2 is genuinely isolated even when zooming to [1, 3].
+    const sparse = [10, null, 25, null, 40];
+    expect(isolatedPointIndices(sparse, 1, 3)).toEqual([2]);
   });
 });

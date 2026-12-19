@@ -53,6 +53,43 @@ type Plan struct {
 	MetricKind  string            // canonical selector: gauge, rate, delta_counter, cumulative_counter
 }
 
+// niceBucketSteps are human- and scrape-cadence-aligned bucket widths.
+// Snapping to this ladder instead of raw ceil(duration/100) avoids odd widths
+// like 36s (for 1h) or 216s (for 6h) that beat against standard 10s/15s/30s/60s
+// telemetry intervals and produce artificial gaps or sawtooth aliasing.
+var niceBucketSteps = []time.Duration{
+	time.Second,
+	2 * time.Second,
+	5 * time.Second,
+	10 * time.Second,
+	15 * time.Second,
+	30 * time.Second,
+	time.Minute,
+	2 * time.Minute,
+	5 * time.Minute,
+	10 * time.Minute,
+	15 * time.Minute,
+	30 * time.Minute,
+	time.Hour,
+	2 * time.Hour,
+	3 * time.Hour,
+	6 * time.Hour,
+	12 * time.Hour,
+	24 * time.Hour,
+}
+
+func bucketStep(duration time.Duration) time.Duration {
+	// Whole-second lower bound guaranteeing at most 100 buckets.
+	minStep := ((duration-1)/(100*time.Second) + 1) * time.Second
+	for _, candidate := range niceBucketSteps {
+		if candidate >= minStep {
+			return candidate
+		}
+	}
+	// Beyond 100 days, round up to whole days.
+	return ((minStep-1)/(24*time.Hour) + 1) * 24 * time.Hour
+}
+
 var (
 	attributeKey  = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.:/-]{0,254}$`)
 	telemetryName = regexp.MustCompile(`^[a-zA-Z0-9_./:{} @+*=,?-]{1,512}$`)
@@ -242,8 +279,8 @@ func (s Spec) Plan(now time.Time) (Plan, error) {
 	if err != nil {
 		return p, err
 	}
-	// Use whole-second steps and at most 100 buckets, anchored at start.
-	step := ((end.Sub(start)-1)/(100*time.Second) + 1) * time.Second
+	// Use cadence-aligned whole-second steps with at most 100 buckets, anchored at start.
+	step := bucketStep(end.Sub(start))
 	s.MetricType = metricType
 	s.Type = ""
 	s.Unit = unit

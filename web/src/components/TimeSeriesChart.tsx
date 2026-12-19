@@ -98,6 +98,24 @@ export function measureYAxisSize(
   return Math.max(50, Math.ceil(baseSize + textWidth));
 }
 
+export function isolatedPointIndices(
+  values: ReadonlyArray<number | null | undefined>,
+  startIdx = 0,
+  endIdx = values.length - 1,
+): number[] {
+  const indices: number[] = [];
+  if (values.length === 0) return indices;
+  const from = Math.max(0, startIdx);
+  const to = Math.min(values.length - 1, endIdx);
+  for (let i = from; i <= to; i++) {
+    if (values[i] == null) continue;
+    const prevNull = i === 0 || values[i - 1] == null;
+    const nextNull = i === values.length - 1 || values[i + 1] == null;
+    if (prevNull && nextNull) indices.push(i);
+  }
+  return indices;
+}
+
 export function TimeSeriesChart({
   title,
   subtitle,
@@ -151,11 +169,29 @@ export function TimeSeriesChart({
         {},
         ...series.map((s) => {
           const palette = readChartSeriesColor(s.token ?? "butter");
+          const strokeColor = s.stroke ? resolveCssColor(s.stroke) : palette.stroke;
           return {
             label: s.label,
-            stroke: s.stroke ? resolveCssColor(s.stroke) : palette.stroke,
+            stroke: strokeColor,
             fill: s.fill ? resolveCssColor(s.fill) : palette.fill,
             width: s.width ?? 2,
+            points: {
+              filter: (u: uPlot, seriesIdx: number, show: boolean) => {
+                if (show) return null;
+                const values = u.data[seriesIdx] as ReadonlyArray<number | null | undefined> | undefined;
+                if (!values) return null;
+                const idxs = u.series[0]?.idxs;
+                const isolated = isolatedPointIndices(
+                  values,
+                  idxs?.[0] ?? 0,
+                  idxs?.[1] ?? values.length - 1,
+                );
+                return isolated.length > 0 ? isolated : null;
+              },
+              size: 5,
+              stroke: strokeColor,
+              fill: strokeColor,
+            },
           };
         }),
       ],

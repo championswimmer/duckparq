@@ -3,6 +3,7 @@ package demo
 import (
 	"encoding/json"
 	"io/fs"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -266,5 +267,133 @@ func TestConcurrentDemoEnginesCoexistAndCloseCleanly(t *testing.T) {
 	}
 	if err := auth2.Close(); err != nil {
 		t.Fatalf("close auth2: %v", err)
+	}
+}
+
+func TestDemoCounterThroughputAlignmentAndAccuracy(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	authStore, authSvc, reg, dashStore, engine := openDemoEnv(t, dir)
+	defer func() {
+		_ = engine.Close()
+		_ = authStore.Close()
+	}()
+
+	now := time.Date(2026, 12, 19, 15, 30, 0, 0, time.UTC)
+	if _, err := Seed(ctx, SeedTargets{
+		Auth:       authSvc,
+		Tags:       reg,
+		Dashboards: dashStore,
+		Engine:     engine,
+	}, SeedOptions{
+		Now:        now,
+		RandomSeed: 42,
+	}); err != nil {
+		t.Fatalf("Seed failed: %v", err)
+	}
+
+	unit := "1"
+	for _, tc := range []struct {
+		name        string
+		metric      string
+		kind        string
+		temporality string
+		preset      string
+		wantStep    time.Duration
+		wantBuckets int
+	}{
+		{"delta error count 1h", "http.server.error.count", "delta_counter", "DELTA", "1h", time.Minute, 60},
+		{"delta error count 6h", "http.server.error.count", "delta_counter", "DELTA", "6h", 5 * time.Minute, 72},
+		{"cumulative request count 1h", "http.server.request.count", "cumulative_counter", "CUMULATIVE", "1h", time.Minute, 60},
+		{"cumulative request count 6h", "http.server.request.count", "cumulative_counter", "CUMULATIVE", "6h", 5 * time.Minute, 72},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, err := (aggregate.Spec{
+				Signal:                 "metrics",
+				Name:                   tc.metric,
+				MetricType:             tc.kind,
+				AggregationTemporality: tc.temporality,
+				Unit:                   &unit,
+				Operation:              "throughput",
+				Shape:                  "timeseries",
+				Range:                  json.RawMessage(`"` + tc.preset + `"`),
+			}).Plan(now)
+			if err != nil {
+				t.Fatalf("Plan: %v", err)
+			}
+			if plan.Step != tc.wantStep {
+				t.Fatalf("plan.Step = %s, want %s", plan.Step, tc.wantStep)
+			}
+			res, err := engine.Aggregate(ctx, plan)
+			if err != nil {
+				t.Fatalf("Aggregate: %v", err)
+			}
+			ts := res.(aggregate.Timeseries)
+			if len(ts.Timestamps) != tc.wantBuckets {
+				t.Fatalf("len(Timestamps) = %d, want %d", len(ts.Timestamps), tc.wantBuckets)
+			}
+			for i := 1; i < len(ts.Timestamps); i++ {
+				if diff := ts.Timestamps[i] - ts.Timestamps[i-1]; diff != tc.wantStep.Seconds() {
+					t.Fatalf("timestamp spacing[%d] = %v, want %v", i, diff, tc.wantStep.Seconds())
+				}
+			}
+			if len(ts.Series) != 1 {
+				t.Fatalf("len(Series) = %d, want 1", len(ts.Series))
+			}
+			for i, v := range ts.Series[0].Values {
+				if v == nil {
+					t.Fatalf("bucket %d is nil (gap in %s %s)", i, tc.metric, tc.preset)
+				}
+			}
+		})
+	}
+
+	// Verify integrated 1h throughput matches 1h delta_total without 60/36 inflation.
+	tpPlan, err := (aggregate.Spec{
+		Signal:                 "metrics",
+		Name:                   "http.server.error.count",
+		MetricType:             "delta_counter",
+		AggregationTemporality: "DELTA",
+		Unit:                   &unit,
+		Operation:              "throughput",
+		Shape:                  "timeseries",
+		Range:                  json.RawMessage(`"1h"`),
+	}).Plan(now)
+	if err != nil {
+		t.Fatalf("tpPlan: %v", err)
+	}
+	tpRes, err := engine.Aggregate(ctx, tpPlan)
+	if err != nil {
+		t.Fatalf("tp Aggregate: %v", err)
+	}
+	tpSeries := tpRes.(aggregate.Timeseries)
+	var integrated float64
+	for _, v := range tpSeries.Series[0].Values {
+		integrated += *v * tpPlan.Step.Seconds()
+	}
+
+	totPlan, err := (aggregate.Spec{
+		Signal:                 "metrics",
+		Name:                   "http.server.error.count",
+		MetricType:             "delta_counter",
+		AggregationTemporality: "DELTA",
+		Unit:                   &unit,
+		Operation:              "delta_total",
+		Shape:                  "single",
+		Range:                  json.RawMessage(`"1h"`),
+	}).Plan(now)
+	if err != nil {
+		t.Fatalf("totPlan: %v", err)
+	}
+	totRes, err := engine.Aggregate(ctx, totPlan)
+	if err != nil {
+		t.Fatalf("tot Aggregate: %v", err)
+	}
+	totSingle := totRes.(aggregate.Single)
+	if totSingle.Value == nil {
+		t.Fatal("delta_total returned nil")
+	}
+	if math.Abs(integrated-*totSingle.Value) > 1e-6 {
+		t.Fatalf("integrated throughput = %v, delta_total = %v", integrated, *totSingle.Value)
 	}
 }
