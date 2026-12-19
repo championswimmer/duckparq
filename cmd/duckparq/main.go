@@ -18,6 +18,7 @@ import (
 	"github.com/championswimmer/duckparq/internal/auth"
 	"github.com/championswimmer/duckparq/internal/config"
 	"github.com/championswimmer/duckparq/internal/dashboards"
+	"github.com/championswimmer/duckparq/internal/demo"
 	"github.com/championswimmer/duckparq/internal/ingest"
 	"github.com/championswimmer/duckparq/internal/query"
 	"github.com/championswimmer/duckparq/internal/server"
@@ -29,6 +30,10 @@ import (
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "probe local /api/v1/health endpoint and exit")
 	installExtensions := flag.Bool("install-extensions", false, "install and verify DuckDB extensions (httpfs, ducklake) and exit")
+	demoFlag := flag.Bool("demo", false, "run server in self-contained local-disk demo mode with hourly reseed")
+	seedDemoFlag := flag.Bool("seed-demo", false, "wipe and seed local SQLite and DuckLake demo data, then exit")
+	demoHours := flag.Int("demo-hours", int(demo.DefaultWindow/time.Hour), "hours of simulated telemetry to seed in demo mode (1..168)")
+	demoReseedInterval := flag.Duration("demo-reseed-interval", demo.DefaultReseedInterval, "reseed cadence in demo mode")
 	flag.Parse()
 
 	cfg := config.LoadFromEnv()
@@ -48,6 +53,24 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	if *seedDemoFlag || *demoFlag || cfg.DemoMode {
+		hours := *demoHours
+		if hours < 1 || hours > 168 {
+			log.Fatalf("invalid -demo-hours=%d (must be between 1 and 168)", hours)
+		}
+		window := time.Duration(hours) * time.Hour
+		if *seedDemoFlag {
+			if err := runSeedDemo(ctx, cfg, window); err != nil {
+				log.Fatalf("seed demo failed: %v", err)
+			}
+			return
+		}
+		if err := runDemoServer(ctx, cfg, window, *demoReseedInterval); err != nil {
+			log.Fatalf("demo server failed: %v", err)
+		}
+		return
+	}
 
 	authStore, err := auth.NewSQLiteStore(cfg.AuthDBPath)
 	if err != nil {

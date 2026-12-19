@@ -124,7 +124,11 @@ assert(
 
 // 2. Validate personal production Railway config (deploy/railway/production.ts)
 const prod = await evaluate(productionProgram, "duckparq");
-for (const addr of [...templateExpected, "service.duckparq-site"]) {
+for (const addr of [
+  ...templateExpected,
+  "service.duckparq-site",
+  "service.demo.duckparq.com",
+]) {
   assert(
     prod.addresses.includes(addr),
     `Missing expected Railway resource in production config: ${addr}`,
@@ -144,6 +148,59 @@ assert(
     "duckparq.com" in siteDomains &&
     siteDomains["duckparq.com"]?.port == null,
   "Production service.duckparq-site must declare custom domain duckparq.com without a target port",
+);
+
+const demoService = prod.servicesByAddress.get("service.demo.duckparq.com");
+assert(demoService, "Missing service.demo.duckparq.com in production config");
+assert(
+  demoService.deploy?.numReplicas === 1,
+  "service.demo.duckparq.com must run with numReplicas === 1",
+);
+assert(
+  demoService.deploy?.healthcheckPath === "/api/v1/health",
+  "service.demo.duckparq.com must configure healthcheckPath /api/v1/health",
+);
+assert(
+  demoService.networking?.customDomains?.["demo.duckparq.com"]?.port === 8080,
+  "service.demo.duckparq.com must declare custom domain demo.duckparq.com on port 8080",
+);
+assert(
+  literalValue(demoService.variables?.DUCKPARQ_DEMO_MODE) === "true",
+  "service.demo.duckparq.com must set DUCKPARQ_DEMO_MODE=true",
+);
+assert(
+  literalValue(demoService.variables?.DUCKPARQ_ADMIN_PASSWORD) === "duckparq",
+  "service.demo.duckparq.com must set DUCKPARQ_ADMIN_PASSWORD=duckparq",
+);
+assert(
+  !demoService.volumeMounts ||
+    Object.keys(demoService.volumeMounts).length === 0,
+  "service.demo.duckparq.com must use ephemeral local disk, not a shared/persistent volumeMount",
+);
+for (const forbidden of [
+  "DUCKPARQ_S3_ENDPOINT",
+  "DUCKPARQ_S3_BUCKET",
+  "DUCKPARQ_S3_REGION",
+  "DUCKPARQ_S3_ACCESS_KEY_ID",
+  "DUCKPARQ_S3_SECRET_ACCESS_KEY",
+  "DUCKPARQ_S3_PREFIX",
+]) {
+  assert(
+    demoService.variables?.[forbidden] === undefined,
+    `service.demo.duckparq.com must not define ${forbidden} (must stay disconnected from prod S3)`,
+  );
+}
+for (const [key, val] of Object.entries(demoService.variables ?? {})) {
+  assert(
+    val?.type !== "reference",
+    `service.demo.duckparq.com variable ${key} must not reference prod resources`,
+  );
+}
+const prodCollector = prod.servicesByAddress.get("service.otel-collector");
+assert(
+  literalValue(prodCollector?.variables?.DUCKPARQ_ENDPOINT) ===
+    "http://${{duckparq.RAILWAY_PRIVATE_DOMAIN}}:8080",
+  "Production otel-collector must only target prod duckparq, not demo.duckparq.com",
 );
 
 console.log(

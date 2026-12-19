@@ -1,6 +1,6 @@
 K8S_OVERLAY ?= external-s3
 
-.PHONY: build run test test\:e2e ui-install ui-dev ui-test ui-build \
+.PHONY: build run run-demo seed-demo test test\:e2e ui-install ui-dev ui-test ui-build \
 	tokens-sync tokens-check \
 	compose-up compose-dev compose-down \
 	k8s-apply-external k8s-apply-local \
@@ -16,6 +16,12 @@ build:
 
 run:
 	go run ./cmd/duckparq
+
+seed-demo:
+	./scripts/seed-demo.sh
+
+run-demo:
+	DUCKPARQ_DB_PATH=./data/demo/duckparq.duckdb DUCKPARQ_ADMIN_PASSWORD=duckparq go run ./cmd/duckparq -demo
 
 test:
 	go vet ./...

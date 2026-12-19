@@ -16,6 +16,7 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	t.Setenv("DUCKPARQ_DUCKDB_READ_CONCURRENCY", "")
 	t.Setenv("DUCKPARQ_AUTH_DB_PATH", "")
 	t.Setenv("DUCKPARQ_ADMIN_PASSWORD", "")
+	t.Setenv("DUCKPARQ_DEMO_MODE", "")
 	t.Setenv("DUCKPARQ_INGEST_AUTH_REQUIRED", "")
 	t.Setenv("DUCKPARQ_S3_BUCKET", "")
 	t.Setenv("AWS_S3_BUCKET", "")
@@ -43,6 +44,9 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	}
 	if cfg.AdminPassword != "" {
 		t.Fatalf("expected empty AdminPassword, got %q", cfg.AdminPassword)
+	}
+	if cfg.DemoMode {
+		t.Fatal("expected DemoMode to default to false")
 	}
 	if !reflect.DeepEqual(cfg.CORSAllowedOrigins, []string{"*"}) {
 		t.Fatalf("expected default CORSAllowedOrigins [*], got %v", cfg.CORSAllowedOrigins)
@@ -175,5 +179,13 @@ func TestLoadFromEnvRailwayBucketFallback(t *testing.T) {
 	}
 	if cfg.S3.AccessKeyID != "tid_123" || cfg.S3.SecretAccessKey != "tsec_456" {
 		t.Fatalf("unexpected credentials: %+v", cfg.S3)
+	}
+}
+
+func TestLoadFromEnvDemoMode(t *testing.T) {
+	t.Setenv("DUCKPARQ_DEMO_MODE", "true")
+	cfg := LoadFromEnv()
+	if !cfg.DemoMode {
+		t.Fatal("expected DemoMode=true when DUCKPARQ_DEMO_MODE=true")
 	}
 }

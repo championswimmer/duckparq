@@ -22,6 +22,7 @@ type Config struct {
 	DuckDBReadConcurrency int
 	AuthDBPath            string
 	AdminPassword         string
+	DemoMode              bool
 	CORSAllowedOrigins    []string
 	S3                    S3Config
 }
@@ -89,6 +90,7 @@ func LoadFromEnv() Config {
 		DuckDBReadConcurrency: envInt("DUCKPARQ_DUCKDB_READ_CONCURRENCY", 2),
 		AuthDBPath:            authDBPath,
 		AdminPassword:         adminPassword,
+		DemoMode:              envBool("DUCKPARQ_DEMO_MODE", false),
 		CORSAllowedOrigins:    loadCORSAllowedOrigins(),
 		S3: S3Config{
 			Endpoint:        firstEnv("DUCKPARQ_S3_ENDPOINT", "AWS_ENDPOINT_URL", "ENDPOINT"),
