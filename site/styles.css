@@ -239,7 +239,7 @@ h1 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 18px;
+  gap: 12px;
 }
 
 .btn-primary {
@@ -266,6 +266,32 @@ h1 {
   font-size: 0.82rem;
   font-weight: 500;
   color: var(--dp-text-muted);
+}
+
+.hero-demo-note {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 16px 0 0;
+  font-family: var(--dp-font-mono);
+  font-size: 0.8rem;
+  line-height: 1.6;
+  color: var(--dp-text-muted);
+}
+
+.hero-demo-note .badge-dot {
+  transform: translateY(-1px);
+}
+
+.hero-demo-note a {
+  color: var(--dp-accent-mist-ink);
+  font-weight: 600;
+}
+
+.hero-demo-note a:hover {
+  color: var(--dp-text-heading);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* Ruled Capabilities Section */
