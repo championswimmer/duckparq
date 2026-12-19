@@ -52,11 +52,14 @@ make ui-install
 make ui-dev
 ```
 
-Or deploy with one click on Railway, or via Docker Compose, Kubernetes, or Railway IaC (see [deploy/README.md](deploy/README.md)):
+Or deploy with one click on Railway, or via Fly.io, Docker Compose, Kubernetes, or Railway IaC (see [deploy/README.md](deploy/README.md)):
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/duckparq?utm_medium=integration&utm_source=button&utm_campaign=duckparq)
 
 ```bash
+# Fly.io (1-command launch from GitHub)
+fly launch --from https://github.com/championswimmer/duckparq --copy-config --ha=false
+
 # Provider-agnostic Docker Compose (uses S3 settings from .env)
 make deploy:compose
 
@@ -168,8 +171,8 @@ credentials and CORS.
 | `DUCKPARQ_DUCKDB_READ_CONCURRENCY` | `2` | Maximum concurrent DuckLake reads (bounded to 8); writers remain serialized and exclusive with reads |
 | `DUCKPARQ_AUTH_DB_PATH` | `<dir(DUCKPARQ_DB_PATH)>/duckparq_auth.db` | Embedded SQLite path for salted password hashes and sessions |
 | `DUCKPARQ_ADMIN_PASSWORD` | `""` | Optional initial admin password (insecure plaintext env var; leave unset for recommended Trust-on-First-Use UI setup) |
-| `DUCKPARQ_S3_ENDPOINT` | `""` | S3-compatible endpoint (Tigris, R2, MinIO) |
-| `DUCKPARQ_S3_BUCKET` | `""` | Target bucket name |
+| `DUCKPARQ_S3_ENDPOINT` | `""` | S3-compatible endpoint (falls back to `AWS_ENDPOINT_URL_S3` / `AWS_ENDPOINT_URL` / `ENDPOINT`) |
+| `DUCKPARQ_S3_BUCKET` | `""` | Target bucket name (falls back to `AWS_S3_BUCKET` / `BUCKET_NAME` / `BUCKET`) |
 | `DUCKPARQ_S3_REGION` | `auto` | S3 region |
 | `DUCKPARQ_S3_ACCESS_KEY_ID` | `""` | Access key (falls back to `AWS_ACCESS_KEY_ID` / `ACCESS_KEY_ID`) |
 | `DUCKPARQ_S3_SECRET_ACCESS_KEY` | `""` | Secret key (falls back to `AWS_SECRET_ACCESS_KEY` / `SECRET_ACCESS_KEY`) |

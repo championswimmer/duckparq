@@ -39,8 +39,9 @@ type S3Config struct {
 }
 
 // LoadFromEnv constructs Config from environment variables with sensible defaults.
-// For S3 settings, it checks DUCKPARQ_S3_* first, then falls back to AWS_* and
-// Railway Storage Bucket variables (ENDPOINT, BUCKET, ACCESS_KEY_ID, etc.).
+// For S3 settings, it checks DUCKPARQ_S3_* first, then falls back to AWS_*
+// (including Fly Tigris AWS_ENDPOINT_URL_S3 and BUCKET_NAME) and Railway Storage
+// Bucket variables (ENDPOINT, BUCKET, ACCESS_KEY_ID, etc.).
 func LoadFromEnv() Config {
 	httpAddr := firstEnv("DUCKPARQ_HTTP_ADDR")
 	if httpAddr == "" {
@@ -93,8 +94,8 @@ func LoadFromEnv() Config {
 		DemoMode:              envBool("DUCKPARQ_DEMO_MODE", false),
 		CORSAllowedOrigins:    loadCORSAllowedOrigins(),
 		S3: S3Config{
-			Endpoint:        firstEnv("DUCKPARQ_S3_ENDPOINT", "AWS_ENDPOINT_URL", "ENDPOINT"),
-			Bucket:          firstEnv("DUCKPARQ_S3_BUCKET", "AWS_S3_BUCKET", "BUCKET"),
+			Endpoint:        firstEnv("DUCKPARQ_S3_ENDPOINT", "AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL", "ENDPOINT"),
+			Bucket:          firstEnv("DUCKPARQ_S3_BUCKET", "AWS_S3_BUCKET", "BUCKET_NAME", "BUCKET"),
 			Region:          firstEnvDefault("auto", "DUCKPARQ_S3_REGION", "AWS_REGION", "AWS_DEFAULT_REGION", "REGION"),
 			AccessKeyID:     firstEnv("DUCKPARQ_S3_ACCESS_KEY_ID", "AWS_ACCESS_KEY_ID", "ACCESS_KEY_ID"),
 			SecretAccessKey: firstEnv("DUCKPARQ_S3_SECRET_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY", "SECRET_ACCESS_KEY"),

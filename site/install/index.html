@@ -153,11 +153,12 @@
           </a>
 
           <a href="/install/fly/" class="platform-link">
-            <span class="platform-kicker">Edge VMs · Tigris</span>
+            <span class="platform-kicker">Edge VMs · Fly Launch &amp; Tigris</span>
             <h3>Deploy to Fly.io</h3>
             <p>
-              Single Fly Machine backed by a persistent Fly Volume and a
-              Tigris S3 bucket for cold Parquet storage.
+              1-command <code>fly launch --from</code> using the bundled
+              <code>fly.toml</code>: single Fly Machine, 5&nbsp;GB Fly Volume,
+              and automatic Tigris S3 wiring.
             </p>
             <span class="platform-cta">Read Fly.io guide →</span>
           </a>
@@ -213,8 +214,8 @@
                 </tr>
                 <tr>
                   <td><a href="/install/fly/">Fly.io</a></td>
-                  <td>Single Fly Machine with persistent Fly Volume</td>
-                  <td>Tigris S3 bucket or external R2/S3</td>
+                  <td>1-command <code>fly launch --from</code> with bundled <code>fly.toml</code></td>
+                  <td>Native Fly Tigris (auto-wired) or external R2/S3</td>
                   <td>
                     Direct HTTPS on <span class="mono">8080</span> (OTLP/HTTP
                     &amp; Datadog) or Fly private network

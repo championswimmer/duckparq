@@ -18,9 +18,18 @@ func TestLoadFromEnvDefaults(t *testing.T) {
 	t.Setenv("DUCKPARQ_ADMIN_PASSWORD", "")
 	t.Setenv("DUCKPARQ_DEMO_MODE", "")
 	t.Setenv("DUCKPARQ_INGEST_AUTH_REQUIRED", "")
+	t.Setenv("DUCKPARQ_S3_ENDPOINT", "")
+	t.Setenv("AWS_ENDPOINT_URL_S3", "")
+	t.Setenv("AWS_ENDPOINT_URL", "")
+	t.Setenv("ENDPOINT", "")
 	t.Setenv("DUCKPARQ_S3_BUCKET", "")
 	t.Setenv("AWS_S3_BUCKET", "")
+	t.Setenv("BUCKET_NAME", "")
 	t.Setenv("BUCKET", "")
+	t.Setenv("DUCKPARQ_S3_REGION", "")
+	t.Setenv("AWS_REGION", "")
+	t.Setenv("AWS_DEFAULT_REGION", "")
+	t.Setenv("REGION", "")
 	t.Setenv("DUCKPARQ_CORS_ALLOWED_ORIGINS", "")
 
 	cfg := LoadFromEnv()
@@ -180,6 +189,76 @@ func TestLoadFromEnvRailwayBucketFallback(t *testing.T) {
 	if cfg.S3.AccessKeyID != "tid_123" || cfg.S3.SecretAccessKey != "tsec_456" {
 		t.Fatalf("unexpected credentials: %+v", cfg.S3)
 	}
+}
+
+func TestLoadFromEnvFlyTigrisFallback(t *testing.T) {
+	t.Run("fly storage create secrets populate S3 config", func(t *testing.T) {
+		t.Setenv("DUCKPARQ_S3_ENDPOINT", "")
+		t.Setenv("AWS_ENDPOINT_URL", "")
+		t.Setenv("ENDPOINT", "")
+		t.Setenv("DUCKPARQ_S3_BUCKET", "")
+		t.Setenv("AWS_S3_BUCKET", "")
+		t.Setenv("BUCKET", "")
+		t.Setenv("DUCKPARQ_S3_REGION", "")
+		t.Setenv("DUCKPARQ_S3_ACCESS_KEY_ID", "")
+		t.Setenv("DUCKPARQ_S3_SECRET_ACCESS_KEY", "")
+
+		t.Setenv("AWS_ENDPOINT_URL_S3", "https://fly.storage.tigris.dev")
+		t.Setenv("BUCKET_NAME", "my-tigris-bucket")
+		t.Setenv("AWS_REGION", "auto")
+		t.Setenv("AWS_ACCESS_KEY_ID", "tid_fly")
+		t.Setenv("AWS_SECRET_ACCESS_KEY", "tsec_fly")
+
+		cfg := LoadFromEnv()
+		if cfg.S3.Endpoint != "https://fly.storage.tigris.dev" {
+			t.Fatalf("unexpected endpoint: %q", cfg.S3.Endpoint)
+		}
+		if cfg.S3.Bucket != "my-tigris-bucket" {
+			t.Fatalf("unexpected bucket: %q", cfg.S3.Bucket)
+		}
+		if cfg.S3.Region != "auto" {
+			t.Fatalf("unexpected region: %q", cfg.S3.Region)
+		}
+		if cfg.S3.AccessKeyID != "tid_fly" || cfg.S3.SecretAccessKey != "tsec_fly" {
+			t.Fatalf("unexpected credentials: %+v", cfg.S3)
+		}
+	})
+
+	t.Run("endpoint and bucket precedence order", func(t *testing.T) {
+		t.Setenv("ENDPOINT", "https://endpoint-fallback.example")
+		t.Setenv("AWS_ENDPOINT_URL", "https://aws-endpoint.example")
+		t.Setenv("AWS_ENDPOINT_URL_S3", "https://fly.storage.tigris.dev")
+		t.Setenv("DUCKPARQ_S3_ENDPOINT", "")
+
+		t.Setenv("BUCKET", "bucket-fallback")
+		t.Setenv("BUCKET_NAME", "tigris-bucket-name")
+		t.Setenv("AWS_S3_BUCKET", "aws-s3-bucket")
+		t.Setenv("DUCKPARQ_S3_BUCKET", "")
+
+		cfg := LoadFromEnv()
+		if cfg.S3.Endpoint != "https://fly.storage.tigris.dev" {
+			t.Fatalf("expected AWS_ENDPOINT_URL_S3 to precede AWS_ENDPOINT_URL/ENDPOINT, got %q", cfg.S3.Endpoint)
+		}
+		if cfg.S3.Bucket != "aws-s3-bucket" {
+			t.Fatalf("expected AWS_S3_BUCKET to precede BUCKET_NAME/BUCKET, got %q", cfg.S3.Bucket)
+		}
+
+		t.Setenv("AWS_S3_BUCKET", "")
+		cfg = LoadFromEnv()
+		if cfg.S3.Bucket != "tigris-bucket-name" {
+			t.Fatalf("expected BUCKET_NAME to precede BUCKET, got %q", cfg.S3.Bucket)
+		}
+
+		t.Setenv("DUCKPARQ_S3_ENDPOINT", "https://explicit-duckparq.example")
+		t.Setenv("DUCKPARQ_S3_BUCKET", "explicit-duckparq-bucket")
+		cfg = LoadFromEnv()
+		if cfg.S3.Endpoint != "https://explicit-duckparq.example" {
+			t.Fatalf("expected DUCKPARQ_S3_ENDPOINT to take highest precedence, got %q", cfg.S3.Endpoint)
+		}
+		if cfg.S3.Bucket != "explicit-duckparq-bucket" {
+			t.Fatalf("expected DUCKPARQ_S3_BUCKET to take highest precedence, got %q", cfg.S3.Bucket)
+		}
+	})
 }
 
 func TestLoadFromEnvDemoMode(t *testing.T) {

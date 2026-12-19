@@ -150,44 +150,44 @@
             <h2>Prerequisites</h2>
           </div>
           <p>
-            Install the Fly CLI (<code>flyctl</code>), sign in to your Fly.io
-            account, and clone the <strong>duckparq</strong> repository so
-            <code>fly deploy</code> can build directly from the root
-            <code>Dockerfile</code> (which builds the React + uPlot UI, the
-            CGO-enabled Go + DuckDB binary, and pre-installs the
-            <code>httpfs</code> and <code>ducklake</code> extensions).
+            Install the Fly CLI (<code>flyctl</code>) and sign in to your
+            Fly.io account. You do <strong>not</strong> need to clone the
+            repository manually &mdash; <code>fly launch --from</code> fetches
+            the bundled <code>fly.toml</code> and root <code>Dockerfile</code>
+            (which builds the React + uPlot UI, the CGO-enabled Go + DuckDB
+            binary, and pre-installs the <code>httpfs</code> and
+            <code>ducklake</code> extensions).
           </p>
           <div class="code-block">
             <div class="code-block-header">
               <span class="code-block-title">bash</span>
               <button type="button" class="code-copy-btn">Copy</button>
             </div>
-            <pre><code>fly auth login
-git clone https://github.com/championswimmer/duckparq.git &amp;&amp; cd duckparq</code></pre>
+            <pre><code>fly auth login</code></pre>
           </div>
         </section>
 
-        <section class="step-block" id="create-app-volume">
+        <section class="step-block" id="launch-from-github">
           <div class="step-header">
             <span class="step-num">02</span>
-            <h2>Create the app &amp; persistent volume</h2>
+            <h2>Launch <code>duckparq</code> from GitHub</h2>
           </div>
           <p>
-            Create a Fly app and provision a persistent Fly Volume in your
-            preferred primary region (for example, <code>iad</code>). When
-            <code>DUCKPARQ_DB_PATH</code> is set to
-            <code>/app/data/duckparq.duckdb</code>, <code>duckparq</code> stores
-            the DuckLake catalog (<code>catalog.ducklake</code>), auth database
-            (<code>duckparq_auth.db</code>), and local metadata inside that
-            volume.
+            Run a single <code>fly launch</code> command pointing at the
+            repository. The root <code>fly.toml</code> omits <code>app</code>
+            so Fly generates or lets you pick a unique app name, provisions a
+            5&nbsp;GB persistent Fly Volume (<code>duckparq_data</code> mounted
+            at <code>/app/data</code>), configures the
+            <code>/api/v1/health</code> check, and opens the Fly Launch web UI
+            where you can choose your region, VM size, and enable
+            <strong>Tigris Object Storage</strong> before deploying.
           </p>
           <div class="code-block">
             <div class="code-block-header">
               <span class="code-block-title">bash</span>
               <button type="button" class="code-copy-btn">Copy</button>
             </div>
-            <pre><code>fly apps create my-duckparq
-fly volumes create duckparq_data --app my-duckparq --region iad --size 5</code></pre>
+            <pre><code>fly launch --from https://github.com/championswimmer/duckparq --copy-config --ha=false</code></pre>
           </div>
           <div class="callout callout-warn">
             <p class="callout-title">Single-Writer Embedded DuckDB Invariant</p>
@@ -207,12 +207,17 @@ fly volumes create duckparq_data --app my-duckparq --region iad --size 5</code><
         <section class="step-block" id="attach-tigris">
           <div class="step-header">
             <span class="step-num">03</span>
-            <h2>Attach Tigris object storage</h2>
+            <h2>Attach Tigris object storage (if skipped during launch)</h2>
           </div>
           <p>
-            Create a Fly-managed Tigris bucket and attach its credentials to the
-            app. Note the bucket name printed by <code>fly storage create</code>
-            for the next step.
+            If you did not enable Tigris in the Fly Launch web UI (or want to
+            attach a Fly-managed Tigris bucket afterwards), run
+            <code>fly storage create</code> against your app. If you prefer an
+            external S3-compatible bucket (Cloudflare R2 or AWS S3), set
+            <code>DUCKPARQ_S3_ENDPOINT</code>, <code>DUCKPARQ_S3_BUCKET</code>,
+            <code>DUCKPARQ_S3_ACCESS_KEY_ID</code>, and
+            <code>DUCKPARQ_S3_SECRET_ACCESS_KEY</code> via
+            <code>fly secrets set</code> instead.
           </p>
           <div class="code-block">
             <div class="code-block-header">
@@ -222,48 +227,38 @@ fly volumes create duckparq_data --app my-duckparq --region iad --size 5</code><
             <pre><code>fly storage create --app my-duckparq</code></pre>
           </div>
           <div class="callout callout-info">
-            <p class="callout-title">Fly Tigris Environment Variable Mapping</p>
+            <p class="callout-title">Automatic Fly Tigris Environment Mapping</p>
             <p>
-              Verified in <code>internal/config/config.go</code>:
-              <code>fly storage create</code> automatically sets
-              <code>AWS_ACCESS_KEY_ID</code>,
-              <code>AWS_SECRET_ACCESS_KEY</code>, and
-              <code>AWS_REGION</code> (all three are read automatically by
-              <code>duckparq</code>), plus <code>AWS_ENDPOINT_URL_S3</code> and
-              <code>BUCKET_NAME</code> (which <code>duckparq</code> does
-              <strong>not</strong> read automatically).
-            </p>
-            <p>
-              You must explicitly set
-              <code>DUCKPARQ_S3_ENDPOINT = "https://fly.storage.tigris.dev"</code>
-              and
-              <code>DUCKPARQ_S3_BUCKET = "&lt;your-tigris-bucket-name&gt;"</code>
-              in <code>fly.toml</code> (shown below) or via
-              <code>fly secrets set</code>.
+              <code>fly storage create</code> (and Tigris via
+              <code>fly launch</code>) automatically injects
+              <code>AWS_ENDPOINT_URL_S3</code>, <code>BUCKET_NAME</code>,
+              <code>AWS_REGION</code>, <code>AWS_ACCESS_KEY_ID</code>, and
+              <code>AWS_SECRET_ACCESS_KEY</code> as app secrets.
+              <code>duckparq</code> reads all five variables natively &mdash;
+              no manual <code>DUCKPARQ_S3_ENDPOINT</code> or
+              <code>DUCKPARQ_S3_BUCKET</code> mapping is required.
             </p>
           </div>
         </section>
 
-        <section class="step-block" id="configure-deploy">
+        <section class="step-block" id="verify-deploy">
           <div class="step-header">
             <span class="step-num">04</span>
-            <h2>Configure <code>fly.toml</code> &amp; deploy</h2>
+            <h2>Verify deployment &amp; onboarding</h2>
           </div>
           <p>
-            Create <code>fly.toml</code> in the repository root, replacing
-            <code>my-duckparq</code>, <code>iad</code>, and
-            <code>&lt;your-tigris-bucket-name&gt;</code> with your app name,
-            volume region, and Tigris bucket name (or remove
-            <code>DUCKPARQ_S3_BUCKET</code> from <code>[env]</code> if you
-            prefer setting it with <code>fly secrets set</code>).
+            Here is the root <code>fly.toml</code> template used by
+            <code>fly launch --from</code> (with <code>app</code> omitted so
+            each deployment gets its own name):
           </p>
           <div class="code-block">
             <div class="code-block-header">
               <span class="code-block-title">fly.toml</span>
               <button type="button" class="code-copy-btn">Copy</button>
             </div>
-            <pre><code>app = "my-duckparq"
-primary_region = "iad"
+            <pre><code>primary_region = "iad"
+kill_signal = "SIGTERM"
+kill_timeout = "15s"
 
 [build]
   dockerfile = "Dockerfile"
@@ -273,13 +268,12 @@ primary_region = "iad"
   DUCKPARQ_HTTP_ADDR = ":8080"
   DUCKPARQ_STATIC_DIR = "/app/web/dist"
   DUCKPARQ_DB_PATH = "/app/data/duckparq.duckdb"
-  DUCKPARQ_S3_ENDPOINT = "https://fly.storage.tigris.dev"
-  DUCKPARQ_S3_BUCKET = "&lt;your-tigris-bucket-name&gt;"
   DUCKPARQ_S3_PREFIX = "telemetry"
 
 [mounts]
   source = "duckparq_data"
   destination = "/app/data"
+  initial_size = "5gb"
 
 [http_service]
   internal_port = 8080
@@ -299,17 +293,6 @@ primary_region = "iad"
   memory = "1gb"
   cpu_kind = "shared"
   cpus = 1</code></pre>
-          </div>
-          <p>
-            Deploy with <code>--ha=false</code> so Fly provisions a single
-            Machine instead of a multi-machine standby pair:
-          </p>
-          <div class="code-block">
-            <div class="code-block-header">
-              <span class="code-block-title">bash</span>
-              <button type="button" class="code-copy-btn">Copy</button>
-            </div>
-            <pre><code>fly deploy --ha=false</code></pre>
           </div>
           <p>
             Once the health check passes, verify
