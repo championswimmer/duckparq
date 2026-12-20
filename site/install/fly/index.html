@@ -7,7 +7,7 @@
     <title>Deploy to Fly.io — duckparq</title>
     <meta
       name="description"
-      content="Deploy duckparq on Fly.io as a single Fly Machine with a persistent Fly Volume for the DuckLake catalog and Tigris object storage for Parquet archives."
+      content="Deploy duckparq on Fly.io in one command with fly launch --from, a 5 GB Fly Volume for the DuckLake catalog, and automatic Fly Tigris S3 storage."
     />
     <meta name="theme-color" content="" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -137,10 +137,11 @@
           <p class="eyebrow">Install · Fly.io</p>
           <h1>Deploy to Fly.io</h1>
           <p class="doc-lead">
-            Run <strong>duckparq</strong> as a single Fly Machine with a
-            persistent Fly Volume mounted at <code>/app/data</code> for the
-            embedded DuckLake catalog and auth database, paired with Fly Tigris
-            object storage for partitioned Parquet archives.
+            Launch <strong>duckparq</strong> on Fly.io in one command directly from
+            GitHub with <code>fly launch --from</code> and the bundled
+            <code>fly.toml</code> &mdash; a single Fly Machine with a 5&nbsp;GB
+            persistent Fly Volume mounted at <code>/app/data</code> and automatic
+            Fly Tigris object storage wiring.
           </p>
         </section>
 
