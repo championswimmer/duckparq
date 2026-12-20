@@ -26,9 +26,9 @@ The Go server requires a named ingest key (`dpq_`) for both direct HTTP requests
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="duckparq-storage-architecture-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="duckparq-storage-architecture-light.png" />
-    <img alt="duckparq storage and data architecture diagram showing typed DuckDB tables, columnar ZSTD Parquet layout, catalog.ducklake zero-LIST pruning, and hourly/daily compaction" src="duckparq-storage-architecture-light.png" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/architecture/duckparq-storage-architecture-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="../assets/architecture/duckparq-storage-architecture-light.png" />
+    <img alt="duckparq storage and data architecture diagram showing typed DuckDB tables, columnar ZSTD Parquet layout, catalog.ducklake zero-LIST pruning, and hourly/daily compaction" src="../assets/architecture/duckparq-storage-architecture-light.png" width="100%" />
   </picture>
 </p>
 

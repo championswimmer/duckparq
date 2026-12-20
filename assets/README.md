@@ -48,8 +48,8 @@ Scientific-style HTML+SVG architecture diagrams (`1440×840` canvas, rendered at
 | [`duckparq-architecture-light.png`](architecture/duckparq-architecture-light.png) | `2880×1680` light-mode PNG embedded in `README.md` |
 | [`duckparq-architecture-dark.png`](architecture/duckparq-architecture-dark.png) | `2880×1680` dark-mode PNG embedded in `README.md` |
 | [`duckparq-storage-architecture.html`](architecture/duckparq-storage-architecture.html) | Storage & data architecture HTML + SVG source (`?theme=light` / `?theme=dark`) |
-| [`duckparq-storage-architecture-light.png`](../docs/duckparq-storage-architecture-light.png) | `2880×1680` light-mode storage PNG in `docs/` (and resized to `1600×933` PNG/WebP in `site/images/`) |
-| [`duckparq-storage-architecture-dark.png`](../docs/duckparq-storage-architecture-dark.png) | `2880×1680` dark-mode storage PNG in `docs/` (and resized to `1600×933` PNG/WebP in `site/images/`) |
+| [`duckparq-storage-architecture-light.png`](architecture/duckparq-storage-architecture-light.png) | `2880×1680` light-mode storage PNG in `assets/architecture/` (and resized to `1600×933` PNG/WebP in `site/images/`) |
+| [`duckparq-storage-architecture-dark.png`](architecture/duckparq-storage-architecture-dark.png) | `2880×1680` dark-mode storage PNG in `assets/architecture/` (and resized to `1600×933` PNG/WebP in `site/images/`) |
 
 ### Regenerating Architecture PNGs
 
@@ -66,10 +66,10 @@ for theme in light dark; do
   google-chrome --headless --password-store=basic --disable-gpu \
     --force-device-scale-factor=2 --window-size=1440,840 --hide-scrollbars \
     --virtual-time-budget=4000 \
-    --screenshot="docs/duckparq-storage-architecture-$theme.png" \
+    --screenshot="assets/architecture/duckparq-storage-architecture-$theme.png" \
     "file://$PWD/assets/architecture/duckparq-storage-architecture.html?theme=$theme"
 
-  magick "docs/duckparq-storage-architecture-$theme.png" -resize 1600x933! \
+  magick "assets/architecture/duckparq-storage-architecture-$theme.png" -resize 1600x933! \
     "site/images/duckparq-storage-architecture-$theme.png"
   cwebp -q 90 "site/images/duckparq-storage-architecture-$theme.png" \
     -o "site/images/duckparq-storage-architecture-$theme.webp"
