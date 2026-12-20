@@ -1,0 +1,724 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>MCP Server for AI Agents (Claude Code, Codex) — duckparq</title>
+    <meta
+      name="description"
+      content="Connect Claude Code, Codex, OpenCode, or Antigravity to duckparq's read-only MCP server using revocable dpqa_ agent keys to query traces, metrics, and logs."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="canonical" href="https://duckparq.com/mcp/" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="duckparq" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://duckparq.com/mcp/" />
+    <meta
+      property="og:title"
+      content="MCP Server for AI Agents (Claude Code, Codex) — duckparq"
+    />
+    <meta
+      property="og:description"
+      content="Connect Claude Code, Codex, OpenCode, or Antigravity to duckparq's read-only MCP server using revocable dpqa_ agent keys to query traces, metrics, and logs."
+    />
+    <meta property="og:image" content="https://duckparq.com/og-mcp.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="duckparq read-only MCP server guide for Claude Code, Codex, OpenCode, and Antigravity"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="MCP Server for AI Agents (Claude Code, Codex) — duckparq"
+    />
+    <meta
+      name="twitter:description"
+      content="Connect Claude Code, Codex, OpenCode, or Antigravity to duckparq's read-only MCP server using revocable dpqa_ agent keys to query traces, metrics, and logs."
+    />
+    <meta name="twitter:image" content="https://duckparq.com/og-mcp.png" />
+    <meta
+      name="twitter:image:alt"
+      content="duckparq read-only MCP server guide for Claude Code, Codex, OpenCode, and Antigravity"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Home",
+                "item": "https://duckparq.com/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "MCP",
+                "item": "https://duckparq.com/mcp/"
+              }
+            ]
+          },
+          {
+            "@type": "TechArticle",
+            "headline": "MCP Server for AI Agents (Claude Code, Codex) — duckparq",
+            "description": "Connect Claude Code, Codex, OpenCode, or Antigravity to duckparq's read-only MCP server using revocable dpqa_ agent keys to query traces, metrics, and logs.",
+            "url": "https://duckparq.com/mcp/",
+            "image": "https://duckparq.com/og-mcp.png",
+            "dateModified": "2026-12-20",
+            "author": {
+              "@type": "Organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/"
+            },
+            "publisher": {
+              "@type": "Organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/"
+            }
+          }
+        ]
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/mcp/" aria-current="page">MCP</a>
+          <a href="/compare/">Compare</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main id="main-content">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span class="breadcrumb-sep" aria-hidden="true">/</span><span aria-current="page">MCP</span></nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Model Context Protocol</p>
+          <h1>Query your telemetry from AI coding agents</h1>
+          <p class="doc-lead">
+            <strong>duckparq</strong> ships a read-only Model Context Protocol server over
+            <strong>Streamable HTTP</strong> (<code>/mcp</code>) and a CGO-free
+            <strong>stdio proxy</strong> (<code>duckparq-mcp</code>), backed by revocable
+            <code>dpqa_</code> agent keys so Claude Code, Codex, OpenCode, and Antigravity can
+            investigate logs, traces, and metrics directly.
+          </p>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-agent-key">
+          <div class="step-header">
+            <span class="step-num">01</span>
+            <h2 id="step-agent-key">Create a revocable dpqa_ agent key</h2>
+          </div>
+          <p>
+            An <em>agent key</em> (<code>dpqa_...</code>) is a named, revocable, read-only
+            credential separate from ingest keys. Only its <strong>SHA-256</strong> hash is stored
+            in <code>duckparq_auth.db</code>, and the server reads no API key environment variables
+            (<code>DUCKPARQ_AGENT_TOKEN</code> and <code>DUCKPARQ_AGENT_API_KEYS</code> are not
+            used).
+          </p>
+
+          <h3>Mint a key in the UI or via API</h3>
+          <p>
+            Create a key in the web UI under <strong>Config &rarr; Connect &rarr; MCP</strong>, or
+            call the admin API with a browser session cookie. The token is displayed
+            <strong>once</strong> at creation time:
+          </p>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>curl -s -c jar -H 'Content-Type: application/json' \
+  "$URL/api/v1/auth/login" -d '{"password":"&lt;admin password&gt;"}'
+
+curl -s -b jar -X POST "$URL/api/v1/auth/agent-keys" \
+  -d '{"name":"laptop-claude"}'
+# Response: {"key":{"id":"...","name":"laptop-claude","keyPrefix":"dpqa_..."},"token":"dpqa_..."}</code></pre>
+          </div>
+          <p>
+            To rotate or revoke a key, create a replacement, update your client, and click
+            <strong>Revoke</strong> in the UI (or call
+            <code>POST /api/v1/auth/agent-keys/{id}/revoke</code> or
+            <code>DELETE /api/v1/auth/agent-keys/{id}</code>).
+          </p>
+
+          <h3>Credential permission boundary</h3>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Credential</th>
+                  <th scope="col">Can do</th>
+                  <th scope="col">Cannot do</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="mono">Agent key (dpqa_...)</td>
+                  <td>
+                    <code>GET</code> on <code>/api/v1/*</code>, <code>POST /api/v1/query</code>, and
+                    the <code>/mcp</code> endpoint
+                  </td>
+                  <td>
+                    Ingest, dashboards, service tags, create or revoke keys (returns
+                    <code>403</code>)
+                  </td>
+                </tr>
+                <tr>
+                  <td class="mono">Ingest key (dpq_...)</td>
+                  <td>Send telemetry (OTLP, Datadog)</td>
+                  <td>
+                    Read anything (returns <code>401</code> on query routes and <code>/mcp</code>)
+                  </td>
+                </tr>
+                <tr>
+                  <td>Admin session (browser)</td>
+                  <td>Full workspace access (UI, settings, key management, queries)</td>
+                  <td>
+                    Rejected on <code>/mcp</code> (<code>Authorization: Bearer</code> agent key
+                    required)
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-connect-client">
+          <div class="step-header">
+            <span class="step-num">02</span>
+            <h2 id="step-connect-client">Connect your AI client</h2>
+          </div>
+          <p>
+            Choose between two equivalent transports: <strong>Streamable HTTP</strong> at
+            <code>&lt;instance&gt;/mcp</code> (nothing to install; works for local and remote
+            instances) or the <strong>stdio proxy</strong> <code>duckparq-mcp</code> (pure Go with
+            no CGO or DuckDB, reading <code>DUCKPARQ_URL</code> and
+            <code>DUCKPARQ_AGENT_KEY</code>). Prefer HTTPS for any remote instance because the key
+            travels in the <code>Authorization</code> header.
+          </p>
+
+          <div class="tabs" data-tabs>
+            <div class="tab-list" role="tablist" aria-label="MCP client configuration">
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-claude-code"
+                aria-controls="panel-claude-code"
+                aria-selected="true"
+                tabindex="0"
+                data-tab-hash="claude-code"
+              >
+                Claude Code
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-codex"
+                aria-controls="panel-codex"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="codex"
+              >
+                Codex
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-opencode"
+                aria-controls="panel-opencode"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="opencode"
+              >
+                OpenCode
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-antigravity"
+                aria-controls="panel-antigravity"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="antigravity"
+              >
+                Antigravity (agy)
+              </button>
+            </div>
+
+            <div
+              class="tab-panel"
+              role="tabpanel"
+              id="panel-claude-code"
+              aria-labelledby="tab-claude-code"
+            >
+              <h3>Streamable HTTP (recommended)</h3>
+              <p>
+                Add <code>--scope user</code> to make the server available across all projects, or
+                check status with <code>claude mcp list</code> and <code>/mcp</code> inside a
+                session:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>claude mcp add --transport http duckparq https://duckparq.example.com/mcp \
+  --header "Authorization: Bearer $DUCKPARQ_AGENT_KEY"</code></pre>
+              </div>
+
+              <h3>stdio proxy (<code>duckparq-mcp</code>)</h3>
+              <p>
+                Build locally with <code>make build</code> (writes <code>bin/duckparq-mcp</code>) or
+                install with
+                <code>go install github.com/championswimmer/duckparq/cmd/duckparq-mcp@main</code>:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>claude mcp add duckparq \
+  -e DUCKPARQ_URL=https://duckparq.example.com \
+  -e DUCKPARQ_AGENT_KEY=dpqa_... \
+  -- duckparq-mcp</code></pre>
+              </div>
+            </div>
+
+            <div
+              class="tab-panel"
+              role="tabpanel"
+              id="panel-codex"
+              aria-labelledby="tab-codex"
+              hidden
+            >
+              <h3>Streamable HTTP</h3>
+              <p>
+                Codex reads the bearer token from an environment variable exported in the shell
+                Codex starts from, and writes <code>~/.codex/config.toml</code>:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>export DUCKPARQ_AGENT_KEY=dpqa_...
+codex mcp add duckparq --url https://duckparq.example.com/mcp \
+  --bearer-token-env-var DUCKPARQ_AGENT_KEY</code></pre>
+              </div>
+
+              <h3>Generated config (<code>~/.codex/config.toml</code>)</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">toml</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>[mcp_servers.duckparq]
+url = "https://duckparq.example.com/mcp"
+bearer_token_env_var = "DUCKPARQ_AGENT_KEY"</code></pre>
+              </div>
+
+              <h3>stdio proxy (<code>duckparq-mcp</code>)</h3>
+              <p>Verify the configured server anytime with <code>codex mcp list</code>:</p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>codex mcp add duckparq \
+  --env DUCKPARQ_URL=https://duckparq.example.com \
+  --env DUCKPARQ_AGENT_KEY=dpqa_... \
+  -- duckparq-mcp</code></pre>
+              </div>
+            </div>
+
+            <div
+              class="tab-panel"
+              role="tabpanel"
+              id="panel-opencode"
+              aria-labelledby="tab-opencode"
+              hidden
+            >
+              <h3>Streamable HTTP</h3>
+              <p>
+                Drop <code>--global</code> to write the project config instead, and verify with
+                <code>opencode mcp list</code>:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>opencode mcp add duckparq --global --url https://duckparq.example.com/mcp \
+  --header "Authorization=Bearer $DUCKPARQ_AGENT_KEY"</code></pre>
+              </div>
+
+              <h3>stdio proxy (<code>duckparq-mcp</code>)</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>opencode mcp add duckparq --global \
+  --env DUCKPARQ_URL=https://duckparq.example.com \
+  --env DUCKPARQ_AGENT_KEY=dpqa_... \
+  -- duckparq-mcp</code></pre>
+              </div>
+            </div>
+
+            <div
+              class="tab-panel"
+              role="tabpanel"
+              id="panel-antigravity"
+              aria-labelledby="tab-antigravity"
+              hidden
+            >
+              <h3>Streamable HTTP</h3>
+              <p>
+                Pass flags before the server name. This writes
+                <code>~/.gemini/config/mcp_config.json</code>; verify with
+                <code>agy mcp list</code>:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>agy mcp add --header "Authorization: Bearer $DUCKPARQ_AGENT_KEY" \
+  duckparq https://duckparq.example.com/mcp</code></pre>
+              </div>
+
+              <h3>Generated config (<code>~/.gemini/config/mcp_config.json</code>)</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">json</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>{
+  "mcpServers": {
+    "duckparq": {
+      "serverUrl": "https://duckparq.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer dpqa_..."
+      }
+    }
+  }
+}</code></pre>
+              </div>
+
+              <h3>stdio proxy (<code>duckparq-mcp</code>)</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>agy mcp add \
+  -e DUCKPARQ_URL=https://duckparq.example.com \
+  -e DUCKPARQ_AGENT_KEY=dpqa_... \
+  duckparq duckparq-mcp</code></pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="callout callout-info">
+            <p class="callout-title">Pi &amp; Any Other MCP Client</p>
+            <p>
+              For Streamable HTTP clients, send stateless <code>POST</code> requests to
+              <code>&lt;instance&gt;/mcp</code> with
+              <code>Authorization: Bearer &lt;agent key&gt;</code> (<code>GET</code> and
+              <code>DELETE</code> return <code>405</code>; OAuth discovery at
+              <code>/.well-known/*</code> returns a JSON <code>404</code>). For stdio clients, run
+              <code>duckparq-mcp</code> with <code>DUCKPARQ_URL</code> and
+              <code>DUCKPARQ_AGENT_KEY</code> (or <code>--url</code> and <code>--token-file</code>).
+            </p>
+          </div>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-investigate">
+          <div class="step-header">
+            <span class="step-num">03</span>
+            <h2 id="step-investigate">What agents can investigate</h2>
+          </div>
+          <p>
+            Verify your setup by asking your agent to call <code>get_instance_status</code> and
+            <code>list_services</code> for the last 24 hours, or ask directly:
+            <em>&ldquo;Which checkout errors appeared in the last 30 minutes? Show me one failing
+            trace and the request volume around it.&rdquo;</em> Newly ingested telemetry becomes
+            queryable after the ingest flush (<code>flush_interval</code>, default
+            <code>1m</code>).
+          </p>
+
+          <h3>Service &amp; metric discovery</h3>
+          <p>
+            Agents start with <code>get_instance_status</code>, <code>list_services</code>, and
+            <code>list_tags</code> to map active services and tag axes, then call
+            <code>discover_metrics</code> (supporting fuzzy multi-word <code>search</code> plus
+            <code>prefix</code> and <code>service</code> filters),
+            <code>list_telemetry_names</code>, and <code>list_attribute_keys</code> to inspect
+            available signals, units, and dimensions.
+          </p>
+
+          <h3>Metric series &amp; aggregate queries</h3>
+          <p>
+            <code>query_metrics</code> returns time series, top-N breakdowns, or single values with
+            explicit <code>unit</code> metadata, while <code>query_telemetry</code> computes span
+            and log counts, rates, and percentiles. Time windows use UTC via relative
+            <code>since</code> (such as <code>30m</code>, <code>6h</code>, or <code>7d</code>;
+            default <code>1h</code>) or explicit RFC 3339 / Unix <code>start</code> and
+            <code>end</code> timestamps up to a 30-day maximum.
+          </p>
+
+          <h3>Log search &amp; trace waterfall lookup</h3>
+          <p>
+            <code>search_logs</code> filters structured logs by service, tags, text, severity,
+            attributes, or correlation IDs, while <code>search_traces</code> locates slow or
+            failing traces. Agents can follow any 32-hex <code>trace_id</code> into
+            <code>get_trace</code> to inspect ordered spans and <code>duration_ms</code> timings.
+            Cursor pagination (<code>next_cursor</code>) and a 200 KB page cap keep agent context
+            bounded.
+          </p>
+
+          <h3>Read-only MCP tool surface</h3>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Tool</th>
+                  <th scope="col">Purpose</th>
+                  <th scope="col">REST route</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="mono">get_instance_status</td>
+                  <td>Connection check and ingest counters</td>
+                  <td class="mono">GET /api/v1/stats</td>
+                </tr>
+                <tr>
+                  <td class="mono">list_services</td>
+                  <td>Services seen in window (or all retained) with tags</td>
+                  <td class="mono">GET /api/v1/services</td>
+                </tr>
+                <tr>
+                  <td class="mono">list_tags</td>
+                  <td>Service-tag axes and values</td>
+                  <td class="mono">GET /api/v1/tags</td>
+                </tr>
+                <tr>
+                  <td class="mono">discover_metrics</td>
+                  <td>Metric names, types, units, dimensions, valid operations</td>
+                  <td class="mono">GET /api/v1/metrics/discover</td>
+                </tr>
+                <tr>
+                  <td class="mono">list_telemetry_names</td>
+                  <td>Metric, span, and log names (last 7 days)</td>
+                  <td class="mono">GET /api/v1/query/names</td>
+                </tr>
+                <tr>
+                  <td class="mono">list_attribute_keys</td>
+                  <td>Attribute keys for a signal or telemetry name</td>
+                  <td class="mono">GET /api/v1/query/attributes</td>
+                </tr>
+                <tr>
+                  <td class="mono">query_metrics</td>
+                  <td>Metric time series, top-N, or single value</td>
+                  <td class="mono">POST /api/v1/query</td>
+                </tr>
+                <tr>
+                  <td class="mono">query_telemetry</td>
+                  <td>Span and log aggregates (count, rate, percentiles)</td>
+                  <td class="mono">POST /api/v1/query</td>
+                </tr>
+                <tr>
+                  <td class="mono">search_logs</td>
+                  <td>Filter by service, tags, text, severity, trace, or attribute</td>
+                  <td class="mono">GET /api/v1/logs/search</td>
+                </tr>
+                <tr>
+                  <td class="mono">search_traces</td>
+                  <td>Trace summaries by service, operation, error, or duration</td>
+                  <td class="mono">GET /api/v1/traces/search</td>
+                </tr>
+                <tr>
+                  <td class="mono">get_trace</td>
+                  <td>Ordered spans for one trace by 32-hex trace ID</td>
+                  <td class="mono">GET /api/v1/traces/{id}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Security invariants</h3>
+          <ul>
+            <li>
+              <strong>REST API boundary only:</strong> Every MCP tool is annotated
+              <code>readOnlyHint</code> and talks exclusively to <code>/api/v1/*</code> through
+              <code>RequireReadAuth</code>. The MCP layer never touches the DuckLake catalog,
+              SQLite auth DB, or S3/Tigris/R2 credentials directly.
+            </li>
+            <li>
+              <strong>Instant per-request revocation:</strong> Key status is checked against
+              <code>duckparq_auth.db</code> on every call, so a revoked <code>dpqa_</code> key stops
+              working on the very next request—even inside an already-connected MCP session.
+            </li>
+            <li>
+              <strong>Bearer-only &amp; Origin-checked:</strong> <code>/mcp</code> ignores browser
+              session cookies and rejects foreign <code>Origin</code> headers for DNS-rebinding
+              protection (configure trusted browser origins via
+              <code>DUCKPARQ_CORS_ALLOWED_ORIGINS</code>; CLI clients without <code>Origin</code>
+              are unaffected).
+            </li>
+          </ul>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/quickstart/" class="btn-outline">&larr; Quick Start</a>
+          <a href="/compare/" class="btn-primary">Compare Tools &rarr;</a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="https://demo.duckparq.com" target="_blank" rel="noopener noreferrer"
+            >Live Demo</a
+          >
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/mcp/">MCP</a>
+          <a href="/compare/">Compare</a>
+          <a
+            href="https://github.com/championswimmer/duckparq/blob/main/LICENSE"
+            target="_blank"
+            rel="noopener noreferrer"
+            >MIT License</a
+          >
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub</a
+          >
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

@@ -4,18 +4,105 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <title>Quick Start — duckparq</title>
+    <title>Quick Start: Send OTel &amp; Datadog Telemetry — duckparq</title>
     <meta
       name="description"
-      content="Set up your admin password, create a dpq_ ingest key, and send OpenTelemetry, Datadog, or cURL telemetry to duckparq in 3 steps."
+      content="Set your admin password, mint a dpq_ ingest key, and send OpenTelemetry, Datadog, or cURL traces, metrics, and logs to duckparq in 3 steps."
     />
     <meta name="theme-color" content="" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href="https://duckparq.com/quickstart/" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="duckparq" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://duckparq.com/quickstart/" />
+    <meta property="og:title" content="Quick Start: Send OTel &amp; Datadog Telemetry — duckparq" />
+    <meta
+      property="og:description"
+      content="Set your admin password, mint a dpq_ ingest key, and send OpenTelemetry, Datadog, or cURL traces, metrics, and logs to duckparq in 3 steps."
+    />
+    <meta property="og:image" content="https://duckparq.com/og-quickstart.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="duckparq Quick Start — Set admin password, create a dpq_ ingest key, and send OTel or Datadog telemetry"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Quick Start: Send OTel &amp; Datadog Telemetry — duckparq" />
+    <meta
+      name="twitter:description"
+      content="Set your admin password, mint a dpq_ ingest key, and send OpenTelemetry, Datadog, or cURL traces, metrics, and logs to duckparq in 3 steps."
+    />
+    <meta name="twitter:image" content="https://duckparq.com/og-quickstart.png" />
+    <meta
+      name="twitter:image:alt"
+      content="duckparq Quick Start — Set admin password, create a dpq_ ingest key, and send OTel or Datadog telemetry"
+    />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Home",
+                "item": "https://duckparq.com/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Quick Start",
+                "item": "https://duckparq.com/quickstart/"
+              }
+            ]
+          },
+          {
+            "@type": "HowTo",
+            "name": "Quick Start: Send OTel & Datadog Telemetry — duckparq",
+            "description": "Set your admin password, mint a dpq_ ingest key, and send OpenTelemetry, Datadog, or cURL traces, metrics, and logs to duckparq in 3 steps.",
+            "url": "https://duckparq.com/quickstart/",
+            "dateModified": "2026-12-20",
+            "step": [
+              {
+                "@type": "HowToStep",
+                "position": 1,
+                "name": "Set up your initial admin password",
+                "url": "https://duckparq.com/quickstart/#step-admin",
+                "text": "Open your deployed duckparq URL in a browser and claim the workspace with an 8–256 character admin password stored as an Argon2id hash in duckparq_auth.db."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 2,
+                "name": "Configure an ingest key to send data",
+                "url": "https://duckparq.com/quickstart/#step-ingest-key",
+                "text": "Open Config → Connect → Ingestion (/config/connect), create a named ingest key, and copy the one-time dpq_ token for your SDKs or OTel Collector."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 3,
+                "name": "Start sending data",
+                "url": "https://duckparq.com/quickstart/#step-send-data",
+                "text": "Configure Datadog, OpenTelemetry OTLP, or cURL smoke-test requests with your dpq_ key, then verify traces, metrics, and logs in the dashboard after the flush interval."
+              }
+            ]
+          }
+        ]
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
     />
     <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
@@ -43,6 +130,7 @@
     </script>
   </head>
   <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
     <div class="page">
       <header class="site-header">
         <a href="/" class="brand-lockup" aria-label="duckparq home">
@@ -60,6 +148,7 @@
         <nav class="site-nav" aria-label="Primary navigation">
           <a href="/install/">Install</a>
           <a href="/quickstart/" aria-current="page">Quick Start</a>
+          <a href="/mcp/">MCP</a>
           <a href="/compare/">Compare</a>
         </nav>
         <div class="header-actions">
@@ -118,7 +207,13 @@
         </div>
       </header>
 
-      <main>
+      <main id="main-content">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">Quick Start</span>
+        </nav>
+
         <section class="doc-hero">
           <p class="eyebrow">Quick Start</p>
           <h1>From fresh deploy to live telemetry in 3 steps</h1>
@@ -213,8 +308,9 @@
             </p>
             <p>
               Ingest keys (<code>dpq_...</code>) only allow writing telemetry and cannot query data
-              or modify settings. Read-only AI/MCP queries use separate <code>dpqa_...</code> agent
-              keys under <strong>Config &rarr; Connect &rarr; MCP</strong>.
+              or modify settings. Read-only AI/MCP queries use separate
+              <a href="/mcp/"><code>dpqa_...</code> agent keys</a> under
+              <strong>Config &rarr; Connect &rarr; MCP</strong>.
             </p>
           </div>
         </section>
@@ -537,31 +633,20 @@ curl -fsS -X POST "${DUCKPARQ_URL}/v1/metrics" \
 
         <nav class="page-next" aria-label="Page navigation">
           <a href="/install/" class="btn-outline">&larr; Installation Guides</a>
-          <a
-            href="https://github.com/championswimmer/duckparq"
-            class="btn-primary"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            View on GitHub &rarr;
-          </a>
+          <a href="/mcp/" class="btn-primary">Next: Connect AI Agents (MCP) &rarr;</a>
         </nav>
       </main>
 
       <footer class="site-footer">
         <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
         <div class="footer-links">
+          <a href="https://demo.duckparq.com" target="_blank" rel="noopener noreferrer">Live Demo</a>
           <a href="/install/">Install</a>
           <a href="/quickstart/">Quick Start</a>
+          <a href="/mcp/">MCP</a>
           <a href="/compare/">Compare</a>
-          <span>MIT License</span>
-          <a
-            href="https://github.com/championswimmer/duckparq"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            GitHub
-          </a>
+          <a href="https://github.com/championswimmer/duckparq/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+          <a href="https://github.com/championswimmer/duckparq" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
       </footer>
     </div>

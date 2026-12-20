@@ -1,0 +1,36 @@
+# duckparq
+
+> Lightweight, self-hosted observability (traces, metrics, and logs) for 2-3 side projects on Railway, Fly.io, Kubernetes, or a single VPS, backed by a single Go binary, embedded DuckDB/DuckLake, and ZSTD Parquet files on S3-compatible object storage without ClickHouse, Kafka, or ZooKeeper.
+
+## Overview
+
+- [Home & Architecture](https://duckparq.com/): Overview of duckparq's single-binary pipeline (`OTel / Datadog -> Go + DuckLake -> Parquet on S3 -> uPlot UI`), ingestion protocols, storage design, and FAQ.
+- Architecture & Storage: Ingest handlers write to an in-memory buffer (default 100,000-record cap, flushing every 1 minute or 5,000 records) that commits `lake.spans`, `lake.metrics`, and `lake.logs` into a local DuckLake metadata catalog (`catalog.ducklake`, `DATA_INLINING_ROW_LIMIT 0`) pointing to UTC-day-partitioned Parquet files on S3/Tigris/R2/MinIO or local disk for zero-`LIST` query pruning. Daily maintenance at `00:30 UTC` enforces retention (default 30 days), compacts files, expires snapshots, cleans up old Parquet files, and backs up `catalog.ducklake` to S3. Auth, sessions, API key hashes, service tags, runtime settings, and dashboards live in a separate local SQLite database (`duckparq_auth.db`).
+- Ingestion Compatibility: Accepts OTLP/HTTP (`/v1/traces`, `/v1/metrics`, `/v1/logs`), native Datadog HTTP (`/v0.3/traces`, `/v0.4/traces`, `/api/v1/series`, `/api/v2/series`, `/api/v1/distribution_points`, `/api/v1/sketches`, `/api/v2/logs`, `/v1/input`), and an optional OTel Collector sidecar supporting OTLP gRPC (`4317`), OTLP HTTP (`4318`), Datadog (`8126`), and DogStatsD (`8125/udp`). All telemetry ingestion requires a named `dpq_` ingest key.
+- AI Agent Access (MCP): Ships a read-only Model Context Protocol server over Streamable HTTP (`/mcp`) and a CGO-free stdio proxy (`duckparq-mcp`) authenticated with revocable, read-only `dpqa_` agent keys calling the same `/api/v1/*` REST query endpoints.
+
+## Documentation & Guides
+
+- [Install Hub](https://duckparq.com/install/): Deployment comparison across Railway, Fly.io, Kubernetes, and Docker Compose, plus shared single-writer (`1` replica, `/app/data` volume) and ingest-auth invariants.
+- [Deploy on Railway](https://duckparq.com/install/railway/): One-click Railway template and TypeScript IaC (`deploy/railway/railway.ts`) with a persistent `/app/data` volume, Tigris S3 bucket, and collector service.
+- [Deploy on Fly.io](https://duckparq.com/install/fly/): One-command `fly launch --ha=false` deployment with a persistent volume and Tigris object storage.
+- [Deploy on Kubernetes](https://duckparq.com/install/kubernetes/): Kustomize manifests (`deploy/k8s/`) with StatefulSet `replicas: 1`, PVC storage, ClusterIP collector ports, and external S3 or `local-s3` MinIO overlay.
+- [Deploy with Docker Compose](https://duckparq.com/install/docker-compose/): Provider-agnostic Compose stack (`deploy/compose/`) for any VPS, Coolify, Dokploy, or local dev with an optional MinIO `local-s3` profile.
+- [Quick Start](https://duckparq.com/quickstart/): 3-step onboarding from Trust-on-First-Use Argon2id admin setup to creating a `dpq_` ingest key and sending OpenTelemetry, Datadog, or cURL telemetry.
+- [MCP Server Guide](https://duckparq.com/mcp/): Connect Claude Code, Codex, OpenCode, or Antigravity via Streamable HTTP (`/mcp`) or `duckparq-mcp` stdio using read-only `dpqa_` keys.
+
+## Comparisons
+
+- [Compare Hub](https://duckparq.com/compare/): Architecture, storage, best-fit, and scaling-ceiling comparison table plus when duckparq is the wrong tool.
+- [duckparq vs Datadog](https://duckparq.com/compare/datadog/): Drop-in Datadog HTTP and DogStatsD intake on S3 storage vs enterprise SaaS pricing, alerting, and 700+ integrations.
+- [duckparq vs SigNoz](https://duckparq.com/compare/signoz/): Single Go binary with embedded DuckLake vs ClickHouse and Keeper for high-volume multi-team APM.
+- [duckparq vs Prometheus + Grafana](https://duckparq.com/compare/prometheus-grafana/): Unified traces, metrics, and logs binary vs composable Prometheus/Mimir, Loki, Tempo, and Grafana dashboards.
+- [duckparq vs OpenObserve](https://duckparq.com/compare/openobserve/): Go + DuckLake zero-LIST catalog pruning and MCP access vs Rust + DataFusion throughput and multi-node clustering.
+- [duckparq vs ClickStack (HyperDX)](https://duckparq.com/compare/clickstack/): Zero-database-server PaaS simplicity vs ClickHouse query speed and browser session replay.
+
+## Live Demo & Source
+
+- [Live Demo](https://demo.duckparq.com): Interactive demo workspace simulating 5 e-commerce services (resets hourly; password: `duckparq`).
+- [GitHub Repository](https://github.com/championswimmer/duckparq): MIT-licensed Go server, collector config, React + uPlot frontend, and deployment manifests.
+- [MCP Documentation (Markdown)](https://github.com/championswimmer/duckparq/blob/main/docs/mcp.md): Full MCP tool reference and client configuration details.
+- [Architecture Notes (Markdown)](https://github.com/championswimmer/duckparq/blob/main/docs/architecture.md): Detailed design breakdown of the buffer, DuckLake schema, compaction, and S3 catalog backups.

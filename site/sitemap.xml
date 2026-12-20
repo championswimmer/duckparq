@@ -2,41 +2,58 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://duckparq.com/</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://duckparq.com/install/</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://duckparq.com/install/railway/</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://duckparq.com/install/fly/</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://duckparq.com/install/kubernetes/</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://duckparq.com/install/docker-compose/</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://duckparq.com/quickstart/</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://duckparq.com/mcp/</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://duckparq.com/compare/</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://duckparq.com/compare/datadog/</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://duckparq.com/compare/signoz/</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://duckparq.com/compare/prometheus-grafana/</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://duckparq.com/compare/openobserve/</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://duckparq.com/compare/clickstack/</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
 </urlset>

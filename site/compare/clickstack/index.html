@@ -4,24 +4,121 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <title>duckparq vs ClickStack (HyperDX) — duckparq</title>
+    <title>duckparq vs ClickStack (HyperDX) — S3 vs ClickHouse</title>
     <meta
       name="description"
-      content="Honest comparison of duckparq and ClickStack (HyperDX paired with ClickHouse) across deployment simplicity, storage, session replay, Datadog compatibility, and scaling."
+      content="Compare duckparq vs ClickStack (HyperDX + ClickHouse): zero-ops single binary on S3 vs ClickHouse speed and browser session replay."
     />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/compare/clickstack/" />
+    <meta property="og:site_name" content="duckparq" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://duckparq.com/compare/clickstack/" />
+    <meta
+      property="og:title"
+      content="duckparq vs ClickStack (HyperDX) — S3 vs ClickHouse"
+    />
+    <meta
+      property="og:description"
+      content="Compare duckparq vs ClickStack (HyperDX + ClickHouse): zero-ops single binary on S3 vs ClickHouse speed and browser session replay."
+    />
+    <meta property="og:image" content="https://duckparq.com/og-compare.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Compare duckparq against Datadog, SigNoz, Prometheus + Grafana, OpenObserve, and ClickStack"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="duckparq vs ClickStack (HyperDX) — S3 vs ClickHouse"
+    />
+    <meta
+      name="twitter:description"
+      content="Compare duckparq vs ClickStack (HyperDX + ClickHouse): zero-ops single binary on S3 vs ClickHouse speed and browser session replay."
+    />
+    <meta name="twitter:image" content="https://duckparq.com/og-compare.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Compare duckparq against Datadog, SigNoz, Prometheus + Grafana, OpenObserve, and ClickStack"
+    />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
     <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
     <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     <link rel="manifest" href="/site.webmanifest" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "TechArticle",
+            "@id": "https://duckparq.com/compare/clickstack/#article",
+            "url": "https://duckparq.com/compare/clickstack/",
+            "headline": "duckparq vs ClickStack (HyperDX) — S3 vs ClickHouse",
+            "description": "Compare duckparq vs ClickStack (HyperDX + ClickHouse): zero-ops single binary on S3 vs ClickHouse speed and browser session replay.",
+            "image": "https://duckparq.com/og-compare.png",
+            "dateModified": "2026-12-20",
+            "inLanguage": "en-US",
+            "author": {
+              "@type": "Organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/"
+            },
+            "publisher": {
+              "@type": "Organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/",
+              "logo": {
+                "@type": "ImageObject",
+                "url": "https://duckparq.com/favicon-96x96.png"
+              }
+            },
+            "mainEntityOfPage": {
+              "@type": "WebPage",
+              "@id": "https://duckparq.com/compare/clickstack/"
+            },
+            "isPartOf": {
+              "@type": "CollectionPage",
+              "@id": "https://duckparq.com/compare/#webpage",
+              "url": "https://duckparq.com/compare/"
+            }
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://duckparq.com/compare/clickstack/#breadcrumb",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Home",
+                "item": "https://duckparq.com/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Compare",
+                "item": "https://duckparq.com/compare/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 3,
+                "name": "duckparq vs ClickStack (HyperDX)",
+                "item": "https://duckparq.com/compare/clickstack/"
+              }
+            ]
+          }
+        ]
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
     />
     <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
@@ -49,6 +146,7 @@
     </script>
   </head>
   <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
     <div class="page">
       <header class="site-header">
         <a href="/" class="brand-lockup" aria-label="duckparq home">
@@ -66,6 +164,7 @@
         <nav class="site-nav" aria-label="Primary navigation">
           <a href="/install/">Install</a>
           <a href="/quickstart/">Quick Start</a>
+          <a href="/mcp/">MCP</a>
           <a href="/compare/" class="is-active">Compare</a>
         </nav>
         <div class="header-actions">
@@ -124,8 +223,10 @@
         </div>
       </header>
 
-      <main>
+      <main id="main-content">
         <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
           <a href="/compare/">Compare</a>
           <span class="breadcrumb-sep" aria-hidden="true">/</span>
           <span aria-current="page">duckparq vs ClickStack (HyperDX)</span>
@@ -159,7 +260,7 @@
                 <strong>Use duckparq</strong> for 2&ndash;3 side projects on
                 Railway, Fly.io, or a single VPS when you want one Go binary,
                 Parquet on S3/Tigris/R2, Datadog/OTLP drop-in intake, and
-                built-in MCP access without sizing or operating ClickHouse.
+                built-in <a href="/mcp/">MCP</a> access without sizing or operating ClickHouse.
               </li>
               <li>
                 <strong>Use ClickStack</strong> when you need sub-second
@@ -205,7 +306,7 @@
                 </tr>
                 <tr>
                   <td>Search &amp; queries</td>
-                  <td>DuckLake SQL, React + uPlot charts, and read-only MCP (<code>/mcp</code>, <code>duckparq-mcp</code>)</td>
+                  <td>DuckLake SQL, React + uPlot charts, and read-only <a href="/mcp/">MCP</a> (<code>/mcp</code>, <code>duckparq-mcp</code>)</td>
                   <td>Lucene-style search, SQL queries, saved views, and alerting rules</td>
                 </tr>
                 <tr>
@@ -262,14 +363,14 @@
                   (<code>8126</code>), and DogStatsD (<code>8125</code>).
                 </li>
                 <li>
-                  <strong>Built-in read-only MCP server:</strong> Expose
+                  <strong>Built-in read-only <a href="/mcp/">MCP</a> server:</strong> Expose
                   <code>/mcp</code> or run <code>duckparq-mcp</code> with
                   revocable <code>dpqa_</code> keys so coding agents can inspect
                   telemetry.
                 </li>
                 <li>
                   <strong>Predictable tiny footprint:</strong> Runs comfortably
-                  in small Railway, Fly.io, or VPS containers with a 1m default
+                  in small <a href="/install/">Railway, Fly.io, or VPS containers</a> with a 1m default
                   flush interval and 30d default retention.
                 </li>
               </ul>
@@ -384,7 +485,7 @@
               <strong>Choose duckparq if</strong> you want a minimal
               MIT-licensed observability stack for 2&ndash;3 side projects on
               Railway, Fly.io, or a single VPS with open S3 Parquet, Datadog/OTLP
-              intake, and MCP agent queries &mdash; and no ClickHouse to manage.
+              intake, and <a href="/mcp/">MCP</a> agent queries &mdash; and no ClickHouse to manage.
             </li>
             <li>
               <strong>Choose ClickStack if</strong> you want browser session
@@ -404,10 +505,24 @@
       <footer class="site-footer">
         <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
         <div class="footer-links">
+          <a
+            href="https://demo.duckparq.com"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Live Demo
+          </a>
           <a href="/install/">Install</a>
           <a href="/quickstart/">Quick Start</a>
+          <a href="/mcp/">MCP</a>
           <a href="/compare/">Compare</a>
-          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq/blob/main/LICENSE"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            MIT License
+          </a>
           <a
             href="https://github.com/championswimmer/duckparq"
             target="_blank"

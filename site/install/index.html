@@ -4,18 +4,121 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <title>Install — duckparq</title>
+    <title>Install duckparq — Railway, Fly.io, Kubernetes &amp; Docker</title>
     <meta
       name="description"
-      content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose with embedded DuckDB, DuckLake metadata, and Parquet files on S3-compatible storage."
+      content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose with embedded DuckDB, DuckLake metadata, and Parquet files on S3 object storage."
     />
     <meta name="theme-color" content="" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href="https://duckparq.com/install/" />
+    <meta property="og:site_name" content="duckparq" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://duckparq.com/install/" />
+    <meta property="og:title" content="Install duckparq — Railway, Fly.io, Kubernetes &amp; Docker" />
+    <meta
+      property="og:description"
+      content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose with embedded DuckDB, DuckLake metadata, and Parquet files on S3 object storage."
+    />
+    <meta property="og:image" content="https://duckparq.com/og-install.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Install duckparq — Railway, Fly.io, Kubernetes &amp; Docker" />
+    <meta
+      name="twitter:description"
+      content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose with embedded DuckDB, DuckLake metadata, and Parquet files on S3 object storage."
+    />
+    <meta name="twitter:image" content="https://duckparq.com/og-install.png" />
+    <meta name="twitter:image:alt" content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "CollectionPage",
+            "@id": "https://duckparq.com/install/#webpage",
+            "url": "https://duckparq.com/install/",
+            "name": "Install duckparq — Railway, Fly.io, Kubernetes & Docker",
+            "description": "Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose with embedded DuckDB, DuckLake metadata, and Parquet files on S3 object storage.",
+            "inLanguage": "en-US",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "duckparq",
+              "url": "https://duckparq.com/"
+            },
+            "mainEntity": {
+              "@id": "https://duckparq.com/install/#targets"
+            },
+            "breadcrumb": {
+              "@id": "https://duckparq.com/install/#breadcrumb"
+            }
+          },
+          {
+            "@type": "ItemList",
+            "@id": "https://duckparq.com/install/#targets",
+            "name": "duckparq Deployment Targets",
+            "numberOfItems": 4,
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Deploy to Railway",
+                "url": "https://duckparq.com/install/railway/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Deploy to Fly.io",
+                "url": "https://duckparq.com/install/fly/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 3,
+                "name": "Deploy to Kubernetes Cluster",
+                "url": "https://duckparq.com/install/kubernetes/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 4,
+                "name": "Deploy with Docker Compose",
+                "url": "https://duckparq.com/install/docker-compose/"
+              }
+            ]
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://duckparq.com/install/#breadcrumb",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Home",
+                "item": "https://duckparq.com/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Install",
+                "item": "https://duckparq.com/install/"
+              }
+            ]
+          }
+        ]
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
     />
     <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
@@ -43,6 +146,7 @@
     </script>
   </head>
   <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
     <div class="page">
       <header class="site-header">
         <a href="/" class="brand-lockup" aria-label="duckparq home">
@@ -60,6 +164,7 @@
         <nav class="site-nav" aria-label="Primary navigation">
           <a href="/install/" aria-current="page">Install</a>
           <a href="/quickstart/">Quick Start</a>
+          <a href="/mcp/">MCP</a>
           <a href="/compare/">Compare</a>
         </nav>
         <div class="header-actions">
@@ -118,7 +223,13 @@
         </div>
       </header>
 
-      <main>
+      <main id="main-content">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">Install</span>
+        </nav>
+
         <nav class="subnav" aria-label="Deployment targets">
           <a href="/install/" aria-current="page">Overview</a>
           <a href="/install/railway/">Railway</a>
@@ -143,7 +254,7 @@
         <section class="platform-grid" aria-label="Deployment targets">
           <a href="/install/railway/" class="platform-link">
             <span class="platform-kicker">Managed PaaS · Template &amp; IaC</span>
-            <h3>Deploy to Railway</h3>
+            <h2>Deploy to Railway</h2>
             <p>
               One-click Railway template or TypeScript IaC provisioning a
               Tigris storage bucket, a 5 GB persistent volume, and a private
@@ -154,7 +265,7 @@
 
           <a href="/install/fly/" class="platform-link">
             <span class="platform-kicker">Edge VMs · Fly Launch &amp; Tigris</span>
-            <h3>Deploy to Fly.io</h3>
+            <h2>Deploy to Fly.io</h2>
             <p>
               1-command <code>fly launch --from</code> using the bundled
               <code>fly.toml</code>: single Fly Machine, 5&nbsp;GB Fly Volume,
@@ -165,7 +276,7 @@
 
           <a href="/install/kubernetes/" class="platform-link">
             <span class="platform-kicker">Kustomize · StatefulSet</span>
-            <h3>Deploy to Kubernetes Cluster</h3>
+            <h2>Deploy to Kubernetes Cluster</h2>
             <p>
               1-replica StatefulSet with a PVC, separate TCP/UDP collector
               Services, and external S3 or local MinIO overlays.
@@ -175,7 +286,7 @@
 
           <a href="/install/docker-compose/" class="platform-link">
             <span class="platform-kicker">VPS · Local Dev</span>
-            <h3>Deploy with Docker Compose</h3>
+            <h2>Deploy with Docker Compose</h2>
             <p>
               Provider-agnostic Compose stack for any S3 bucket via
               environment presets or an optional local MinIO profile.
@@ -280,10 +391,24 @@
       <footer class="site-footer">
         <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
         <div class="footer-links">
+          <a
+            href="https://demo.duckparq.com"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Live Demo
+          </a>
           <a href="/install/">Install</a>
           <a href="/quickstart/">Quick Start</a>
+          <a href="/mcp/">MCP</a>
           <a href="/compare/">Compare</a>
-          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq/blob/main/LICENSE"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            MIT License
+          </a>
           <a
             href="https://github.com/championswimmer/duckparq"
             target="_blank"

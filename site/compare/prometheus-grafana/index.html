@@ -4,24 +4,124 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <title>duckparq vs Prometheus + Grafana — duckparq</title>
+    <title>duckparq vs Prometheus &amp; Grafana (LGTM Stack) Compared</title>
     <meta
       name="description"
-      content="Honest comparison of duckparq vs Prometheus + Grafana (LGTM stack) for side projects on Railway, Fly.io, or a single VPS."
+      content="Compare duckparq vs Prometheus, Loki, Tempo, and Grafana (LGTM): one Go binary and Parquet schema vs composable pull-based observability."
     />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/compare/prometheus-grafana/" />
+    <meta property="og:site_name" content="duckparq" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:type" content="article" />
+    <meta
+      property="og:url"
+      content="https://duckparq.com/compare/prometheus-grafana/"
+    />
+    <meta
+      property="og:title"
+      content="duckparq vs Prometheus &amp; Grafana (LGTM Stack) Compared"
+    />
+    <meta
+      property="og:description"
+      content="Compare duckparq vs Prometheus, Loki, Tempo, and Grafana (LGTM): one Go binary and Parquet schema vs composable pull-based observability."
+    />
+    <meta property="og:image" content="https://duckparq.com/og-compare.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Compare duckparq against Datadog, SigNoz, Prometheus + Grafana, OpenObserve, and ClickStack"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="duckparq vs Prometheus &amp; Grafana (LGTM Stack) Compared"
+    />
+    <meta
+      name="twitter:description"
+      content="Compare duckparq vs Prometheus, Loki, Tempo, and Grafana (LGTM): one Go binary and Parquet schema vs composable pull-based observability."
+    />
+    <meta name="twitter:image" content="https://duckparq.com/og-compare.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Compare duckparq against Datadog, SigNoz, Prometheus + Grafana, OpenObserve, and ClickStack"
+    />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
     <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
     <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     <link rel="manifest" href="/site.webmanifest" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "TechArticle",
+            "@id": "https://duckparq.com/compare/prometheus-grafana/#article",
+            "url": "https://duckparq.com/compare/prometheus-grafana/",
+            "headline": "duckparq vs Prometheus & Grafana (LGTM Stack) Compared",
+            "description": "Compare duckparq vs Prometheus, Loki, Tempo, and Grafana (LGTM): one Go binary and Parquet schema vs composable pull-based observability.",
+            "image": "https://duckparq.com/og-compare.png",
+            "dateModified": "2026-12-20",
+            "inLanguage": "en-US",
+            "author": {
+              "@type": "Organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/"
+            },
+            "publisher": {
+              "@type": "Organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/",
+              "logo": {
+                "@type": "ImageObject",
+                "url": "https://duckparq.com/favicon-96x96.png"
+              }
+            },
+            "mainEntityOfPage": {
+              "@type": "WebPage",
+              "@id": "https://duckparq.com/compare/prometheus-grafana/"
+            },
+            "isPartOf": {
+              "@type": "CollectionPage",
+              "@id": "https://duckparq.com/compare/#webpage",
+              "url": "https://duckparq.com/compare/"
+            }
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://duckparq.com/compare/prometheus-grafana/#breadcrumb",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Home",
+                "item": "https://duckparq.com/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Compare",
+                "item": "https://duckparq.com/compare/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 3,
+                "name": "duckparq vs Prometheus + Grafana",
+                "item": "https://duckparq.com/compare/prometheus-grafana/"
+              }
+            ]
+          }
+        ]
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,400..700;1,400..700&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
     />
     <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
@@ -49,6 +149,7 @@
     </script>
   </head>
   <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
     <div class="page">
       <header class="site-header">
         <a href="/" class="brand-lockup" aria-label="duckparq home">
@@ -66,6 +167,7 @@
         <nav class="site-nav" aria-label="Primary navigation">
           <a href="/install/">Install</a>
           <a href="/quickstart/">Quick Start</a>
+          <a href="/mcp/">MCP</a>
           <a href="/compare/" class="is-active">Compare</a>
         </nav>
         <div class="header-actions">
@@ -124,8 +226,10 @@
         </div>
       </header>
 
-      <main>
+      <main id="main-content">
         <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
           <a href="/compare/">Compare</a>
           <span class="breadcrumb-sep" aria-hidden="true">/</span>
           <span aria-current="page">duckparq vs Prometheus + Grafana</span>
@@ -203,7 +307,7 @@
                 </tr>
                 <tr>
                   <td>Query languages</td>
-                  <td>REST query API + embedded DuckDB SQL &amp; read-only MCP</td>
+                  <td>REST query API + embedded DuckDB SQL &amp; read-only <a href="/mcp/">MCP</a></td>
                   <td>PromQL (metrics), LogQL (logs), and TraceQL (traces)</td>
                 </tr>
                 <tr>
@@ -257,7 +361,7 @@
                 <li>
                   <strong>Push-first on PaaS:</strong> Direct OTLP/HTTP and
                   Datadog HTTP intake (plus optional Collector) works behind
-                  Railway or Fly.io private URLs without scrape targets or
+                  <a href="/install/">Railway or Fly.io</a> private URLs without scrape targets or
                   service discovery.
                 </li>
                 <li>
@@ -266,7 +370,7 @@
                   TraceQL across separate backends.
                 </li>
                 <li>
-                  <strong>Built-in read-only MCP server:</strong> Exposes
+                  <strong>Built-in read-only <a href="/mcp/">MCP</a> server:</strong> Exposes
                   <code>/mcp</code> and a <code>duckparq-mcp</code> stdio proxy
                   using revocable <code>dpqa_</code> keys for coding agents.
                 </li>
@@ -387,7 +491,7 @@
               <strong>Choose duckparq if</strong> you want one MIT-licensed
               process on Railway, Fly.io, or a single VPS to hold traces,
               metrics, and logs for 2&ndash;3 side projects in open S3 Parquet
-              with built-in MCP agent access.
+              with built-in <a href="/mcp/">MCP</a> agent access.
             </li>
             <li>
               <strong>Choose Prometheus + Grafana if</strong> you need alerting,
@@ -406,10 +510,24 @@
       <footer class="site-footer">
         <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
         <div class="footer-links">
+          <a
+            href="https://demo.duckparq.com"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Live Demo
+          </a>
           <a href="/install/">Install</a>
           <a href="/quickstart/">Quick Start</a>
+          <a href="/mcp/">MCP</a>
           <a href="/compare/">Compare</a>
-          <span>MIT License</span>
+          <a
+            href="https://github.com/championswimmer/duckparq/blob/main/LICENSE"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            MIT License
+          </a>
           <a
             href="https://github.com/championswimmer/duckparq"
             target="_blank"
