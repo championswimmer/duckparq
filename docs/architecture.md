@@ -24,6 +24,14 @@ The Go server requires a named ingest key (`dpq_`) for both direct HTTP requests
 
 ## 3. DuckLake Lakehouse Storage (`internal/storage/ducklake.go`, `internal/storage/engine.go`, `internal/storage/s3.go`)
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="duckparq-storage-architecture-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="duckparq-storage-architecture-light.png" />
+    <img alt="duckparq storage and data architecture diagram showing typed DuckDB tables, columnar ZSTD Parquet layout, catalog.ducklake zero-LIST pruning, and hourly/daily compaction" src="duckparq-storage-architecture-light.png" width="100%" />
+  </picture>
+</p>
+
 `duckparq` uses DuckDB's **DuckLake** extension (`duckdb-go/v2 v2.20001.0` / DuckDB `v2.0.1`) as its sole storage engine:
 
 - **Embedded Local Catalog + `DATA_PATH`**:
@@ -68,13 +76,12 @@ start or end bound continues to use the exact time-pruned SQL query.
 
 ## 4. Compaction, Daily Maintenance & Catalog Backup
 
-Every six hours (`compaction_interval`, aligned to UTC at 06:00,
-12:00, and 18:00), `RunCompaction` performs a bounded merge-only pass:
+Every hour by default (`compaction_interval`, `1h` aligned to UTC, skipping midnight UTC which is reserved for daily maintenance), `RunCompaction` performs a bounded merge-only pass:
 
 1. It reads active file counts and sizes from `ducklake_list_files` without an
    object-store `LIST`.
 2. Tables with fewer than 8 small files skip the pass. Inputs are limited to
-   files below 4 KiB and each call considers at most 64 candidate groups.
+   files below 64 MiB and each call considers at most 64 candidate files.
 3. `ducklake_merge_adjacent_files` runs with exclusive engine admission so it
    cannot overlap reads, flushes, or daily maintenance. Failed or timed-out
    passes retry with exponential backoff from 30 seconds to 30 minutes.
@@ -82,7 +89,7 @@ Every six hours (`compaction_interval`, aligned to UTC at 06:00,
    counts, bytes, and the last successful pass.
 
 The interval, count trigger, input size ceiling, and per-table bound are
-configurable. Set the interval to `12h` to favor lower write amplification, or
+configurable. Set the interval to `6h` or `12h` to favor lower write amplification, or
 `0` to disable periodic compaction. Daily maintenance is still responsible for
 full retention, cleanup, and catalog backup.
 

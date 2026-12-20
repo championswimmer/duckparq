@@ -323,55 +323,148 @@
             embedded DuckDB and DuckLake, writing daily partitioned Parquet files directly to
             object storage.
           </p>
-          <figure class="arch-figure">
-            <picture class="arch-picture-dark">
-              <source srcset="/images/duckparq-architecture-dark.webp" type="image/webp" />
-              <img
-                src="/images/duckparq-architecture-dark.png"
-                alt="duckparq architecture diagram showing OpenTelemetry Collector and Datadog ingest flowing into the Go server in-memory buffer, embedded DuckDB and DuckLake catalog, and partitioned Parquet files on S3 object storage queried by the React uPlot UI and MCP server"
-                class="arch-img"
-                width="1600"
-                height="933"
-                loading="lazy"
-                decoding="async"
-              />
-            </picture>
-            <picture class="arch-picture-light">
-              <source srcset="/images/duckparq-architecture-light.webp" type="image/webp" />
-              <img
-                src="/images/duckparq-architecture-light.png"
-                alt="duckparq architecture diagram showing OpenTelemetry Collector and Datadog ingest flowing into the Go server in-memory buffer, embedded DuckDB and DuckLake catalog, and partitioned Parquet files on S3 object storage queried by the React uPlot UI and MCP server"
-                class="arch-img"
-                width="1600"
-                height="933"
-                loading="lazy"
-                decoding="async"
-              />
-            </picture>
-            <figcaption class="arch-caption">
-              Telemetry flows from OTLP and Datadog emitters through the non-blocking Go buffer into
-              embedded DuckLake and zero-LIST partitioned Parquet on S3.
-            </figcaption>
-          </figure>
-          <ol class="arch-steps">
-            <li>
-              <strong>Ingest:</strong> Accept OTLP/gRPC, OTLP/HTTP, native Datadog HTTP traces,
-              series, and logs, or DogStatsD UDP metrics via the bundled collector.
-            </li>
-            <li>
-              <strong>Buffer &amp; commit:</strong> Queue records in a non-blocking in-memory
-              buffer and flush on your configured interval into the embedded DuckLake catalog.
-            </li>
-            <li>
-              <strong>Store:</strong> Write <code>(year, month, day)</code> partitioned Parquet
-              files to Tigris, R2, S3, MinIO, or disk with zero S3 <code>LIST</code> calls at query
-              time.
-            </li>
-            <li>
-              <strong>Query:</strong> Explore spans, logs, and time-series charts in the React +
-              uPlot UI or grant read-only access to AI agents over MCP.
-            </li>
-          </ol>
+
+          <div class="tabs" data-tabs>
+            <div class="tab-list" role="tablist" aria-label="Architecture diagrams">
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-arch-system"
+                aria-controls="panel-arch-system"
+                aria-selected="true"
+                tabindex="0"
+                data-tab-hash="architecture-system"
+              >
+                System &amp; Data Flow
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-arch-storage"
+                aria-controls="panel-arch-storage"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="architecture-storage"
+              >
+                Data Structure &amp; Storage
+              </button>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-arch-system" aria-labelledby="tab-arch-system">
+              <figure class="arch-figure">
+                <picture class="arch-picture-dark">
+                  <source srcset="/images/duckparq-architecture-dark.webp" type="image/webp" />
+                  <img
+                    src="/images/duckparq-architecture-dark.png"
+                    alt="duckparq architecture diagram showing OpenTelemetry Collector and Datadog ingest flowing into the Go server in-memory buffer, embedded DuckDB and DuckLake catalog, and partitioned Parquet files on S3 object storage queried by the React uPlot UI and MCP server"
+                    class="arch-img"
+                    width="1600"
+                    height="933"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
+                <picture class="arch-picture-light">
+                  <source srcset="/images/duckparq-architecture-light.webp" type="image/webp" />
+                  <img
+                    src="/images/duckparq-architecture-light.png"
+                    alt="duckparq architecture diagram showing OpenTelemetry Collector and Datadog ingest flowing into the Go server in-memory buffer, embedded DuckDB and DuckLake catalog, and partitioned Parquet files on S3 object storage queried by the React uPlot UI and MCP server"
+                    class="arch-img"
+                    width="1600"
+                    height="933"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
+                <figcaption class="arch-caption">
+                  Telemetry flows from OTLP and Datadog emitters through the non-blocking Go buffer into
+                  embedded DuckLake and zero-LIST partitioned Parquet on S3.
+                </figcaption>
+              </figure>
+              <ol class="arch-steps">
+                <li>
+                  <strong>Ingest:</strong> Accept OTLP/gRPC, OTLP/HTTP, native Datadog HTTP traces,
+                  series, and logs, or DogStatsD UDP metrics via the bundled collector.
+                </li>
+                <li>
+                  <strong>Buffer &amp; commit:</strong> Queue records in a non-blocking in-memory
+                  buffer and flush on your configured interval into the embedded DuckLake catalog.
+                </li>
+                <li>
+                  <strong>Store:</strong> Write <code>(year, month, day)</code> partitioned Parquet
+                  files to Tigris, R2, S3, MinIO, or disk with zero S3 <code>LIST</code> calls at query
+                  time.
+                </li>
+                <li>
+                  <strong>Query:</strong> Explore spans, logs, and time-series charts in the React +
+                  uPlot UI or grant read-only access to AI agents over MCP.
+                </li>
+              </ol>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-arch-storage" aria-labelledby="tab-arch-storage" hidden>
+              <figure class="arch-figure">
+                <picture class="arch-picture-dark">
+                  <source srcset="/images/duckparq-storage-architecture-dark.webp" type="image/webp" />
+                  <img
+                    src="/images/duckparq-storage-architecture-dark.png"
+                    alt="duckparq storage and data architecture diagram showing typed DuckDB tables (lake.metrics, lake.spans, lake.logs), columnar ZSTD Parquet row groups and footer min/max statistics, UTC Hive partition layout tracked by catalog.ducklake, and hourly/daily compaction merging small flush files into consolidated Parquet files"
+                    class="arch-img"
+                    width="1600"
+                    height="933"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
+                <picture class="arch-picture-light">
+                  <source srcset="/images/duckparq-storage-architecture-light.webp" type="image/webp" />
+                  <img
+                    src="/images/duckparq-storage-architecture-light.png"
+                    alt="duckparq storage and data architecture diagram showing typed DuckDB tables (lake.metrics, lake.spans, lake.logs), columnar ZSTD Parquet row groups and footer min/max statistics, UTC Hive partition layout tracked by catalog.ducklake, and hourly/daily compaction merging small flush files into consolidated Parquet files"
+                    class="arch-img"
+                    width="1600"
+                    height="933"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
+                <figcaption class="arch-caption">
+                  Inside the lakehouse: typed DuckDB tables flush directly to columnar ZSTD Parquet,
+                  tracked by <code>catalog.ducklake</code> and compacted hourly without S3
+                  <code>LIST</code> calls.
+                </figcaption>
+              </figure>
+              <ol class="arch-steps">
+                <li>
+                  <strong>Typed DuckDB tables:</strong> Each flush opens one DuckDB transaction and
+                  appends batches via <code>duckdb.NewAppender</code> into <code>lake.metrics</code>
+                  (13 columns covering gauges, sums, histograms, and summaries),
+                  <code>lake.spans</code> (17 columns), and <code>lake.logs</code> (14 columns).
+                </li>
+                <li>
+                  <strong>Columnar Parquet files:</strong> With
+                  <code>DATA_INLINING_ROW_LIMIT 0</code>, every commit writes ZSTD-compressed
+                  Parquet files with dictionary-encoded strings, JSON attributes/histograms, and
+                  footer <code>min</code>/<code>max</code> zone-map stats for byte-range reads.
+                </li>
+                <li>
+                  <strong>Zero-LIST catalog pruning:</strong> Files land under UTC
+                  <code>year/month/day</code> paths while <code>catalog.ducklake</code> and
+                  <code>service-index.json</code> track active keys and partition stats locally so
+                  queries fetch exact objects directly.
+                </li>
+                <li>
+                  <strong>Hourly &amp; daily compaction:</strong> Hourly
+                  <code>ducklake_merge_adjacent_files</code> merges up to 64 small files (&lt; 64
+                  MiB, when &ge; 8 exist) into larger Parquet files atomically; daily maintenance at
+                  <code>00:30 UTC</code> enforces retention, rewrites delete files, expires old
+                  snapshots, cleans up retired objects, and backs up the catalog to S3.
+                </li>
+              </ol>
+            </div>
+          </div>
         </section>
 
         <section class="home-section" id="deploy" aria-labelledby="deploy-heading">

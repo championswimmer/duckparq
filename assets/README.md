@@ -38,19 +38,22 @@ All brand assets strictly use **3 flat colors** with zero gradients:
   - Do not stretch, squash, rotate, or alter the aspect ratio or icon-to-wordmark proportions.
   - Do not enclose lockups inside arbitrary boxes or extra borders.
 
-## Architecture Diagram
+## Architecture Diagrams
 
-A scientific-style HTML+SVG system architecture diagram (`1440×840` canvas, rendered at `2×` HiDPI) with light and dark themes is maintained alongside the brand assets:
+Scientific-style HTML+SVG architecture diagrams (`1440×840` canvas, rendered at `2×` HiDPI) with light and dark themes are maintained alongside the brand assets:
 
 | Asset | Purpose |
 | :--- | :--- |
-| [`duckparq-architecture.html`](architecture/duckparq-architecture.html) | HTML + SVG source (`?theme=light` / `?theme=dark`) |
+| [`duckparq-architecture.html`](architecture/duckparq-architecture.html) | System & data flow HTML + SVG source (`?theme=light` / `?theme=dark`) |
 | [`duckparq-architecture-light.png`](architecture/duckparq-architecture-light.png) | `2880×1680` light-mode PNG embedded in `README.md` |
 | [`duckparq-architecture-dark.png`](architecture/duckparq-architecture-dark.png) | `2880×1680` dark-mode PNG embedded in `README.md` |
+| [`duckparq-storage-architecture.html`](architecture/duckparq-storage-architecture.html) | Storage & data architecture HTML + SVG source (`?theme=light` / `?theme=dark`) |
+| [`duckparq-storage-architecture-light.png`](../docs/duckparq-storage-architecture-light.png) | `2880×1680` light-mode storage PNG in `docs/` (and resized to `1600×933` PNG/WebP in `site/images/`) |
+| [`duckparq-storage-architecture-dark.png`](../docs/duckparq-storage-architecture-dark.png) | `2880×1680` dark-mode storage PNG in `docs/` (and resized to `1600×933` PNG/WebP in `site/images/`) |
 
 ### Regenerating Architecture PNGs
 
-Run this loop from the repository root. The diagram reads [the shared design tokens](../design/tokens.css) and [the icon](logo/duckparq-icon.svg) from the checkout. Chrome needs access to Google Fonts for Schibsted Grotesk and Red Hat Mono.
+Run this loop from the repository root. Both diagrams read [the shared design tokens](../design/tokens.css) and [the icon](logo/duckparq-icon.svg) from the checkout. Chrome needs access to Google Fonts for Schibsted Grotesk and Red Hat Mono.
 
 ```bash
 for theme in light dark; do
@@ -59,6 +62,17 @@ for theme in light dark; do
     --virtual-time-budget=3000 \
     --screenshot="assets/architecture/duckparq-architecture-$theme.png" \
     "file://$PWD/assets/architecture/duckparq-architecture.html?theme=$theme"
+
+  google-chrome --headless --password-store=basic --disable-gpu \
+    --force-device-scale-factor=2 --window-size=1440,840 --hide-scrollbars \
+    --virtual-time-budget=4000 \
+    --screenshot="docs/duckparq-storage-architecture-$theme.png" \
+    "file://$PWD/assets/architecture/duckparq-storage-architecture.html?theme=$theme"
+
+  magick "docs/duckparq-storage-architecture-$theme.png" -resize 1600x933! \
+    "site/images/duckparq-storage-architecture-$theme.png"
+  cwebp -q 90 "site/images/duckparq-storage-architecture-$theme.png" \
+    -o "site/images/duckparq-storage-architecture-$theme.webp"
 done
 ```
 

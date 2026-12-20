@@ -1093,6 +1093,14 @@ h1 {
   color: var(--dp-text-muted);
 }
 
+.tab-panel > .arch-figure:first-child {
+  margin-top: 0;
+}
+
+.arch-steps {
+  margin-top: 18px;
+}
+
 /* Homepage Editorial Sections */
 .home-section {
   padding: 36px 0;
