@@ -413,7 +413,7 @@
                   <span class="code-block-title">otel-collector-config.yaml</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>extensions:
+                <pre><code data-lang="yaml" data-hl="57-72,80,84,88">extensions:
   health_check:
     endpoint: 0.0.0.0:13133
     path: /
@@ -509,7 +509,7 @@ service:
                   <span class="code-block-title">bash</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>docker run -d --name otel-collector \
+                <pre><code data-lang="bash" data-hl="3-4">docker run -d --name otel-collector \
   -p 4317:4317 -p 4318:4318 -p 8126:8126 -p 8125:8125/udp -p 13133:13133 \
   -e DUCKPARQ_ENDPOINT="https://your-duckparq.example.com" \
   -e DUCKPARQ_INGEST_TOKEN="dpq_..." \
@@ -532,7 +532,7 @@ service:
                   <span class="code-block-title">env (otel-collector service)</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>DUCKPARQ_ENDPOINT=http://duckparq:8080
+                <pre><code data-lang="env">DUCKPARQ_ENDPOINT=http://duckparq:8080
 DUCKPARQ_INGEST_TOKEN=dpq_...</code></pre>
               </div>
 
@@ -584,7 +584,7 @@ DUCKPARQ_INGEST_TOKEN=dpq_...</code></pre>
                   <span class="code-block-title">env (collector)</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>DUCKPARQ_ENDPOINT=http://duckparq:8080
+                <pre><code data-lang="env" data-hl="3">DUCKPARQ_ENDPOINT=http://duckparq:8080
 DUCKPARQ_INGEST_TOKEN=dpq_...
 OTEL_COLLECTOR_BEARER_TOKEN=your-shared-collector-secret</code></pre>
               </div>
@@ -600,7 +600,7 @@ OTEL_COLLECTOR_BEARER_TOKEN=your-shared-collector-secret</code></pre>
                   <span class="code-block-title">env (OTel client SDK)</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example.com
+                <pre><code data-lang="env" data-hl="3">OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example.com
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20your-shared-collector-secret</code></pre>
               </div>
@@ -618,7 +618,7 @@ OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20your-shared-collector-secret</
               <span class="code-block-title">env (OTLP/HTTP)</span>
               <button type="button" class="code-copy-btn">Copy</button>
             </div>
-            <pre><code>OTEL_EXPORTER_OTLP_ENDPOINT=http://&lt;collector-host&gt;:4318
+            <pre><code data-lang="env">OTEL_EXPORTER_OTLP_ENDPOINT=http://&lt;collector-host&gt;:4318
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf</code></pre>
           </div>
           <div class="code-block">
@@ -626,7 +626,7 @@ OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf</code></pre>
               <span class="code-block-title">env (OTLP/gRPC)</span>
               <button type="button" class="code-copy-btn">Copy</button>
             </div>
-            <pre><code>OTEL_EXPORTER_OTLP_ENDPOINT=http://&lt;collector-host&gt;:4317
+            <pre><code data-lang="env">OTEL_EXPORTER_OTLP_ENDPOINT=http://&lt;collector-host&gt;:4317
 OTEL_EXPORTER_OTLP_PROTOCOL=grpc</code></pre>
           </div>
           <p>
@@ -638,7 +638,7 @@ OTEL_EXPORTER_OTLP_PROTOCOL=grpc</code></pre>
               <span class="code-block-title">bash</span>
               <button type="button" class="code-copy-btn">Copy</button>
             </div>
-            <pre><code>curl -fsS http://&lt;collector-host&gt;:13133/
+            <pre><code data-lang="bash">curl -fsS http://&lt;collector-host&gt;:13133/
 
 NOW_NS=$(date +%s%N)
 curl -fsS -X POST http://&lt;collector-host&gt;:4318/v1/traces \

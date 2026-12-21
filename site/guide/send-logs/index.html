@@ -413,7 +413,7 @@
                   <span class="code-block-title">bash</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>npm install pino \
+                <pre><code data-lang="bash">npm install pino \
   @opentelemetry/api-logs \
   @opentelemetry/sdk-logs \
   @opentelemetry/exporter-logs-otlp-http \
@@ -433,7 +433,7 @@
                   <span class="code-block-title">logging.js</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>const { logs } = require("@opentelemetry/api-logs");
+                <pre><code data-lang="js" data-hl="8,16-25">const { logs } = require("@opentelemetry/api-logs");
 const { LoggerProvider, BatchLogRecordProcessor } = require("@opentelemetry/sdk-logs");
 const { OTLPLogExporter } = require("@opentelemetry/exporter-logs-otlp-http");
 const { Resource } = require("@opentelemetry/resources");
@@ -475,7 +475,7 @@ process.on("SIGTERM", () =&gt; {
                   <span class="code-block-title">server.js</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>const express = require("express");
+                <pre><code data-lang="js" data-hl="2,5,8">const express = require("express");
 const pino = require("pino");
 
 const app = express();
@@ -493,7 +493,7 @@ app.listen(3000);</code></pre>
                   <span class="code-block-title">bash</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>DUCKPARQ_INGEST_KEY=dpq_... node --require ./tracing.js --require ./logging.js server.js</code></pre>
+                <pre><code data-lang="bash">DUCKPARQ_INGEST_KEY=dpq_... node --require ./tracing.js --require ./logging.js server.js</code></pre>
               </div>
             </div>
 
@@ -504,7 +504,7 @@ app.listen(3000);</code></pre>
                   <span class="code-block-title">bash</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>pip install flask opentelemetry-sdk opentelemetry-exporter-otlp-proto-http</code></pre>
+                <pre><code data-lang="bash">pip install flask opentelemetry-sdk opentelemetry-exporter-otlp-proto-http</code></pre>
               </div>
 
               <h3>Attach OTLP <code>LoggingHandler</code> to Flask</h3>
@@ -518,7 +518,7 @@ app.listen(3000);</code></pre>
                   <span class="code-block-title">app.py</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>import logging
+                <pre><code data-lang="python" data-hl="10-22,26,31-34">import logging
 import os
 from flask import Flask, jsonify
 from opentelemetry._logs import set_logger_provider
@@ -563,7 +563,7 @@ def create_invoice():
                   <span class="code-block-title">bash</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>go get go.opentelemetry.io/otel/sdk/log \
+                <pre><code data-lang="bash">go get go.opentelemetry.io/otel/sdk/log \
   go.opentelemetry.io/otel/log/global \
   go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp \
   go.opentelemetry.io/contrib/bridges/otelslog</code></pre>
@@ -575,7 +575,7 @@ def create_invoice():
                   <span class="code-block-title">logging.go</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>package main
+                <pre><code data-lang="go" data-hl="18-25">package main
 
 import (
 	"context"
@@ -634,7 +634,7 @@ func initLogger(ctx context.Context, serviceName string) (*slog.Logger, func(con
                   <span class="code-block-title">gin_echo_logging.go</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>// Gin middleware
+                <pre><code data-lang="go" data-hl="2,6-11,15,20-25">// Gin middleware
 r.Use(otelgin.Middleware("orders-gin"))
 r.Use(func(c *gin.Context) {
 	start := time.Now()
@@ -678,7 +678,7 @@ e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
                   <span class="code-block-title">fasthttp_logging.go</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>func logMiddleware(logger *slog.Logger, next fasthttp.RequestHandler) fasthttp.RequestHandler {
+                <pre><code data-lang="go" data-hl="7,15-19,23-24">func logMiddleware(logger *slog.Logger, next fasthttp.RequestHandler) fasthttp.RequestHandler {
 	return func(ctx *fasthttp.RequestCtx) {
 		start := time.Now()
 		next(ctx)
@@ -712,7 +712,7 @@ e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
                   <span class="code-block-title">bash</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>composer require open-telemetry/sdk \
+                <pre><code data-lang="bash">composer require open-telemetry/sdk \
   open-telemetry/exporter-otlp \
   open-telemetry/contrib-logger-monolog \
   php-http/guzzle7-adapter</code></pre>
@@ -722,7 +722,7 @@ e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
                   <span class="code-block-title">config/logging.php</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>'channels' =&gt; [
+                <pre><code data-lang="php" data-hl="4,8-12">'channels' =&gt; [
     'stack' =&gt; [
         'driver' =&gt; 'stack',
         'channels' =&gt; ['stderr', 'duckparq_otel'],
@@ -741,7 +741,7 @@ e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
                   <span class="code-block-title">app/Logging/CreateOtelLogger.php</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>&lt;?php
+                <pre><code data-lang="php" data-hl="19-24">&lt;?php
 
 namespace App\Logging;
 
@@ -791,7 +791,7 @@ class CreateOtelLogger
                   <span class="code-block-title">php</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>use Illuminate\Support\Facades\Http;
+                <pre><code data-lang="php" data-hl="3-5">use Illuminate\Support\Facades\Http;
 
 Http::withHeaders([
     'DD-API-KEY' =&gt; env('DUCKPARQ_INGEST_KEY'),

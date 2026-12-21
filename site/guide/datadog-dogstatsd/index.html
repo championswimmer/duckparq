@@ -434,7 +434,7 @@
                   <span class="code-block-title">datadog.yaml</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>api_key: "dpq_..."
+                <pre><code data-lang="yaml" data-hl="1-2,6,10-12">api_key: "dpq_..."
 dd_url: "https://your-duckparq.example.com"
 
 apm_config:
@@ -454,7 +454,7 @@ logs_config:
                   <span class="code-block-title">env</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>DD_API_KEY=dpq_...
+                <pre><code data-lang="env" data-hl="1-2,4,6-7">DD_API_KEY=dpq_...
 DD_DD_URL=https://your-duckparq.example.com
 DD_APM_ENABLED=true
 DD_APM_DD_URL=https://your-duckparq.example.com
@@ -469,7 +469,7 @@ DD_LOGS_CONFIG_USE_HTTP=true</code></pre>
                   <span class="code-block-title">bash</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>curl -fsS -H "DD-API-KEY: dpq_..." https://your-duckparq.example.com/api/v1/validate
+                <pre><code data-lang="bash">curl -fsS -H "DD-API-KEY: dpq_..." https://your-duckparq.example.com/api/v1/validate
 # Expected: {"valid":true}</code></pre>
               </div>
             </div>
@@ -487,7 +487,7 @@ DD_LOGS_CONFIG_USE_HTTP=true</code></pre>
                   <span class="code-block-title">env (direct HTTPS)</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>DD_API_KEY=dpq_...
+                <pre><code data-lang="env" data-hl="1-2">DD_API_KEY=dpq_...
 DD_TRACE_AGENT_URL=https://your-duckparq.example.com
 DD_SERVICE=orders-api
 DD_ENV=prod
@@ -498,7 +498,7 @@ DD_VERSION=1.2.0</code></pre>
                   <span class="code-block-title">env (via bundled collector)</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>DD_TRACE_AGENT_URL=http://&lt;collector-host&gt;:8126
+                <pre><code data-lang="env" data-hl="1">DD_TRACE_AGENT_URL=http://&lt;collector-host&gt;:8126
 DD_SERVICE=orders-api
 DD_ENV=prod
 DD_VERSION=1.2.0</code></pre>
@@ -510,7 +510,7 @@ DD_VERSION=1.2.0</code></pre>
                   <span class="code-block-title">Node.js (dd-trace)</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>// Import before Express/Fastify/http
+                <pre><code data-lang="js" data-hl="3">// Import before Express/Fastify/http
 require("dd-trace").init({
   url: process.env.DD_TRACE_AGENT_URL,
   service: process.env.DD_SERVICE || "orders-api",
@@ -521,7 +521,7 @@ require("dd-trace").init({
                   <span class="code-block-title">Python (ddtrace)</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>DD_SERVICE=billing-flask \
+                <pre><code data-lang="bash" data-hl="2-3">DD_SERVICE=billing-flask \
 DD_TRACE_AGENT_URL=https://your-duckparq.example.com \
 DD_API_KEY=dpq_... \
 ddtrace-run flask --app app run --port 5000</code></pre>
@@ -531,7 +531,7 @@ ddtrace-run flask --app app run --port 5000</code></pre>
                   <span class="code-block-title">Go (dd-trace-go)</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>import "gopkg.in/DataDog/dd-trace-go.v1/ddtrace/tracer"
+                <pre><code data-lang="go" data-hl="6">import "gopkg.in/DataDog/dd-trace-go.v1/ddtrace/tracer"
 
 tracer.Start(
     tracer.WithService("orders-go"),
@@ -545,7 +545,7 @@ defer tracer.Stop()</code></pre>
                   <span class="code-block-title">PHP (dd-trace-php)</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>DD_SERVICE=shop-laravel
+                <pre><code data-lang="env" data-hl="4">DD_SERVICE=shop-laravel
 DD_ENV=prod
 DD_VERSION=1.0.0
 DD_TRACE_AGENT_URL=http://&lt;collector-host&gt;:8126</code></pre>
@@ -576,7 +576,7 @@ DD_TRACE_AGENT_URL=http://&lt;collector-host&gt;:8126</code></pre>
                   <span class="code-block-title">Node.js (hot-shots)</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>const StatsD = require("hot-shots");
+                <pre><code data-lang="js" data-hl="3-5">const StatsD = require("hot-shots");
 const dogstatsd = new StatsD({
   host: process.env.DD_AGENT_HOST || "otel-collector",
   port: 8125,
@@ -592,7 +592,7 @@ dogstatsd.timing("orders.checkout_ms", 82);</code></pre>
                   <span class="code-block-title">Python (datadog)</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>from datadog import DogStatsd
+                <pre><code data-lang="python" data-hl="4-6">from datadog import DogStatsd
 
 statsd = DogStatsd(
     host="otel-collector",
@@ -609,7 +609,7 @@ statsd.timing("invoices.render_ms", 41.5)</code></pre>
                   <span class="code-block-title">Go (datadog-go/v5/statsd)</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>client, err := statsd.New("otel-collector:8125",
+                <pre><code data-lang="go" data-hl="1-2">client, err := statsd.New("otel-collector:8125",
     statsd.WithTags([]string{"service:orders-go", "env:prod"}),
 )
 if err != nil {
@@ -628,7 +628,7 @@ _ = client.Timing("orders.checkout_ms", 82*time.Millisecond, nil, 1)</code></pre
                   <span class="code-block-title">bash</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>printf 'smoke.requests:1|c|#service:dogstatsd-smoke,env:prod\n' | nc -u -w1 &lt;collector-host&gt; 8125
+                <pre><code data-lang="bash">printf 'smoke.requests:1|c|#service:dogstatsd-smoke,env:prod\n' | nc -u -w1 &lt;collector-host&gt; 8125
 printf 'smoke.latency:42|ms|#service:dogstatsd-smoke,env:prod\n' | nc -u -w1 &lt;collector-host&gt; 8125</code></pre>
               </div>
             </div>
@@ -646,7 +646,7 @@ printf 'smoke.latency:42|ms|#service:dogstatsd-smoke,env:prod\n' | nc -u -w1 &lt
                   <span class="code-block-title">bash</span>
                   <button type="button" class="code-copy-btn">Copy</button>
                 </div>
-                <pre><code>curl -fsS -X POST "https://your-duckparq.example.com/api/v2/logs" \
+                <pre><code data-lang="bash" data-hl="1,3">curl -fsS -X POST "https://your-duckparq.example.com/api/v2/logs" \
   -H "Content-Type: application/json" \
   -H "DD-API-KEY: dpq_..." \
   -d '[
