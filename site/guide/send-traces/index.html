@@ -1,0 +1,1023 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Send Traces to duckparq — Express, Flask, Go &amp; Laravel</title>
+    <meta
+      name="description"
+      content="Send OpenTelemetry traces to duckparq over OTLP/HTTP from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel with copy-paste setup examples."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="canonical" href="https://duckparq.com/guide/send-traces/" />
+    <meta property="og:site_name" content="duckparq" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://duckparq.com/guide/send-traces/" />
+    <meta property="og:title" content="Send Traces to duckparq — Express, Flask, Go &amp; Laravel" />
+    <meta
+      property="og:description"
+      content="Send OpenTelemetry traces to duckparq over OTLP/HTTP from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel with copy-paste setup examples."
+    />
+    <meta property="og:image" content="https://duckparq.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Guide to sending OpenTelemetry traces to duckparq from Express, Flask, Go, and Laravel"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Send Traces to duckparq — Express, Flask, Go &amp; Laravel" />
+    <meta
+      name="twitter:description"
+      content="Send OpenTelemetry traces to duckparq over OTLP/HTTP from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel with copy-paste setup examples."
+    />
+    <meta name="twitter:image" content="https://duckparq.com/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Guide to sending OpenTelemetry traces to duckparq from Express, Flask, Go, and Laravel"
+    />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "TechArticle",
+            "@id": "https://duckparq.com/guide/send-traces/#article",
+            "url": "https://duckparq.com/guide/send-traces/",
+            "headline": "Send Traces to duckparq — Express, Flask, Go & Laravel",
+            "description": "Send OpenTelemetry traces to duckparq over OTLP/HTTP from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel with copy-paste setup examples.",
+            "image": "https://duckparq.com/og-image.png",
+            "dateModified": "2026-12-21",
+            "inLanguage": "en-US",
+            "author": {
+              "@type": "Organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/"
+            },
+            "publisher": {
+              "@type": "Organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/",
+              "logo": {
+                "@type": "ImageObject",
+                "url": "https://duckparq.com/favicon-96x96.png"
+              }
+            },
+            "mainEntityOfPage": {
+              "@type": "WebPage",
+              "@id": "https://duckparq.com/guide/send-traces/"
+            },
+            "isPartOf": {
+              "@type": "CollectionPage",
+              "@id": "https://duckparq.com/guide/#webpage",
+              "url": "https://duckparq.com/guide/"
+            }
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://duckparq.com/guide/send-traces/#breadcrumb",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Home",
+                "item": "https://duckparq.com/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Guides",
+                "item": "https://duckparq.com/guide/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 3,
+                "name": "Send Traces",
+                "item": "https://duckparq.com/guide/send-traces/"
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Why is duckparq returning 401 Unauthorized on POST /v1/traces?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "duckparq always enforces ingest authentication using a named dpq_ key created in Config → Connect → Ingestion. When passing Authorization via OTEL_EXPORTER_OTLP_HEADERS, strict SDKs require URL-encoding the space as Bearer%20<dpq_key>. Alternatively, pass X-API-Key=<dpq_key>, which requires no space encoding and works identically on /v1/traces, /v1/metrics, and /v1/logs."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does duckparq accept OTLP/gRPC directly on port 8080?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. The duckparq Go server listens for OTLP/HTTP (application/x-protobuf and application/json with gzip, deflate, or zstd compression) on POST /v1/traces, POST /v1/metrics, and POST /v1/logs. To ingest OTLP/gRPC on port 4317, send traffic through the bundled otel-collector."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Why do my traces not appear immediately in Traces Explorer?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Ingest requests are queued in duckparq's non-blocking in-memory buffer and flushed into DuckLake every 1 minute by default (or immediately when 5,000 records accumulate). OpenTelemetry SDKs and the collector also batch spans briefly before exporting."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Why are my spans grouped under an unknown service name?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Make sure OTEL_SERVICE_NAME is set in your process environment or set semconv.ServiceName(...) on the OpenTelemetry Resource in code. Without resource attribute service.name, spans cannot be attributed to your service in Traces Explorer."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/guide/" aria-current="page">Guides</a>
+          <a href="/mcp/">MCP</a>
+          <a href="/compare/">Compare</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main id="main-content">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <a href="/guide/">Guides</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">Send Traces</span>
+        </nav>
+
+        <nav class="subnav" aria-label="Integration guides">
+          <a href="/guide/">Overview</a>
+          <a href="/guide/send-traces/" aria-current="page">Send Traces</a>
+          <a href="/guide/send-logs/">Send Logs</a>
+          <a href="/guide/otel-collector/">OTel Collector</a>
+          <a href="/guide/datadog-dogstatsd/">Datadog &amp; DogStatsD</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Tracing Guide</p>
+          <h1>Send OpenTelemetry traces to duckparq</h1>
+          <p class="doc-lead">
+            Export distributed traces over <strong>OTLP/HTTP</strong>
+            (<code>POST /v1/traces</code>) or through the bundled
+            <strong>OTel Collector</strong> from <strong>Express</strong>,
+            <strong>Flask</strong>, <strong>Go (Gin, Echo, fasthttp)</strong>,
+            and <strong>Laravel</strong>.
+          </p>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-prereqs">
+          <div class="step-header">
+            <span class="step-num">01</span>
+            <h2 id="step-prereqs">Prerequisites &amp; OTLP endpoint</h2>
+          </div>
+          <p>
+            Create a named ingest key (<code>dpq_...</code>) under
+            <strong>Config &rarr; Connect &rarr; Ingestion</strong> (see
+            <a href="/quickstart/">Quick Start</a>). Set the base OTLP URL
+            without a trailing <code>/v1/traces</code> — standard OpenTelemetry
+            SDKs append <code>/v1/traces</code> automatically.
+          </p>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">env (direct HTTPS to duckparq)</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>OTEL_SERVICE_NAME=orders-api
+OTEL_EXPORTER_OTLP_ENDPOINT=https://your-duckparq.example.com
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_HEADERS=X-API-Key=&lt;YOUR_DPQ_TOKEN&gt;
+OTEL_TRACES_EXPORTER=otlp</code></pre>
+          </div>
+          <div class="callout callout-info">
+            <p class="callout-title">Auth Header Tip &amp; Collector Option</p>
+            <p>
+              <strong>duckparq</strong> accepts
+              <code>Authorization: Bearer &lt;dpq_key&gt;</code>,
+              <code>X-API-Key: &lt;dpq_key&gt;</code>, or
+              <code>DD-API-KEY: &lt;dpq_key&gt;</code> on
+              <code>/v1/traces</code>. In <code>OTEL_EXPORTER_OTLP_HEADERS</code>,
+              <code>X-API-Key=&lt;YOUR_DPQ_TOKEN&gt;</code> avoids space-encoding
+              quirks across SDKs (if using <code>Authorization</code>, URL-encode
+              the space as <code>Authorization=Bearer%20&lt;YOUR_DPQ_TOKEN&gt;</code>).
+            </p>
+            <p>
+              Sending via the bundled
+              <a href="/guide/otel-collector/">OTel Collector</a> on a private
+              network instead? Set
+              <code>OTEL_EXPORTER_OTLP_ENDPOINT=http://&lt;collector-host&gt;:4318</code>
+              (HTTP) or <code>:4317</code> (gRPC) and omit client headers when
+              public auth is not enabled.
+            </p>
+          </div>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-frameworks">
+          <div class="step-header">
+            <span class="step-num">02</span>
+            <h2 id="step-frameworks">Instrument your web framework</h2>
+          </div>
+          <p>
+            Pick your framework below. Every example exports gzip-compatible
+            OTLP/HTTP protobuf spans straight to <code>duckparq</code> (or to
+            your collector) and includes a custom child span so you can see
+            nested waterfalls right away.
+          </p>
+
+          <div class="tabs" data-tabs>
+            <div class="tab-list" role="tablist" aria-label="Web frameworks for tracing">
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-trace-express"
+                aria-controls="panel-trace-express"
+                aria-selected="true"
+                tabindex="0"
+                data-tab-hash="express"
+              >
+                Express (Node.js)
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-trace-flask"
+                aria-controls="panel-trace-flask"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="flask"
+              >
+                Flask (Python)
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-trace-go-gin-echo"
+                aria-controls="panel-trace-go-gin-echo"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="go-gin-echo"
+              >
+                Go (Gin &amp; Echo)
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-trace-go-fasthttp"
+                aria-controls="panel-trace-go-fasthttp"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="go-fasthttp"
+              >
+                Go (fasthttp)
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-trace-laravel"
+                aria-controls="panel-trace-laravel"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="laravel"
+              >
+                Laravel (PHP)
+              </button>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-trace-express" aria-labelledby="tab-trace-express">
+              <h3>Install OpenTelemetry packages</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>npm install @opentelemetry/sdk-node \
+  @opentelemetry/auto-instrumentations-node \
+  @opentelemetry/exporter-trace-otlp-proto \
+  @opentelemetry/api</code></pre>
+              </div>
+
+              <h3>Initialize tracing before Express loads (<code>tracing.js</code>)</h3>
+              <p>
+                Loading <code>tracing.js</code> before <code>express</code> lets
+                auto-instrumentation wrap HTTP, Express routing, and outbound
+                <code>fetch</code>/DB calls automatically.
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">tracing.js</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>const { NodeSDK } = require("@opentelemetry/sdk-node");
+const { getNodeAutoInstrumentations } = require("@opentelemetry/auto-instrumentations-node");
+const { OTLPTraceExporter } = require("@opentelemetry/exporter-trace-otlp-proto");
+
+const endpoint = (process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "https://your-duckparq.example.com").replace(/\/$/, "");
+const traceExporter = new OTLPTraceExporter({
+  url: `${endpoint}/v1/traces`,
+  headers: {
+    Authorization: `Bearer ${process.env.DUCKPARQ_INGEST_KEY}`,
+  },
+});
+
+const sdk = new NodeSDK({
+  serviceName: process.env.OTEL_SERVICE_NAME || "orders-api",
+  traceExporter,
+  instrumentations: [
+    getNodeAutoInstrumentations({
+      "@opentelemetry/instrumentation-fs": { enabled: false },
+    }),
+  ],
+});
+
+sdk.start();
+
+process.on("SIGTERM", () =&gt; {
+  sdk.shutdown().finally(() =&gt; process.exit(0));
+});</code></pre>
+              </div>
+
+              <h3>Add a custom child span in Express (<code>server.js</code>)</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">server.js</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>const express = require("express");
+const { trace, SpanStatusCode } = require("@opentelemetry/api");
+
+const app = express();
+const tracer = trace.getTracer("orders-api");
+
+app.post("/orders", async (req, res) =&gt; {
+  await tracer.startActiveSpan("payments.charge", async (span) =&gt; {
+    try {
+      span.setAttribute("order.currency", "USD");
+      await new Promise((r) =&gt; setTimeout(r, 40));
+      span.setStatus({ code: SpanStatusCode.OK });
+      res.status(201).json({ status: "created" });
+    } catch (err) {
+      span.recordException(err);
+      span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
+      res.status(500).json({ error: "charge failed" });
+    } finally {
+      span.end();
+    }
+  });
+});
+
+app.listen(3000, () =&gt; console.log("listening on :3000"));</code></pre>
+              </div>
+
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>DUCKPARQ_INGEST_KEY=dpq_... node --require ./tracing.js server.js</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-trace-flask" aria-labelledby="tab-trace-flask" hidden>
+              <h3>Install OpenTelemetry Python packages</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>pip install flask opentelemetry-distro \
+  opentelemetry-exporter-otlp-proto-http \
+  opentelemetry-instrumentation-flask</code></pre>
+              </div>
+
+              <h3>Option A: Zero-code auto-instrumentation</h3>
+              <p>
+                Run Flask (or Gunicorn) under <code>opentelemetry-instrument</code>
+                using the environment variables from Step 01:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>OTEL_SERVICE_NAME=billing-flask \
+OTEL_EXPORTER_OTLP_ENDPOINT=https://your-duckparq.example.com \
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf \
+OTEL_EXPORTER_OTLP_HEADERS="X-API-Key=dpq_..." \
+OTEL_TRACES_EXPORTER=otlp \
+opentelemetry-instrument flask --app app run --port 5000</code></pre>
+              </div>
+
+              <h3>Option B: Explicit SDK setup with custom spans (<code>app.py</code>)</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">app.py</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>import os
+import time
+from flask import Flask, jsonify
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.instrumentation.flask import FlaskInstrumentor
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+resource = Resource.create({"service.name": os.getenv("OTEL_SERVICE_NAME", "billing-flask")})
+provider = TracerProvider(resource=resource)
+provider.add_span_processor(
+    BatchSpanProcessor(
+        OTLPSpanExporter(
+            endpoint=os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://your-duckparq.example.com").rstrip("/") + "/v1/traces",
+            headers={"Authorization": f"Bearer {os.environ['DUCKPARQ_INGEST_KEY']}"},
+        )
+    )
+)
+trace.set_tracer_provider(provider)
+
+app = Flask(__name__)
+FlaskInstrumentor().instrument_app(app)
+tracer = trace.get_tracer("billing-flask")
+
+
+@app.post("/invoices")
+def create_invoice():
+    with tracer.start_as_current_span("invoices.persist") as span:
+        span.set_attribute("invoice.plan", "pro")
+        time.sleep(0.03)
+        return jsonify({"status": "queued"}), 201</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-trace-go-gin-echo" aria-labelledby="tab-trace-go-gin-echo" hidden>
+              <h3>Install Go OpenTelemetry packages</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>go get go.opentelemetry.io/otel \
+  go.opentelemetry.io/otel/sdk \
+  go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp \
+  go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin \
+  go.opentelemetry.io/contrib/instrumentation/github.com/labstack/echo/otelecho</code></pre>
+              </div>
+
+              <h3>Shared OTLP/HTTP tracer initializer (<code>tracing.go</code>)</h3>
+              <p>
+                Reuse this helper across Gin, Echo, and fasthttp. Always call the
+                returned <code>shutdown</code> function before exit so buffered
+                spans flush to <code>duckparq</code>.
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">tracing.go</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>package main
+
+import (
+	"context"
+	"os"
+	"strings"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/sdk/resource"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
+)
+
+func initTracer(ctx context.Context, serviceName string) (func(context.Context) error, error) {
+	endpoint := strings.TrimRight(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"), "/")
+	exporter, err := otlptracehttp.New(ctx,
+		otlptracehttp.WithEndpointURL(endpoint+"/v1/traces"),
+		otlptracehttp.WithHeaders(map[string]string{
+			"Authorization": "Bearer " + os.Getenv("DUCKPARQ_INGEST_KEY"),
+		}),
+		otlptracehttp.WithCompression(otlptracehttp.GzipCompression),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := resource.New(ctx,
+		resource.WithAttributes(semconv.ServiceName(serviceName)),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	tp := sdktrace.NewTracerProvider(
+		sdktrace.WithBatcher(exporter),
+		sdktrace.WithResource(res),
+	)
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{},
+		propagation.Baggage{},
+	))
+	return tp.Shutdown, nil
+}</code></pre>
+              </div>
+
+              <h3>Wire middleware in Gin</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">main_gin.go</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>ctx := context.Background()
+shutdown, err := initTracer(ctx, "orders-gin")
+if err != nil {
+	log.Fatal(err)
+}
+defer shutdown(ctx)
+
+r := gin.New()
+r.Use(otelgin.Middleware("orders-gin"))
+
+tracer := otel.Tracer("orders-gin")
+r.GET("/orders/:id", func(c *gin.Context) {
+	spanCtx, span := tracer.Start(c.Request.Context(), "db.load_order")
+	defer span.End()
+
+	span.SetAttributes(attribute.String("order.id", c.Param("id")))
+	_ = spanCtx // pass spanCtx to SQL/HTTP calls
+	c.JSON(http.StatusOK, gin.H{"id": c.Param("id")})
+})
+log.Fatal(r.Run(":8080"))</code></pre>
+              </div>
+
+              <h3>Wire middleware in Echo</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">main_echo.go</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>ctx := context.Background()
+shutdown, err := initTracer(ctx, "orders-echo")
+if err != nil {
+	log.Fatal(err)
+}
+defer shutdown(ctx)
+
+e := echo.New()
+e.Use(otelecho.Middleware("orders-echo"))
+
+tracer := otel.Tracer("orders-echo")
+e.GET("/orders/:id", func(c echo.Context) error {
+	spanCtx, span := tracer.Start(c.Request().Context(), "db.load_order")
+	defer span.End()
+
+	span.SetAttributes(attribute.String("order.id", c.Param("id")))
+	_ = spanCtx // pass spanCtx to SQL/HTTP calls
+	return c.JSON(http.StatusOK, map[string]string{"id": c.Param("id")})
+})
+log.Fatal(e.Start(":8080"))</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-trace-go-fasthttp" aria-labelledby="tab-trace-go-fasthttp" hidden>
+              <h3>Why fasthttp needs a thin wrapper</h3>
+              <p>
+                <code>valyala/fasthttp</code> does not implement standard
+                <code>net/http</code> interfaces, so <code>otelhttp</code>
+                middleware cannot wrap it directly. A small middleware extracts
+                incoming W3C <code>traceparent</code> headers, starts a server
+                span, and stores the traced <code>context.Context</code> on
+                <code>RequestCtx</code> for downstream spans and logs.
+              </p>
+
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>go get github.com/valyala/fasthttp \
+  go.opentelemetry.io/otel \
+  go.opentelemetry.io/otel/sdk \
+  go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp</code></pre>
+              </div>
+
+              <h3>fasthttp tracing middleware (<code>main_fasthttp.go</code>)</h3>
+              <p>
+                Reuse <code>initTracer</code> from the <strong>Go (Gin &amp; Echo)</strong>
+                tab, then wrap your handler:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">main_fasthttp.go</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>package main
+
+import (
+	"context"
+	"log"
+
+	"github.com/valyala/fasthttp"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
+	oteltrace "go.opentelemetry.io/otel/trace"
+)
+
+const otelCtxKey = "otel_context"
+
+func traceMiddleware(serviceName string, next fasthttp.RequestHandler) fasthttp.RequestHandler {
+	tracer := otel.Tracer(serviceName)
+	propagator := otel.GetTextMapPropagator()
+
+	return func(ctx *fasthttp.RequestCtx) {
+		carrier := propagation.MapCarrier{}
+		ctx.Request.Header.VisitAll(func(k, v []byte) {
+			carrier[string(k)] = string(v)
+		})
+
+		reqCtx := propagator.Extract(context.Background(), carrier)
+		method := string(ctx.Method())
+		path := string(ctx.Path())
+
+		reqCtx, span := tracer.Start(reqCtx, method+" "+path,
+			oteltrace.WithSpanKind(oteltrace.SpanKindServer),
+			oteltrace.WithAttributes(
+				semconv.HTTPRequestMethodKey.String(method),
+				semconv.URLPath(path),
+			),
+		)
+		defer span.End()
+
+		ctx.SetUserValue(otelCtxKey, reqCtx)
+		next(ctx)
+
+		status := ctx.Response.StatusCode()
+		span.SetAttributes(semconv.HTTPResponseStatusCode(status))
+		if status &gt;= 500 {
+			span.SetStatus(codes.Error, "server error")
+		} else {
+			span.SetStatus(codes.Ok, "")
+		}
+	}
+}
+
+func requestContext(ctx *fasthttp.RequestCtx) context.Context {
+	if reqCtx, ok := ctx.UserValue(otelCtxKey).(context.Context); ok {
+		return reqCtx
+	}
+	return context.Background()
+}
+
+func main() {
+	shutdown, err := initTracer(context.Background(), "edge-fasthttp")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer shutdown(context.Background())
+
+	tracer := otel.Tracer("edge-fasthttp")
+	handler := func(ctx *fasthttp.RequestCtx) {
+		_, child := tracer.Start(requestContext(ctx), "cache.lookup")
+		defer child.End()
+		ctx.SetStatusCode(fasthttp.StatusOK)
+		ctx.SetBodyString("ok")
+	}
+
+	log.Fatal(fasthttp.ListenAndServe(":8080", traceMiddleware("edge-fasthttp", handler)))
+}</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-trace-laravel" aria-labelledby="tab-trace-laravel" hidden>
+              <h3>Install OpenTelemetry PHP packages</h3>
+              <p>
+                Install the SDK, OTLP exporter, and Laravel auto-instrumentation
+                package via Composer. Auto-instrumentation hooks into Laravel
+                when the <code>opentelemetry</code> PECL C extension is loaded.
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>composer require open-telemetry/sdk \
+  open-telemetry/exporter-otlp \
+  open-telemetry/opentelemetry-auto-laravel \
+  php-http/guzzle7-adapter</code></pre>
+              </div>
+
+              <h3>Configure environment variables (<code>.env</code>)</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">.env</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>OTEL_PHP_AUTOLOAD_ENABLED=true
+OTEL_SERVICE_NAME=shop-laravel
+OTEL_TRACES_EXPORTER=otlp
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_ENDPOINT=https://your-duckparq.example.com
+OTEL_EXPORTER_OTLP_HEADERS="X-API-Key=dpq_..."</code></pre>
+              </div>
+
+              <h3>Emit manual spans (with or without <code>ext-opentelemetry</code>)</h3>
+              <p>
+                If you cannot install the C extension on your host, register a
+                <code>TracerProvider</code> in a service provider and wrap
+                requests or jobs in a middleware:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">app/Providers/TracingServiceProvider.php</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>&lt;?php
+
+namespace App\Providers;
+
+use Illuminate\Support\ServiceProvider;
+use OpenTelemetry\Contrib\Otlp\OtlpHttpTransportFactory;
+use OpenTelemetry\Contrib\Otlp\SpanExporter;
+use OpenTelemetry\SDK\Common\Attribute\Attributes;
+use OpenTelemetry\SDK\Resource\ResourceInfo;
+use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
+use OpenTelemetry\SDK\Trace\TracerProvider;
+use OpenTelemetry\SemConv\ResourceAttributes;
+
+class TracingServiceProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        $this-&gt;app-&gt;singleton(TracerProvider::class, function () {
+            $endpoint = rtrim((string) env('OTEL_EXPORTER_OTLP_ENDPOINT'), '/');
+            $transport = (new OtlpHttpTransportFactory())-&gt;create(
+                $endpoint . '/v1/traces',
+                'application/x-protobuf',
+                ['Authorization' =&gt; 'Bearer ' . env('DUCKPARQ_INGEST_KEY')],
+            );
+
+            $resource = ResourceInfo::create(Attributes::create([
+                ResourceAttributes::SERVICE_NAME =&gt; env('OTEL_SERVICE_NAME', 'shop-laravel'),
+            ]));
+
+            return TracerProvider::builder()
+                -&gt;setResource($resource)
+                -&gt;addSpanProcessor(new SimpleSpanProcessor(new SpanExporter($transport)))
+                -&gt;build();
+        });
+    }
+}</code></pre>
+              </div>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">app/Http/Controllers/CheckoutController.php</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>&lt;?php
+
+$tracer = app(\OpenTelemetry\SDK\Trace\TracerProvider::class)-&gt;getTracer('shop-laravel');
+$span = $tracer-&gt;spanBuilder('checkout.charge')-&gt;startSpan();
+$span-&gt;setAttribute('cart.items', 3);
+
+try {
+    // Perform checkout work
+    return response()-&gt;json(['status' =&gt; 'paid']);
+} catch (\Throwable $e) {
+    $span-&gt;recordException($e);
+    $span-&gt;setStatus(\OpenTelemetry\API\Trace\StatusCode::STATUS_ERROR, $e-&gt;getMessage());
+    throw $e;
+} finally {
+    $span-&gt;end();
+}</code></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-verify">
+          <div class="step-header">
+            <span class="step-num">03</span>
+            <h2 id="step-verify">Verify traces in Traces Explorer</h2>
+          </div>
+          <ol>
+            <li>Hit a route on your instrumented app a few times (include one failing route if you want to test error highlighting).</li>
+            <li>Wait up to <code>1m</code> for duckparq's default flush interval (or lower <strong>flush_interval</strong> under <strong>Config &rarr; Settings</strong>).</li>
+            <li>Open <strong>Traces</strong> in the duckparq dashboard and filter by your <code>service.name</code> (for example <code>orders-api</code>, <code>billing-flask</code>, or <code>edge-fasthttp</code>).</li>
+            <li>Click any trace ID to inspect the span waterfall, duration breakdown, attributes, and recorded exception events. If you also emit <a href="/guide/send-logs/">structured logs</a> with the same trace context, matching logs link directly from the trace view.</li>
+          </ol>
+        </section>
+
+        <section class="doc-section" id="faq" aria-labelledby="faq-heading">
+          <p class="eyebrow">Troubleshooting</p>
+          <h2 id="faq-heading">Common questions</h2>
+          <div class="faq-list">
+            <details class="faq-item" open>
+              <summary>Why is duckparq returning 401 Unauthorized on POST /v1/traces?</summary>
+              <div class="faq-answer">
+                <p>
+                  duckparq always enforces ingest authentication using a named
+                  <code>dpq_</code> key created in
+                  <strong>Config &rarr; Connect &rarr; Ingestion</strong>. When
+                  passing <code>Authorization</code> via
+                  <code>OTEL_EXPORTER_OTLP_HEADERS</code>, strict SDKs require
+                  URL-encoding the space as
+                  <code>Bearer%20&lt;dpq_key&gt;</code>. Alternatively, pass
+                  <code>X-API-Key=&lt;dpq_key&gt;</code>, which requires no
+                  space encoding and works identically on
+                  <code>/v1/traces</code>, <code>/v1/metrics</code>, and
+                  <code>/v1/logs</code>.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>Does duckparq accept OTLP/gRPC directly on port 8080?</summary>
+              <div class="faq-answer">
+                <p>
+                  No. The duckparq Go server listens for OTLP/HTTP
+                  (<code>application/x-protobuf</code> and
+                  <code>application/json</code> with <code>gzip</code>,
+                  <code>deflate</code>, or <code>zstd</code> compression) on
+                  <code>POST /v1/traces</code>, <code>POST /v1/metrics</code>,
+                  and <code>POST /v1/logs</code>. To ingest OTLP/gRPC on port
+                  <code>4317</code>, send traffic through the bundled
+                  <a href="/guide/otel-collector/">otel-collector</a>.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>Why do my traces not appear immediately in Traces Explorer?</summary>
+              <div class="faq-answer">
+                <p>
+                  Ingest requests are queued in duckparq's non-blocking
+                  in-memory buffer and flushed into DuckLake every 1 minute by
+                  default (or immediately when 5,000 records accumulate).
+                  OpenTelemetry SDKs and the collector also batch spans briefly
+                  before exporting.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>Why are my spans grouped under an unknown service name?</summary>
+              <div class="faq-answer">
+                <p>
+                  Make sure <code>OTEL_SERVICE_NAME</code> is set in your
+                  process environment or set
+                  <code>semconv.ServiceName(...)</code> on the OpenTelemetry
+                  Resource in code. Without resource attribute
+                  <code>service.name</code>, spans cannot be attributed to your
+                  service in Traces Explorer.
+                </p>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/guide/" class="btn-outline">&larr; All Guides</a>
+          <a href="/guide/send-logs/" class="btn-primary">Next: Send Logs &rarr;</a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="https://demo.duckparq.com" target="_blank" rel="noopener noreferrer">Live Demo</a>
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/guide/">Guides</a>
+          <a href="/mcp/">MCP</a>
+          <a href="/compare/">Compare</a>
+          <a href="https://github.com/championswimmer/duckparq/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+          <a href="https://github.com/championswimmer/duckparq" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

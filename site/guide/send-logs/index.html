@@ -1,0 +1,906 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Send Logs to duckparq — Express, Flask, Go &amp; Laravel</title>
+    <meta
+      name="description"
+      content="Ship trace-correlated structured logs to duckparq over OTLP /v1/logs or Datadog /api/v2/logs from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="canonical" href="https://duckparq.com/guide/send-logs/" />
+    <meta property="og:site_name" content="duckparq" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://duckparq.com/guide/send-logs/" />
+    <meta property="og:title" content="Send Logs to duckparq — Express, Flask, Go &amp; Laravel" />
+    <meta
+      property="og:description"
+      content="Ship trace-correlated structured logs to duckparq over OTLP /v1/logs or Datadog /api/v2/logs from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel."
+    />
+    <meta property="og:image" content="https://duckparq.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Guide to sending structured logs to duckparq from Express, Flask, Go, and Laravel"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Send Logs to duckparq — Express, Flask, Go &amp; Laravel" />
+    <meta
+      name="twitter:description"
+      content="Ship trace-correlated structured logs to duckparq over OTLP /v1/logs or Datadog /api/v2/logs from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel."
+    />
+    <meta name="twitter:image" content="https://duckparq.com/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Guide to sending structured logs to duckparq from Express, Flask, Go, and Laravel"
+    />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "TechArticle",
+            "@id": "https://duckparq.com/guide/send-logs/#article",
+            "url": "https://duckparq.com/guide/send-logs/",
+            "headline": "Send Logs to duckparq — Express, Flask, Go & Laravel",
+            "description": "Ship trace-correlated structured logs to duckparq over OTLP /v1/logs or Datadog /api/v2/logs from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel.",
+            "image": "https://duckparq.com/og-image.png",
+            "dateModified": "2026-12-21",
+            "inLanguage": "en-US",
+            "author": {
+              "@type": "Organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/"
+            },
+            "publisher": {
+              "@type": "Organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/",
+              "logo": {
+                "@type": "ImageObject",
+                "url": "https://duckparq.com/favicon-96x96.png"
+              }
+            },
+            "mainEntityOfPage": {
+              "@type": "WebPage",
+              "@id": "https://duckparq.com/guide/send-logs/"
+            },
+            "isPartOf": {
+              "@type": "CollectionPage",
+              "@id": "https://duckparq.com/guide/#webpage",
+              "url": "https://duckparq.com/guide/"
+            }
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://duckparq.com/guide/send-logs/#breadcrumb",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Home",
+                "item": "https://duckparq.com/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Guides",
+                "item": "https://duckparq.com/guide/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 3,
+                "name": "Send Logs",
+                "item": "https://duckparq.com/guide/send-logs/"
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Should I send logs via OTLP /v1/logs or Datadog /api/v2/logs?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Use OTLP /v1/logs when your app already runs OpenTelemetry tracing so logs automatically carry trace_id, span_id, severity, and typed JSON attributes. Use Datadog HTTP (/api/v2/logs or /v1/input) when you want a zero-dependency HTTP shipper or already send Datadog-formatted logs."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I send Datadog logs through the bundled OTel Collector?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. The OTel Collector datadog receiver supports APM traces and metrics only. Send Datadog HTTP logs directly to duckparq at POST /api/v2/logs or POST /v1/input using your dpq_ key in DD-API-KEY."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How are logs correlated with traces in duckparq?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "OTLP log records carry traceId and spanId fields automatically when emitted through an OTel logger bridge (such as Pino instrumentation, Python LoggingHandler, or Go otelslog) while a span is active. Datadog HTTP logs support dd.trace_id and dd.span_id correlation fields."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does duckparq support compressed or plain-text log payloads?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Both OTLP /v1/logs and native Datadog /api/v2/logs accept gzip, deflate, and zstd Content-Encoding up to 16 MiB. Datadog HTTP log endpoints accept JSON arrays, single JSON objects, NDJSON, and plain text."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/guide/" aria-current="page">Guides</a>
+          <a href="/mcp/">MCP</a>
+          <a href="/compare/">Compare</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main id="main-content">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <a href="/guide/">Guides</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">Send Logs</span>
+        </nav>
+
+        <nav class="subnav" aria-label="Integration guides">
+          <a href="/guide/">Overview</a>
+          <a href="/guide/send-traces/">Send Traces</a>
+          <a href="/guide/send-logs/" aria-current="page">Send Logs</a>
+          <a href="/guide/otel-collector/">OTel Collector</a>
+          <a href="/guide/datadog-dogstatsd/">Datadog &amp; DogStatsD</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Logging Guide</p>
+          <h1>Send structured logs to duckparq</h1>
+          <p class="doc-lead">
+            Stream structured logs over <strong>OTLP/HTTP</strong>
+            (<code>POST /v1/logs</code>) or native
+            <strong>Datadog HTTP</strong> (<code>POST /api/v2/logs</code>) from
+            <strong>Express</strong>, <strong>Flask</strong>,
+            <strong>Go (Gin, Echo, fasthttp)</strong>, and
+            <strong>Laravel</strong> — automatically correlated with your traces
+            via <code>trace_id</code> and <code>span_id</code>.
+          </p>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-log-endpoint">
+          <div class="step-header">
+            <span class="step-num">01</span>
+            <h2 id="step-log-endpoint">Choose OTLP Logs vs Datadog HTTP Logs</h2>
+          </div>
+          <p>
+            Both paths require an active named <code>dpq_...</code> ingest key
+            created under <strong>Config &rarr; Connect &rarr; Ingestion</strong>.
+          </p>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Endpoint</th>
+                  <th scope="col">Formats</th>
+                  <th scope="col">Auth Header</th>
+                  <th scope="col">When to Use</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="mono">POST /v1/logs</td>
+                  <td>OTLP protobuf or JSON (gzip/deflate/zstd)</td>
+                  <td class="mono">Authorization: Bearer &lt;dpq_&gt; or X-API-Key</td>
+                  <td>
+                    Apps using OpenTelemetry SDKs or the
+                    <a href="/guide/otel-collector/">OTel Collector</a> with
+                    automatic <code>trace_id</code>/<code>span_id</code> context
+                  </td>
+                </tr>
+                <tr>
+                  <td class="mono">POST /api/v2/logs<br />POST /v1/input</td>
+                  <td>JSON, NDJSON, or plain text (gzip/deflate/zstd)</td>
+                  <td class="mono">DD-API-KEY or /v1/input/&lt;dpq_&gt;</td>
+                  <td>
+                    Zero-extension HTTP log shipping, Datadog Agent HTTP logs,
+                    or lightweight scripts
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-log-frameworks">
+          <div class="step-header">
+            <span class="step-num">02</span>
+            <h2 id="step-log-frameworks">Configure logging in your framework</h2>
+          </div>
+          <p>
+            Select your framework below to emit structured logs into
+            <code>lake.logs</code>. If you have already set up tracing from the
+            <a href="/guide/send-traces/">Send Traces guide</a>, logs emitted
+            inside an active request span automatically link to that trace.
+          </p>
+
+          <div class="tabs" data-tabs>
+            <div class="tab-list" role="tablist" aria-label="Web frameworks for logging">
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-log-express"
+                aria-controls="panel-log-express"
+                aria-selected="true"
+                tabindex="0"
+                data-tab-hash="express"
+              >
+                Express (Node.js)
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-log-flask"
+                aria-controls="panel-log-flask"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="flask"
+              >
+                Flask (Python)
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-log-go-gin-echo"
+                aria-controls="panel-log-go-gin-echo"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="go-gin-echo"
+              >
+                Go (Gin &amp; Echo)
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-log-go-fasthttp"
+                aria-controls="panel-log-go-fasthttp"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="go-fasthttp"
+              >
+                Go (fasthttp)
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-log-laravel"
+                aria-controls="panel-log-laravel"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="laravel"
+              >
+                Laravel (PHP)
+              </button>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-log-express" aria-labelledby="tab-log-express">
+              <h3>Install Pino + OpenTelemetry Logs</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>npm install pino \
+  @opentelemetry/api-logs \
+  @opentelemetry/sdk-logs \
+  @opentelemetry/exporter-logs-otlp-http \
+  @opentelemetry/instrumentation-pino \
+  @opentelemetry/resources</code></pre>
+              </div>
+
+              <h3>Bridge Pino logs to OTLP/HTTP (<code>logging.js</code>)</h3>
+              <p>
+                <code>PinoInstrumentation</code> forwards every structured Pino
+                log record to <code>LoggerProvider</code> and attaches the
+                active OpenTelemetry <code>trace_id</code> and
+                <code>span_id</code> when loaded with <code>tracing.js</code>.
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">logging.js</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>const { logs } = require("@opentelemetry/api-logs");
+const { LoggerProvider, BatchLogRecordProcessor } = require("@opentelemetry/sdk-logs");
+const { OTLPLogExporter } = require("@opentelemetry/exporter-logs-otlp-http");
+const { Resource } = require("@opentelemetry/resources");
+const { PinoInstrumentation } = require("@opentelemetry/instrumentation-pino");
+const { registerInstrumentations } = require("@opentelemetry/instrumentation");
+
+const endpoint = (process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "https://your-duckparq.example.com").replace(/\/$/, "");
+
+const loggerProvider = new LoggerProvider({
+  resource: new Resource({
+    "service.name": process.env.OTEL_SERVICE_NAME || "orders-api",
+  }),
+});
+
+loggerProvider.addLogRecordProcessor(
+  new BatchLogRecordProcessor(
+    new OTLPLogExporter({
+      url: `${endpoint}/v1/logs`,
+      headers: {
+        Authorization: `Bearer ${process.env.DUCKPARQ_INGEST_KEY}`,
+      },
+    })
+  )
+);
+
+logs.setGlobalLoggerProvider(loggerProvider);
+registerInstrumentations({
+  instrumentations: [new PinoInstrumentation()],
+});
+
+process.on("SIGTERM", () =&gt; {
+  loggerProvider.shutdown().finally(() =&gt; process.exit(0));
+});</code></pre>
+              </div>
+
+              <h3>Emit structured logs from Express routes</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">server.js</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>const express = require("express");
+const pino = require("pino");
+
+const app = express();
+const logger = pino({ level: "info" });
+
+app.post("/orders", (req, res) =&gt; {
+  logger.info({ route: "/orders", currency: "USD", amountCents: 4900 }, "order accepted");
+  res.status(201).json({ ok: true });
+});
+
+app.listen(3000);</code></pre>
+              </div>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>DUCKPARQ_INGEST_KEY=dpq_... node --require ./tracing.js --require ./logging.js server.js</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-log-flask" aria-labelledby="tab-log-flask" hidden>
+              <h3>Install OpenTelemetry Python logging packages</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>pip install flask opentelemetry-sdk opentelemetry-exporter-otlp-proto-http</code></pre>
+              </div>
+
+              <h3>Attach OTLP <code>LoggingHandler</code> to Flask</h3>
+              <p>
+                Bridging Python's stdlib <code>logging</code> module sends every
+                <code>app.logger</code> call to <code>/v1/logs</code> with
+                severity, extra key/value attributes, and active trace context.
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">app.py</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>import logging
+import os
+from flask import Flask, jsonify
+from opentelemetry._logs import set_logger_provider
+from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.resources import Resource
+
+resource = Resource.create({"service.name": os.getenv("OTEL_SERVICE_NAME", "billing-flask")})
+logger_provider = LoggerProvider(resource=resource)
+logger_provider.add_log_record_processor(
+    BatchLogRecordProcessor(
+        OTLPLogExporter(
+            endpoint=os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://your-duckparq.example.com").rstrip("/") + "/v1/logs",
+            headers={"Authorization": f"Bearer {os.environ['DUCKPARQ_INGEST_KEY']}"},
+        )
+    )
+)
+set_logger_provider(logger_provider)
+
+otel_handler = LoggingHandler(level=logging.INFO, logger_provider=logger_provider)
+
+app = Flask(__name__)
+app.logger.setLevel(logging.INFO)
+app.logger.addHandler(otel_handler)
+
+
+@app.post("/invoices")
+def create_invoice():
+    app.logger.info(
+        "invoice created",
+        extra={"plan": "pro", "amount_cents": 2900},
+    )
+    return jsonify({"status": "queued"}), 201</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-log-go-gin-echo" aria-labelledby="tab-log-go-gin-echo" hidden>
+              <h3>Install Go <code>otelslog</code> &amp; OTLP log exporter</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>go get go.opentelemetry.io/otel/sdk/log \
+  go.opentelemetry.io/otel/log/global \
+  go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp \
+  go.opentelemetry.io/contrib/bridges/otelslog</code></pre>
+              </div>
+
+              <h3>Shared <code>slog</code> + OTLP initializer (<code>logging.go</code>)</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">logging.go</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"strings"
+
+	"go.opentelemetry.io/contrib/bridges/otelslog"
+	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
+	"go.opentelemetry.io/otel/log/global"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
+	"go.opentelemetry.io/otel/sdk/resource"
+	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
+)
+
+func initLogger(ctx context.Context, serviceName string) (*slog.Logger, func(context.Context) error, error) {
+	endpoint := strings.TrimRight(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"), "/")
+	exporter, err := otlploghttp.New(ctx,
+		otlploghttp.WithEndpointURL(endpoint+"/v1/logs"),
+		otlploghttp.WithHeaders(map[string]string{
+			"Authorization": "Bearer " + os.Getenv("DUCKPARQ_INGEST_KEY"),
+		}),
+		otlploghttp.WithCompression(otlploghttp.GzipCompression),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	res, err := resource.New(ctx,
+		resource.WithAttributes(semconv.ServiceName(serviceName)),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	lp := sdklog.NewLoggerProvider(
+		sdklog.WithProcessor(sdklog.NewBatchProcessor(exporter)),
+		sdklog.WithResource(res),
+	)
+	global.SetLoggerProvider(lp)
+
+	logger := otelslog.NewLogger(serviceName, otelslog.WithLoggerProvider(lp))
+	return logger, lp.Shutdown, nil
+}</code></pre>
+              </div>
+
+              <h3>Log correlated requests in Gin &amp; Echo</h3>
+              <p>
+                Pass the request context (<code>c.Request.Context()</code> in
+                Gin or <code>c.Request().Context()</code> in Echo) to
+                <code>logger.InfoContext</code> so <code>otelslog</code> attaches
+                the active span's <code>trace_id</code> and <code>span_id</code>:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">gin_echo_logging.go</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>// Gin middleware
+r.Use(otelgin.Middleware("orders-gin"))
+r.Use(func(c *gin.Context) {
+	start := time.Now()
+	c.Next()
+	logger.InfoContext(c.Request.Context(), "http request",
+		"method", c.Request.Method,
+		"path", c.FullPath(),
+		"status", c.Writer.Status(),
+		"duration_ms", time.Since(start).Milliseconds(),
+	)
+})
+
+// Echo middleware
+e.Use(otelecho.Middleware("orders-echo"))
+e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		start := time.Now()
+		err := next(c)
+		logger.InfoContext(c.Request().Context(), "http request",
+			"method", c.Request().Method,
+			"path", c.Path(),
+			"status", c.Response().Status,
+			"duration_ms", time.Since(start).Milliseconds(),
+		)
+		return err
+	}
+})</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-log-go-fasthttp" aria-labelledby="tab-log-go-fasthttp" hidden>
+              <h3>Log correlated requests in fasthttp</h3>
+              <p>
+                Reuse <code>initLogger</code> from the <strong>Go (Gin &amp; Echo)</strong>
+                tab and <code>requestContext(ctx)</code> from the
+                <a href="/guide/send-traces/#go-fasthttp">fasthttp tracing middleware</a>
+                so every log entry carries the traced request context:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">fasthttp_logging.go</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>func logMiddleware(logger *slog.Logger, next fasthttp.RequestHandler) fasthttp.RequestHandler {
+	return func(ctx *fasthttp.RequestCtx) {
+		start := time.Now()
+		next(ctx)
+
+		status := ctx.Response.StatusCode()
+		reqCtx := requestContext(ctx)
+		attrs := []any{
+			"method", string(ctx.Method()),
+			"path", string(ctx.Path()),
+			"status", status,
+			"duration_ms", time.Since(start).Milliseconds(),
+		}
+
+		if status &gt;= 500 {
+			logger.ErrorContext(reqCtx, "http request failed", attrs...)
+		} else {
+			logger.InfoContext(reqCtx, "http request", attrs...)
+		}
+	}
+}
+
+// Wrap inside traceMiddleware so requestContext(ctx) holds the active span:
+// handler := traceMiddleware("edge-fasthttp", logMiddleware(logger, appHandler))</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-log-laravel" aria-labelledby="tab-log-laravel" hidden>
+              <h3>Option A: Monolog &rarr; OTLP/HTTP (<code>/v1/logs</code>)</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>composer require open-telemetry/sdk \
+  open-telemetry/exporter-otlp \
+  open-telemetry/contrib-logger-monolog \
+  php-http/guzzle7-adapter</code></pre>
+              </div>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">config/logging.php</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>'channels' =&gt; [
+    'stack' =&gt; [
+        'driver' =&gt; 'stack',
+        'channels' =&gt; ['stderr', 'duckparq_otel'],
+        'ignore_exceptions' =&gt; false,
+    ],
+
+    'duckparq_otel' =&gt; [
+        'driver' =&gt; 'custom',
+        'via' =&gt; App\Logging\CreateOtelLogger::class,
+        'level' =&gt; env('LOG_LEVEL', 'info'),
+    ],
+],</code></pre>
+              </div>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">app/Logging/CreateOtelLogger.php</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>&lt;?php
+
+namespace App\Logging;
+
+use Monolog\Logger;
+use OpenTelemetry\Contrib\Logs\Monolog\Handler;
+use OpenTelemetry\Contrib\Otlp\LogsExporter;
+use OpenTelemetry\Contrib\Otlp\OtlpHttpTransportFactory;
+use OpenTelemetry\SDK\Common\Attribute\Attributes;
+use OpenTelemetry\SDK\Logs\LoggerProvider;
+use OpenTelemetry\SDK\Logs\Processor\SimpleLogRecordProcessor;
+use OpenTelemetry\SDK\Resource\ResourceInfo;
+use OpenTelemetry\SemConv\ResourceAttributes;
+
+class CreateOtelLogger
+{
+    public function __invoke(array $config): Logger
+    {
+        $endpoint = rtrim((string) env('OTEL_EXPORTER_OTLP_ENDPOINT'), '/');
+        $transport = (new OtlpHttpTransportFactory())-&gt;create(
+            $endpoint . '/v1/logs',
+            'application/x-protobuf',
+            ['Authorization' =&gt; 'Bearer ' . env('DUCKPARQ_INGEST_KEY')],
+        );
+
+        $resource = ResourceInfo::create(Attributes::create([
+            ResourceAttributes::SERVICE_NAME =&gt; env('OTEL_SERVICE_NAME', 'shop-laravel'),
+        ]));
+
+        $provider = LoggerProvider::builder()
+            -&gt;setResource($resource)
+            -&gt;addLogRecordProcessor(new SimpleLogRecordProcessor(new LogsExporter($transport)))
+            -&gt;build();
+
+        return new Logger('duckparq', [new Handler($provider, $config['level'] ?? 'info')]);
+    }
+}</code></pre>
+              </div>
+
+              <h3>Option B: Lightweight Datadog HTTP logs (no OTel extensions)</h3>
+              <p>
+                Post structured JSON directly to duckparq's native
+                <code>POST /api/v2/logs</code> endpoint using Laravel's HTTP
+                client:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">php</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>use Illuminate\Support\Facades\Http;
+
+Http::withHeaders([
+    'DD-API-KEY' =&gt; env('DUCKPARQ_INGEST_KEY'),
+])-&gt;post(rtrim(env('DUCKPARQ_URL'), '/') . '/api/v2/logs', [[
+    'service' =&gt; env('APP_NAME', 'shop-laravel'),
+    'ddsource' =&gt; 'laravel',
+    'status' =&gt; 'error',
+    'message' =&gt; 'payment declined',
+    'order_id' =&gt; $order-&gt;id,
+]]);</code></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-log-verify">
+          <div class="step-header">
+            <span class="step-num">03</span>
+            <h2 id="step-log-verify">Correlate &amp; search logs in Logs Explorer</h2>
+          </div>
+          <ol>
+            <li>Generate a few log entries (include <code>INFO</code> and <code>ERROR</code> severities).</li>
+            <li>Wait up to <code>1m</code> for duckparq's buffer flush (or trigger higher volume / adjust <strong>flush_interval</strong> under <strong>Config &rarr; Settings</strong>).</li>
+            <li>Open <strong>Logs</strong> in the duckparq dashboard and filter by <code>service.name</code>, severity, or full-text search terms inside your message or JSON attributes.</li>
+            <li>Click a log row's <code>trace_id</code> to jump straight to its span waterfall in <strong>Traces</strong>.</li>
+          </ol>
+        </section>
+
+        <section class="doc-section" id="faq" aria-labelledby="faq-heading">
+          <p class="eyebrow">FAQ</p>
+          <h2 id="faq-heading">Common questions</h2>
+          <div class="faq-list">
+            <details class="faq-item" open>
+              <summary>Should I send logs via OTLP /v1/logs or Datadog /api/v2/logs?</summary>
+              <div class="faq-answer">
+                <p>
+                  Use OTLP <code>/v1/logs</code> when your app already runs
+                  OpenTelemetry tracing so logs automatically carry
+                  <code>trace_id</code>, <code>span_id</code>, severity, and
+                  typed JSON attributes. Use Datadog HTTP
+                  (<code>/api/v2/logs</code> or <code>/v1/input</code>) when you
+                  want a zero-dependency HTTP shipper or already send
+                  Datadog-formatted logs.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>Can I send Datadog logs through the bundled OTel Collector?</summary>
+              <div class="faq-answer">
+                <p>
+                  No. The OTel Collector <code>datadog</code> receiver supports
+                  APM traces and metrics only. Send Datadog HTTP logs directly
+                  to duckparq at <code>POST /api/v2/logs</code> or
+                  <code>POST /v1/input</code> using your <code>dpq_</code> key
+                  in <code>DD-API-KEY</code>.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>How are logs correlated with traces in duckparq?</summary>
+              <div class="faq-answer">
+                <p>
+                  OTLP log records carry <code>traceId</code> and
+                  <code>spanId</code> fields automatically when emitted through
+                  an OTel logger bridge (such as Pino instrumentation, Python
+                  <code>LoggingHandler</code>, or Go <code>otelslog</code>)
+                  while a span is active. Datadog HTTP logs support
+                  <code>dd.trace_id</code> and <code>dd.span_id</code>
+                  correlation fields.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>Does duckparq support compressed or plain-text log payloads?</summary>
+              <div class="faq-answer">
+                <p>
+                  Yes. Both OTLP <code>/v1/logs</code> and native Datadog
+                  <code>/api/v2/logs</code> accept <code>gzip</code>,
+                  <code>deflate</code>, and <code>zstd</code>
+                  <code>Content-Encoding</code> up to 16&nbsp;MiB. Datadog HTTP
+                  log endpoints accept JSON arrays, single JSON objects, NDJSON,
+                  and plain text.
+                </p>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/guide/send-traces/" class="btn-outline">&larr; Send Traces</a>
+          <a href="/guide/otel-collector/" class="btn-primary">Next: Connect OTel Collector &rarr;</a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="https://demo.duckparq.com" target="_blank" rel="noopener noreferrer">Live Demo</a>
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/guide/">Guides</a>
+          <a href="/mcp/">MCP</a>
+          <a href="/compare/">Compare</a>
+          <a href="https://github.com/championswimmer/duckparq/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+          <a href="https://github.com/championswimmer/duckparq" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

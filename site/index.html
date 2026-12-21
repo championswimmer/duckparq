@@ -55,7 +55,7 @@
             "url": "https://duckparq.com/",
             "description": "Lightweight self-hosted observability for side projects. Ingest OTel & Datadog traces, metrics, and logs into embedded DuckDB, DuckLake, and Parquet on S3.",
             "inLanguage": "en",
-            "dateModified": "2026-12-20"
+            "dateModified": "2026-12-21"
           },
           {
             "@type": "SoftwareApplication",
@@ -67,7 +67,7 @@
             "operatingSystem": "Linux, macOS, Docker, Kubernetes",
             "license": "https://opensource.org/licenses/MIT",
             "isAccessibleForFree": true,
-            "dateModified": "2026-12-20",
+            "dateModified": "2026-12-21",
             "offers": {
               "@type": "Offer",
               "price": "0",
@@ -180,6 +180,7 @@
         <nav class="site-nav" aria-label="Primary navigation">
           <a href="/install/">Install</a>
           <a href="/quickstart/">Quick Start</a>
+          <a href="/guide/">Guides</a>
           <a href="/mcp/">MCP</a>
           <a href="/compare/">Compare</a>
         </nav>
@@ -514,6 +515,57 @@
           </div>
         </section>
 
+        <section class="home-section" id="guides" aria-labelledby="guides-heading">
+          <p class="eyebrow">Integration Guides</p>
+          <h2 id="guides-heading">Send traces, logs, and metrics from your stack</h2>
+          <p class="home-section-lead">
+            Follow step-by-step setup guides for popular web frameworks,
+            <strong>OpenTelemetry Collector</strong> pipelines, and drop-in
+            <strong>Datadog &amp; DogStatsD</strong> emitters.
+          </p>
+          <div class="platform-grid">
+            <a href="/guide/send-traces/" class="platform-link">
+              <span class="platform-kicker">OTLP/HTTP · Distributed Tracing</span>
+              <h3>Send Traces to duckparq</h3>
+              <p>
+                Instrument Express, Flask, Go (Gin, Echo, fasthttp), and Laravel
+                with OpenTelemetry spans and error recording.
+              </p>
+              <span class="platform-cta">Tracing guide &rarr;</span>
+            </a>
+            <a href="/guide/send-logs/" class="platform-link">
+              <span class="platform-kicker">OTLP &amp; Datadog HTTP · Logs</span>
+              <h3>Send Logs to duckparq</h3>
+              <p>
+                Ship trace-correlated JSON logs from Express, Flask, Go
+                (<code>slog</code>), fasthttp, and Laravel (Monolog).
+              </p>
+              <span class="platform-cta">Logging guide &rarr;</span>
+            </a>
+            <a href="/guide/otel-collector/" class="platform-link">
+              <span class="platform-kicker">gRPC 4317 · HTTP 4318 · Retries</span>
+              <h3>Connect OTel Collector</h3>
+              <p>
+                Wire your own <code>otelcol-contrib</code> or the bundled
+                collector with batching, retry queues, and optional bearer auth.
+              </p>
+              <span class="platform-cta">Collector guide &rarr;</span>
+            </a>
+            <a href="/guide/datadog-dogstatsd/" class="platform-link">
+              <span class="platform-kicker">dd-trace · Agent · UDP 8125</span>
+              <h3>Connect Datadog &amp; DogStatsD</h3>
+              <p>
+                Point Datadog Agent, <code>dd-trace</code> SDKs, HTTP logs, and
+                DogStatsD clients straight at self-hosted duckparq.
+              </p>
+              <span class="platform-cta">Datadog guide &rarr;</span>
+            </a>
+          </div>
+          <div class="home-section-actions">
+            <a href="/guide/" class="btn-outline">Browse all guides &rarr;</a>
+          </div>
+        </section>
+
         <section class="home-section" id="mcp-agents" aria-labelledby="mcp-heading">
           <p class="eyebrow">Dashboard &amp; MCP</p>
           <h2 id="mcp-heading">Fast uPlot UI for you, read-only MCP for AI agents</h2>
@@ -622,6 +674,7 @@
           <a href="https://demo.duckparq.com" target="_blank" rel="noopener noreferrer">Live Demo</a>
           <a href="/install/">Install</a>
           <a href="/quickstart/">Quick Start</a>
+          <a href="/guide/">Guides</a>
           <a href="/mcp/">MCP</a>
           <a href="/compare/">Compare</a>
           <a href="https://github.com/championswimmer/duckparq/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>

@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Connect Datadog Agent &amp; DogStatsD to duckparq — Drop-In Setup</title>
+    <meta
+      name="description"
+      content="Point Datadog Agent, dd-trace SDKs, HTTP logs, and DogStatsD (UDP 8125) directly at self-hosted duckparq with native intake and collector compatibility."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="canonical" href="https://duckparq.com/guide/datadog-dogstatsd/" />
+    <meta property="og:site_name" content="duckparq" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://duckparq.com/guide/datadog-dogstatsd/" />
+    <meta property="og:title" content="Connect Datadog Agent &amp; DogStatsD to duckparq — Drop-In Setup" />
+    <meta
+      property="og:description"
+      content="Point Datadog Agent, dd-trace SDKs, HTTP logs, and DogStatsD (UDP 8125) directly at self-hosted duckparq with native intake and collector compatibility."
+    />
+    <meta property="og:image" content="https://duckparq.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Guide to connecting Datadog Agent, dd-trace, HTTP logs, and DogStatsD to duckparq"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Connect Datadog Agent &amp; DogStatsD to duckparq — Drop-In Setup" />
+    <meta
+      name="twitter:description"
+      content="Point Datadog Agent, dd-trace SDKs, HTTP logs, and DogStatsD (UDP 8125) directly at self-hosted duckparq with native intake and collector compatibility."
+    />
+    <meta name="twitter:image" content="https://duckparq.com/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Guide to connecting Datadog Agent, dd-trace, HTTP logs, and DogStatsD to duckparq"
+    />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "TechArticle",
+            "@id": "https://duckparq.com/guide/datadog-dogstatsd/#article",
+            "url": "https://duckparq.com/guide/datadog-dogstatsd/",
+            "headline": "Connect Datadog Agent & DogStatsD to duckparq — Drop-In Setup",
+            "description": "Point Datadog Agent, dd-trace SDKs, HTTP logs, and DogStatsD (UDP 8125) directly at self-hosted duckparq with native intake and collector compatibility.",
+            "image": "https://duckparq.com/og-image.png",
+            "dateModified": "2026-12-21",
+            "inLanguage": "en-US",
+            "author": {
+              "@type": "Organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/"
+            },
+            "publisher": {
+              "@type": "Organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/",
+              "logo": {
+                "@type": "ImageObject",
+                "url": "https://duckparq.com/favicon-96x96.png"
+              }
+            },
+            "mainEntityOfPage": {
+              "@type": "WebPage",
+              "@id": "https://duckparq.com/guide/datadog-dogstatsd/"
+            },
+            "isPartOf": {
+              "@type": "CollectionPage",
+              "@id": "https://duckparq.com/guide/#webpage",
+              "url": "https://duckparq.com/guide/"
+            }
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://duckparq.com/guide/datadog-dogstatsd/#breadcrumb",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Home",
+                "item": "https://duckparq.com/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Guides",
+                "item": "https://duckparq.com/guide/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 3,
+                "name": "Datadog & DogStatsD",
+                "item": "https://duckparq.com/guide/datadog-dogstatsd/"
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Why should I include a service:<name> tag on DogStatsD metrics?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The bundled collector runs transform/dogstatsd and groupbyattrs/dogstatsd to promote service, env, and version tags into OTel resource attributes (service.name, deployment.environment.name, service.version). Including service:<name> ensures metrics show up under the right service in duckparq instead of unknown."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Why do Datadog logs bypass the OTel Collector port 8126?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The OpenTelemetry Collector datadog receiver handles APM traces and metrics only. Point Datadog HTTP logs directly at duckparq's native POST /api/v2/logs or POST /v1/input endpoints using DD-API-KEY."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How can I verify that my dpq_ ingest key works with the Datadog Agent?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Send GET /api/v1/validate with header DD-API-KEY: <dpq_key>. A valid ingest key returns HTTP 200 with {\"valid\": true}."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does duckparq accept both MsgPack and JSON Datadog trace payloads?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Native trace endpoints POST/PUT /v0.4/traces and /v0.3/traces accept both application/msgpack and application/json with optional gzip, deflate, or zstd compression."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/guide/" aria-current="page">Guides</a>
+          <a href="/mcp/">MCP</a>
+          <a href="/compare/">Compare</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main id="main-content">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <a href="/guide/">Guides</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">Datadog &amp; DogStatsD</span>
+        </nav>
+
+        <nav class="subnav" aria-label="Integration guides">
+          <a href="/guide/">Overview</a>
+          <a href="/guide/send-traces/">Send Traces</a>
+          <a href="/guide/send-logs/">Send Logs</a>
+          <a href="/guide/otel-collector/">OTel Collector</a>
+          <a href="/guide/datadog-dogstatsd/" aria-current="page">Datadog &amp; DogStatsD</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Datadog &amp; DogStatsD</p>
+          <h1>Connect Datadog Agent &amp; DogStatsD to duckparq</h1>
+          <p class="doc-lead">
+            Keep your existing <strong>Datadog Agent</strong>,
+            <code>dd-trace</code> SDKs, HTTP log shippers, and
+            <strong>DogStatsD</strong> metrics while storing everything in
+            self-hosted DuckLake and Parquet on S3 — no migration rewrite
+            required.
+          </p>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-dd-mode">
+          <div class="step-header">
+            <span class="step-num">01</span>
+            <h2 id="step-dd-mode">Choose Direct HTTPS vs Bundled Collector</h2>
+          </div>
+          <p>
+            Create a named <code>dpq_...</code> ingest key in
+            <strong>Config &rarr; Connect &rarr; Ingestion</strong> and pass it
+            as <code>DD_API_KEY</code> (or configure it as
+            <code>DUCKPARQ_INGEST_TOKEN</code> on the bundled collector).
+          </p>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Path</th>
+                  <th scope="col">Supported Signals</th>
+                  <th scope="col">Port / Auth</th>
+                  <th scope="col">Best For</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Direct HTTPS (duckparq)</td>
+                  <td>APM traces, series/sketches/distribution metrics, HTTP logs</td>
+                  <td class="mono">:8080 / HTTPS · DD-API-KEY</td>
+                  <td>
+                    External services, Datadog Agent, <code>dd-trace</code>, and
+                    Datadog HTTP logs without running a sidecar
+                  </td>
+                </tr>
+                <tr>
+                  <td>Bundled OTel Collector</td>
+                  <td>Datadog APM/metrics + DogStatsD UDP</td>
+                  <td class="mono">8126 (HTTP), 8125/udp (StatsD)</td>
+                  <td>
+                    Private-network apps emitting DogStatsD counters, gauges,
+                    timers, or histograms
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Native Datadog HTTP endpoints on duckparq</h3>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Category</th>
+                  <th scope="col">Endpoints</th>
+                  <th scope="col">Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Validation</td>
+                  <td class="mono">GET /api/v1/validate</td>
+                  <td>Returns <code>{"valid": true}</code> for active <code>dpq_</code> keys</td>
+                </tr>
+                <tr>
+                  <td>APM Traces</td>
+                  <td class="mono">GET /info, POST/PUT /v0.4/traces, /v0.3/traces</td>
+                  <td>MsgPack and JSON payloads (gzip, deflate, zstd)</td>
+                </tr>
+                <tr>
+                  <td>Metrics</td>
+                  <td class="mono">POST /api/v2/series, /api/v1/series, /api/v1/distribution_points, /api/v1/sketches</td>
+                  <td>Normalizes tags (<code>service</code>, <code>env</code>, <code>version</code>) into DuckLake</td>
+                </tr>
+                <tr>
+                  <td>Logs</td>
+                  <td class="mono">POST /api/v2/logs, /v1/input, /v1/input/{apiKey}</td>
+                  <td>JSON, NDJSON, or plain text (gzip, deflate, zstd)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-dd-setup">
+          <div class="step-header">
+            <span class="step-num">02</span>
+            <h2 id="step-dd-setup">Configure Agent, dd-trace, DogStatsD &amp; Logs</h2>
+          </div>
+
+          <div class="tabs" data-tabs>
+            <div class="tab-list" role="tablist" aria-label="Datadog integration options">
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-dd-agent"
+                aria-controls="panel-dd-agent"
+                aria-selected="true"
+                tabindex="0"
+                data-tab-hash="dd-agent"
+              >
+                Datadog Agent
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-dd-trace"
+                aria-controls="panel-dd-trace"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="dd-trace"
+              >
+                dd-trace SDKs
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-dogstatsd"
+                aria-controls="panel-dogstatsd"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="dogstatsd"
+              >
+                DogStatsD (UDP 8125)
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-dd-logs"
+                aria-controls="panel-dd-logs"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="dd-logs"
+              >
+                Datadog Logs (HTTP)
+              </button>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-dd-agent" aria-labelledby="tab-dd-agent">
+              <h3><code>datadog.yaml</code> configuration</h3>
+              <p>
+                Point the Datadog Agent's metrics, APM, and HTTP log URLs at
+                your <code>duckparq</code> domain with your <code>dpq_</code>
+                ingest key:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">datadog.yaml</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>api_key: "dpq_..."
+dd_url: "https://your-duckparq.example.com"
+
+apm_config:
+  enabled: true
+  apm_dd_url: "https://your-duckparq.example.com"
+
+logs_enabled: true
+logs_config:
+  logs_dd_url: "https://your-duckparq.example.com"
+  use_http: true
+  force_use_http: true</code></pre>
+              </div>
+
+              <h3>Container environment variables</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">env</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>DD_API_KEY=dpq_...
+DD_DD_URL=https://your-duckparq.example.com
+DD_APM_ENABLED=true
+DD_APM_DD_URL=https://your-duckparq.example.com
+DD_LOGS_ENABLED=true
+DD_LOGS_CONFIG_LOGS_DD_URL=https://your-duckparq.example.com
+DD_LOGS_CONFIG_USE_HTTP=true</code></pre>
+              </div>
+
+              <h3>Validate your key</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>curl -fsS -H "DD-API-KEY: dpq_..." https://your-duckparq.example.com/api/v1/validate
+# Expected: {"valid":true}</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-dd-trace" aria-labelledby="tab-dd-trace" hidden>
+              <h3>Environment variables</h3>
+              <p>
+                Send <code>dd-trace</code> spans directly to duckparq over
+                HTTPS, or to port <code>8126</code> on the bundled
+                <a href="/guide/otel-collector/">OTel Collector</a> on a private
+                network:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">env (direct HTTPS)</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>DD_API_KEY=dpq_...
+DD_TRACE_AGENT_URL=https://your-duckparq.example.com
+DD_SERVICE=orders-api
+DD_ENV=prod
+DD_VERSION=1.2.0</code></pre>
+              </div>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">env (via bundled collector)</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>DD_TRACE_AGENT_URL=http://&lt;collector-host&gt;:8126
+DD_SERVICE=orders-api
+DD_ENV=prod
+DD_VERSION=1.2.0</code></pre>
+              </div>
+
+              <h3>Language snippets</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">Node.js (dd-trace)</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>// Import before Express/Fastify/http
+require("dd-trace").init({
+  url: process.env.DD_TRACE_AGENT_URL,
+  service: process.env.DD_SERVICE || "orders-api",
+});</code></pre>
+              </div>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">Python (ddtrace)</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>DD_SERVICE=billing-flask \
+DD_TRACE_AGENT_URL=https://your-duckparq.example.com \
+DD_API_KEY=dpq_... \
+ddtrace-run flask --app app run --port 5000</code></pre>
+              </div>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">Go (dd-trace-go)</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>import "gopkg.in/DataDog/dd-trace-go.v1/ddtrace/tracer"
+
+tracer.Start(
+    tracer.WithService("orders-go"),
+    tracer.WithEnv("prod"),
+    tracer.WithAgentAddr("otel-collector:8126"),
+)
+defer tracer.Stop()</code></pre>
+              </div>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">PHP (dd-trace-php)</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>DD_SERVICE=shop-laravel
+DD_ENV=prod
+DD_VERSION=1.0.0
+DD_TRACE_AGENT_URL=http://&lt;collector-host&gt;:8126</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-dogstatsd" aria-labelledby="tab-dogstatsd" hidden>
+              <h3>How DogStatsD maps into duckparq</h3>
+              <p>
+                DogStatsD UDP traffic goes to the bundled collector's
+                <code>statsd</code> receiver on port <code>8125/udp</code>.
+                <code>transform/dogstatsd</code> and
+                <code>groupbyattrs/dogstatsd</code> automatically promote
+                standard tags (<code>service</code>, <code>env</code>,
+                <code>version</code>) to OpenTelemetry resource attributes so
+                metrics land under the right service name:
+              </p>
+              <ul>
+                <li><code>counter</code> (<code>|c</code>) &rarr; monotonic <code>Sum</code></li>
+                <li><code>gauge</code> (<code>|g</code>) &rarr; <code>Gauge</code></li>
+                <li><code>timer</code> (<code>|ms</code>) &rarr; <code>Histogram</code> with <code>unit: "ms"</code></li>
+                <li><code>histogram</code> (<code>|h</code>) &amp; <code>distribution</code> (<code>|d</code>) &rarr; <code>Histogram</code></li>
+              </ul>
+
+              <h3>Client examples</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">Node.js (hot-shots)</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>const StatsD = require("hot-shots");
+const dogstatsd = new StatsD({
+  host: process.env.DD_AGENT_HOST || "otel-collector",
+  port: 8125,
+  globalTags: { service: "orders-api", env: "prod" },
+});
+
+dogstatsd.increment("orders.created", 1);
+dogstatsd.gauge("orders.queue_depth", 14);
+dogstatsd.timing("orders.checkout_ms", 82);</code></pre>
+              </div>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">Python (datadog)</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>from datadog import DogStatsd
+
+statsd = DogStatsd(
+    host="otel-collector",
+    port=8125,
+    constant_tags=["service:billing-flask", "env:prod"],
+)
+
+statsd.increment("invoices.sent")
+statsd.gauge("invoices.pending", 7)
+statsd.timing("invoices.render_ms", 41.5)</code></pre>
+              </div>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">Go (datadog-go/v5/statsd)</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>client, err := statsd.New("otel-collector:8125",
+    statsd.WithTags([]string{"service:orders-go", "env:prod"}),
+)
+if err != nil {
+    log.Fatal(err)
+}
+defer client.Close()
+
+_ = client.Incr("orders.created", nil, 1)
+_ = client.Gauge("orders.queue_depth", 14, nil, 1)
+_ = client.Timing("orders.checkout_ms", 82*time.Millisecond, nil, 1)</code></pre>
+              </div>
+
+              <h3>UDP smoke test</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>printf 'smoke.requests:1|c|#service:dogstatsd-smoke,env:prod\n' | nc -u -w1 &lt;collector-host&gt; 8125
+printf 'smoke.latency:42|ms|#service:dogstatsd-smoke,env:prod\n' | nc -u -w1 &lt;collector-host&gt; 8125</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-dd-logs" aria-labelledby="tab-dd-logs" hidden>
+              <h3>Send Datadog HTTP logs directly to duckparq</h3>
+              <p>
+                The OTel Collector's <code>datadog</code> receiver supports
+                traces and metrics only, so send Datadog HTTP logs straight to
+                <code>POST /api/v2/logs</code> or
+                <code>POST /v1/input/{apiKey}</code> on your duckparq server.
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>curl -fsS -X POST "https://your-duckparq.example.com/api/v2/logs" \
+  -H "Content-Type: application/json" \
+  -H "DD-API-KEY: dpq_..." \
+  -d '[
+    {
+      "service": "orders-api",
+      "ddsource": "nodejs",
+      "ddtags": "env:prod,version:1.2.0",
+      "status": "error",
+      "message": "payment gateway timeout",
+      "dd": {
+        "trace_id": "0102030405060708090a0b0c0d0e0f10",
+        "span_id": "0102030405060708"
+      }
+    }
+  ]'</code></pre>
+              </div>
+              <p>
+                For shippers that only accept the API key in the URL path, post
+                to <code>https://your-duckparq.example.com/v1/input/&lt;YOUR_DPQ_TOKEN&gt;</code>.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="dd-limits">
+          <h2 id="dd-limits">What works &amp; honest limits</h2>
+          <div class="callout callout-info">
+            <p class="callout-title">Compatibility Scope</p>
+            <p>
+              <strong>Supported:</strong> APM traces (<code>/v0.3/traces</code>,
+              <code>/v0.4/traces</code>), metrics (<code>/api/v1/series</code>,
+              <code>/api/v2/series</code>, <code>distribution_points</code>,
+              <code>sketches</code>), DogStatsD UDP (<code>8125</code>), HTTP
+              logs (<code>/api/v2/logs</code>, <code>/v1/input</code>), and key
+              validation (<code>/api/v1/validate</code>).
+            </p>
+            <p>
+              <strong>Not in scope:</strong> Datadog RUM, Synthetics,
+              Continuous Profiler, and SaaS Monitors/PagerDuty alerting. See
+              <a href="/compare/datadog/">duckparq vs Datadog</a> for full
+              trade-offs.
+            </p>
+          </div>
+        </section>
+
+        <section class="doc-section" id="faq" aria-labelledby="faq-heading">
+          <p class="eyebrow">FAQ</p>
+          <h2 id="faq-heading">Common questions</h2>
+          <div class="faq-list">
+            <details class="faq-item" open>
+              <summary>Why should I include a service:&lt;name&gt; tag on DogStatsD metrics?</summary>
+              <div class="faq-answer">
+                <p>
+                  The bundled collector runs <code>transform/dogstatsd</code>
+                  and <code>groupbyattrs/dogstatsd</code> to promote
+                  <code>service</code>, <code>env</code>, and
+                  <code>version</code> tags into OTel resource attributes
+                  (<code>service.name</code>,
+                  <code>deployment.environment.name</code>,
+                  <code>service.version</code>). Including
+                  <code>service:&lt;name&gt;</code> ensures metrics show up
+                  under the right service in duckparq instead of
+                  <code>unknown</code>.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>Why do Datadog logs bypass the OTel Collector port 8126?</summary>
+              <div class="faq-answer">
+                <p>
+                  The OpenTelemetry Collector <code>datadog</code> receiver
+                  handles APM traces and metrics only. Point Datadog HTTP logs
+                  directly at duckparq's native <code>POST /api/v2/logs</code>
+                  or <code>POST /v1/input</code> endpoints using
+                  <code>DD-API-KEY</code>.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>How can I verify that my dpq_ ingest key works with the Datadog Agent?</summary>
+              <div class="faq-answer">
+                <p>
+                  Send <code>GET /api/v1/validate</code> with header
+                  <code>DD-API-KEY: &lt;dpq_key&gt;</code>. A valid ingest key
+                  returns HTTP <code>200</code> with
+                  <code>{"valid": true}</code>.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>Does duckparq accept both MsgPack and JSON Datadog trace payloads?</summary>
+              <div class="faq-answer">
+                <p>
+                  Yes. Native trace endpoints
+                  <code>POST/PUT /v0.4/traces</code> and
+                  <code>/v0.3/traces</code> accept both
+                  <code>application/msgpack</code> and
+                  <code>application/json</code> with optional
+                  <code>gzip</code>, <code>deflate</code>, or
+                  <code>zstd</code> compression.
+                </p>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/guide/otel-collector/" class="btn-outline">&larr; OTel Collector</a>
+          <a href="/compare/datadog/" class="btn-primary">Compare: duckparq vs Datadog &rarr;</a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="https://demo.duckparq.com" target="_blank" rel="noopener noreferrer">Live Demo</a>
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/guide/">Guides</a>
+          <a href="/mcp/">MCP</a>
+          <a href="/compare/">Compare</a>
+          <a href="https://github.com/championswimmer/duckparq/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+          <a href="https://github.com/championswimmer/duckparq" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

@@ -2,7 +2,7 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://duckparq.com/</loc>
-    <lastmod>2026-12-20</lastmod>
+    <lastmod>2026-12-21</lastmod>
   </url>
   <url>
     <loc>https://duckparq.com/install/</loc>
@@ -26,7 +26,27 @@
   </url>
   <url>
     <loc>https://duckparq.com/quickstart/</loc>
-    <lastmod>2026-12-20</lastmod>
+    <lastmod>2026-12-21</lastmod>
+  </url>
+  <url>
+    <loc>https://duckparq.com/guide/</loc>
+    <lastmod>2026-12-21</lastmod>
+  </url>
+  <url>
+    <loc>https://duckparq.com/guide/send-traces/</loc>
+    <lastmod>2026-12-21</lastmod>
+  </url>
+  <url>
+    <loc>https://duckparq.com/guide/send-logs/</loc>
+    <lastmod>2026-12-21</lastmod>
+  </url>
+  <url>
+    <loc>https://duckparq.com/guide/otel-collector/</loc>
+    <lastmod>2026-12-21</lastmod>
+  </url>
+  <url>
+    <loc>https://duckparq.com/guide/datadog-dogstatsd/</loc>
+    <lastmod>2026-12-21</lastmod>
   </url>
   <url>
     <loc>https://duckparq.com/mcp/</loc>

@@ -1,0 +1,732 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Connect OpenTelemetry Collector to duckparq — OTLP Setup</title>
+    <meta
+      name="description"
+      content="Configure OpenTelemetry Collector (otelcol-contrib) to forward OTLP gRPC, OTLP HTTP, Datadog, and DogStatsD telemetry into duckparq with retries and auth."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="canonical" href="https://duckparq.com/guide/otel-collector/" />
+    <meta property="og:site_name" content="duckparq" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://duckparq.com/guide/otel-collector/" />
+    <meta property="og:title" content="Connect OpenTelemetry Collector to duckparq — OTLP Setup" />
+    <meta
+      property="og:description"
+      content="Configure OpenTelemetry Collector (otelcol-contrib) to forward OTLP gRPC, OTLP HTTP, Datadog, and DogStatsD telemetry into duckparq with retries and auth."
+    />
+    <meta property="og:image" content="https://duckparq.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Guide to connecting OpenTelemetry Collector (otelcol-contrib) to duckparq"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Connect OpenTelemetry Collector to duckparq — OTLP Setup" />
+    <meta
+      name="twitter:description"
+      content="Configure OpenTelemetry Collector (otelcol-contrib) to forward OTLP gRPC, OTLP HTTP, Datadog, and DogStatsD telemetry into duckparq with retries and auth."
+    />
+    <meta name="twitter:image" content="https://duckparq.com/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Guide to connecting OpenTelemetry Collector (otelcol-contrib) to duckparq"
+    />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "TechArticle",
+            "@id": "https://duckparq.com/guide/otel-collector/#article",
+            "url": "https://duckparq.com/guide/otel-collector/",
+            "headline": "Connect OpenTelemetry Collector to duckparq — OTLP Setup",
+            "description": "Configure OpenTelemetry Collector (otelcol-contrib) to forward OTLP gRPC, OTLP HTTP, Datadog, and DogStatsD telemetry into duckparq with retries and auth.",
+            "image": "https://duckparq.com/og-image.png",
+            "dateModified": "2026-12-21",
+            "inLanguage": "en-US",
+            "author": {
+              "@type": "Organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/"
+            },
+            "publisher": {
+              "@type": "Organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/",
+              "logo": {
+                "@type": "ImageObject",
+                "url": "https://duckparq.com/favicon-96x96.png"
+              }
+            },
+            "mainEntityOfPage": {
+              "@type": "WebPage",
+              "@id": "https://duckparq.com/guide/otel-collector/"
+            },
+            "isPartOf": {
+              "@type": "CollectionPage",
+              "@id": "https://duckparq.com/guide/#webpage",
+              "url": "https://duckparq.com/guide/"
+            }
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://duckparq.com/guide/otel-collector/#breadcrumb",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Home",
+                "item": "https://duckparq.com/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Guides",
+                "item": "https://duckparq.com/guide/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 3,
+                "name": "OTel Collector",
+                "item": "https://duckparq.com/guide/otel-collector/"
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Should I include /v1/traces in the otlphttp exporter endpoint?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Set endpoint to your base duckparq URL (for example https://your-duckparq.example.com or http://duckparq:8080). The otlphttp exporter automatically appends /v1/traces, /v1/metrics, and /v1/logs for each pipeline."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Why should memory_limiter appear before batch in every pipeline?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Placing memory_limiter first prevents incoming bursts from exhausting container memory before batching runs. It drops or refuses excess spans cleanly when RAM approaches the configured limit_mib threshold."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does telemetry survive brief duckparq restarts when using the collector?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Configuring retry_on_failure (up to 5 minutes with exponential backoff) alongside a bounded sending_queue buffers telemetry inside the collector while duckparq restarts or deploys."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do I protect an externally reachable OTel Collector with authentication?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Set OTEL_COLLECTOR_BEARER_TOKEN on the bundled collector container. entrypoint.sh automatically switches to otel-collector-config.public.yaml, which enables bearertokenauth on both OTLP gRPC (4317) and OTLP HTTP (4318)."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/guide/" aria-current="page">Guides</a>
+          <a href="/mcp/">MCP</a>
+          <a href="/compare/">Compare</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main id="main-content">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <a href="/guide/">Guides</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">OTel Collector</span>
+        </nav>
+
+        <nav class="subnav" aria-label="Integration guides">
+          <a href="/guide/">Overview</a>
+          <a href="/guide/send-traces/">Send Traces</a>
+          <a href="/guide/send-logs/">Send Logs</a>
+          <a href="/guide/otel-collector/" aria-current="page">OTel Collector</a>
+          <a href="/guide/datadog-dogstatsd/">Datadog &amp; DogStatsD</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">OpenTelemetry Collector</p>
+          <h1>Connect OpenTelemetry Collector to duckparq</h1>
+          <p class="doc-lead">
+            Put <strong>otelcol-contrib</strong> in front of
+            <strong>duckparq</strong> to accept OTLP/gRPC (<code>4317</code>),
+            OTLP/HTTP (<code>4318</code>), Datadog APM (<code>8126</code>), and
+            DogStatsD (<code>8125/udp</code>) with centralized
+            <code>dpq_</code> credentials, gzip batching, and retry queues
+            across deploys.
+          </p>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-ports">
+          <div class="step-header">
+            <span class="step-num">01</span>
+            <h2 id="step-ports">Architecture &amp; collector ports</h2>
+          </div>
+          <p>
+            The bundled collector runs
+            <code>otel/opentelemetry-collector-contrib:0.120.0</code> and
+            exports every pipeline over gzip-compressed OTLP/HTTP
+            (<code>otlphttp/duckparq</code>) to your duckparq server.
+          </p>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Protocol</th>
+                  <th scope="col">Port</th>
+                  <th scope="col">Transport</th>
+                  <th scope="col">Purpose</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>OTLP gRPC</td>
+                  <td class="mono">4317</td>
+                  <td>TCP</td>
+                  <td>Standard OpenTelemetry gRPC SDKs</td>
+                </tr>
+                <tr>
+                  <td>OTLP HTTP</td>
+                  <td class="mono">4318</td>
+                  <td>HTTP</td>
+                  <td>OTLP/HTTP SDKs, edge runtimes, and serverless</td>
+                </tr>
+                <tr>
+                  <td>Datadog Agent</td>
+                  <td class="mono">8126</td>
+                  <td>HTTP</td>
+                  <td><code>dd-trace</code> APM traces and Datadog metrics</td>
+                </tr>
+                <tr>
+                  <td>DogStatsD</td>
+                  <td class="mono">8125</td>
+                  <td>UDP</td>
+                  <td>Counters, gauges, timers, histograms, and distributions</td>
+                </tr>
+                <tr>
+                  <td>Health Check</td>
+                  <td class="mono">13133</td>
+                  <td>HTTP</td>
+                  <td><code>GET /</code> returns <code>200 OK</code> when healthy</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Use the <strong>bundled collector</strong> on Railway, Kubernetes,
+            or Docker Compose for turnkey wiring, or point your
+            <strong>existing collector</strong> straight at duckparq using the
+            <code>otlphttp/duckparq</code> exporter below.
+          </p>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-config">
+          <div class="step-header">
+            <span class="step-num">02</span>
+            <h2 id="step-config">Configure the Collector</h2>
+          </div>
+          <p>
+            Create a named ingest key (<code>dpq_...</code>) under
+            <strong>Config &rarr; Connect &rarr; Ingestion</strong> and store it
+            only on the collector as <code>DUCKPARQ_INGEST_TOKEN</code>
+            (duckparq itself does not read this environment variable).
+          </p>
+
+          <div class="tabs" data-tabs>
+            <div class="tab-list" role="tablist" aria-label="Collector setup options">
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-byo-collector"
+                aria-controls="panel-byo-collector"
+                aria-selected="true"
+                tabindex="0"
+                data-tab-hash="byo-collector"
+              >
+                Bring Your Own Collector
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-bundled-collector"
+                aria-controls="panel-bundled-collector"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="bundled-collector"
+              >
+                Bundled duckparq Collector
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                role="tab"
+                id="tab-public-auth"
+                aria-controls="panel-public-auth"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-hash="public-auth"
+              >
+                Public Ingress Auth
+              </button>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-byo-collector" aria-labelledby="tab-byo-collector">
+              <h3>Complete <code>otel-collector-config.yaml</code></h3>
+              <p>
+                This matches duckparq's own collector configuration:
+                <code>memory_limiter</code> runs before <code>batch</code> in
+                every pipeline, and <code>otlphttp/duckparq</code> uses gzip,
+                bounded retry queues, and bearer auth.
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">otel-collector-config.yaml</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+    path: /
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+  datadog:
+    endpoint: 0.0.0.0:8126
+    read_timeout: 60s
+
+  statsd:
+    endpoint: 0.0.0.0:8125
+    aggregation_interval: 10s
+    enable_metric_type: true
+    is_monotonic_counter: true
+    timer_histogram_mapping:
+      - statsd_type: "timer"
+        observer_type: "histogram"
+      - statsd_type: "histogram"
+        observer_type: "histogram"
+      - statsd_type: "distribution"
+        observer_type: "histogram"
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+
+  transform/dogstatsd:
+    error_mode: ignore
+    metric_statements:
+      - context: datapoint
+        statements:
+          - set(datapoint.attributes["service.name"], datapoint.attributes["service"]) where resource.attributes["service.name"] == nil and datapoint.attributes["service"] != nil
+          - set(datapoint.attributes["deployment.environment.name"], datapoint.attributes["env"]) where resource.attributes["service.name"] == nil and datapoint.attributes["deployment.environment.name"] == nil and datapoint.attributes["env"] != nil
+          - set(datapoint.attributes["service.version"], datapoint.attributes["version"]) where resource.attributes["service.name"] == nil and resource.attributes["service.version"] == nil and datapoint.attributes["version"] != nil
+          - set(metric.unit, "ms") where metric.unit == "" and datapoint.attributes["metric_type"] == "timing"
+
+  groupbyattrs/dogstatsd:
+    keys:
+      - service.name
+      - deployment.environment.name
+      - service.version
+
+  batch:
+    timeout: 2s
+    send_batch_size: 1024
+
+exporters:
+  otlphttp/duckparq:
+    endpoint: ${env:DUCKPARQ_ENDPOINT}
+    timeout: 15s
+    compression: gzip
+    headers:
+      Authorization: "Bearer ${env:DUCKPARQ_INGEST_TOKEN}"
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 5m
+    sending_queue:
+      enabled: true
+      num_consumers: 4
+      queue_size: 1000
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp, datadog]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/duckparq]
+    metrics:
+      receivers: [otlp, datadog, statsd]
+      processors: [memory_limiter, transform/dogstatsd, groupbyattrs/dogstatsd, batch]
+      exporters: [otlphttp/duckparq]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/duckparq]</code></pre>
+              </div>
+
+              <h3>Run with Docker</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">bash</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>docker run -d --name otel-collector \
+  -p 4317:4317 -p 4318:4318 -p 8126:8126 -p 8125:8125/udp -p 13133:13133 \
+  -e DUCKPARQ_ENDPOINT="https://your-duckparq.example.com" \
+  -e DUCKPARQ_INGEST_TOKEN="dpq_..." \
+  -v "$(pwd)/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  otel/opentelemetry-collector-contrib:0.120.0</code></pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-bundled-collector" aria-labelledby="tab-bundled-collector" hidden>
+              <h3>Environment variables</h3>
+              <p>
+                Official duckparq stacks (<a href="/install/railway/">Railway</a>,
+                <a href="/install/kubernetes/">Kubernetes</a>, and
+                <a href="/install/docker-compose/">Docker Compose</a>) include
+                a pre-configured <code>otel-collector</code> service. Set these
+                two variables on the collector and restart it:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">env (otel-collector service)</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>DUCKPARQ_ENDPOINT=http://duckparq:8080
+DUCKPARQ_INGEST_TOKEN=dpq_...</code></pre>
+              </div>
+
+              <h3>Default internal addresses by platform</h3>
+              <div class="table-wrap">
+                <table class="doc-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Platform</th>
+                      <th scope="col">Collector Host</th>
+                      <th scope="col">OTLP gRPC / HTTP</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><a href="/install/railway/">Railway</a></td>
+                      <td class="mono">otel-collector.railway.internal</td>
+                      <td class="mono">:4317 / :4318</td>
+                    </tr>
+                    <tr>
+                      <td><a href="/install/kubernetes/">Kubernetes</a></td>
+                      <td class="mono">otel-collector.duckparq.svc.cluster.local</td>
+                      <td class="mono">:4317 / :4318</td>
+                    </tr>
+                    <tr>
+                      <td><a href="/install/docker-compose/">Docker Compose</a></td>
+                      <td class="mono">otel-collector (or localhost)</td>
+                      <td class="mono">:4317 / :4318</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" id="panel-public-auth" aria-labelledby="tab-public-auth" hidden>
+              <h3>Enable bearer token auth on collector ingress</h3>
+              <p>
+                By default, <code>collector/otel-collector-config.yaml</code>
+                assumes a private network with no client auth on ports
+                <code>4317</code>/<code>4318</code>. If you expose the
+                collector externally, set
+                <code>OTEL_COLLECTOR_BEARER_TOKEN</code> on the container:
+                <code>collector/entrypoint.sh</code> automatically switches to
+                <code>otel-collector-config.public.yaml</code> with
+                <code>bearertokenauth</code> enabled on both OTLP gRPC and HTTP.
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">env (collector)</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>DUCKPARQ_ENDPOINT=http://duckparq:8080
+DUCKPARQ_INGEST_TOKEN=dpq_...
+OTEL_COLLECTOR_BEARER_TOKEN=your-shared-collector-secret</code></pre>
+              </div>
+              <p>
+                In Kubernetes, switch the config volume <code>subPath</code> in
+                <code>deploy/k8s/base/collector-deployment.yaml</code> to
+                <code>otel-collector-config.public.yaml</code> and inject
+                <code>OTEL_COLLECTOR_BEARER_TOKEN</code> from a Secret. Then
+                configure clients with:
+              </p>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span class="code-block-title">env (OTel client SDK)</span>
+                  <button type="button" class="code-copy-btn">Copy</button>
+                </div>
+                <pre><code>OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example.com
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20your-shared-collector-secret</code></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="step-block" aria-labelledby="step-point-apps">
+          <div class="step-header">
+            <span class="step-num">03</span>
+            <h2 id="step-point-apps">Point your services at the Collector &amp; verify</h2>
+          </div>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">env (OTLP/HTTP)</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>OTEL_EXPORTER_OTLP_ENDPOINT=http://&lt;collector-host&gt;:4318
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf</code></pre>
+          </div>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">env (OTLP/gRPC)</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>OTEL_EXPORTER_OTLP_ENDPOINT=http://&lt;collector-host&gt;:4317
+OTEL_EXPORTER_OTLP_PROTOCOL=grpc</code></pre>
+          </div>
+          <p>
+            Confirm the collector is healthy and send a quick OTLP/HTTP trace
+            smoke test through port <code>4318</code>:
+          </p>
+          <div class="code-block">
+            <div class="code-block-header">
+              <span class="code-block-title">bash</span>
+              <button type="button" class="code-copy-btn">Copy</button>
+            </div>
+            <pre><code>curl -fsS http://&lt;collector-host&gt;:13133/
+
+NOW_NS=$(date +%s%N)
+curl -fsS -X POST http://&lt;collector-host&gt;:4318/v1/traces \
+  -H "Content-Type: application/json" \
+  -d "{\"resourceSpans\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\",\"value\":{\"stringValue\":\"collector-smoke\"}}]},\"scopeSpans\":[{\"spans\":[{\"traceId\":\"0102030405060708090a0b0c0d0e0f20\",\"spanId\":\"0102030405060720\",\"name\":\"GET /health\",\"kind\":2,\"startTimeUnixNano\":\"${NOW_NS}\",\"endTimeUnixNano\":\"$((NOW_NS+25000000))\",\"status\":{\"code\":1}}]}]}]}"</code></pre>
+          </div>
+          <p>
+            After the collector's 2-second batch window and duckparq's flush
+            interval (default <code>1m</code>), filter for
+            <code>collector-smoke</code> in <strong>Traces</strong>.
+          </p>
+        </section>
+
+        <section class="doc-section" id="faq" aria-labelledby="faq-heading">
+          <p class="eyebrow">Common Pitfalls</p>
+          <h2 id="faq-heading">Frequently asked questions</h2>
+          <div class="faq-list">
+            <details class="faq-item" open>
+              <summary>Should I include /v1/traces in the otlphttp exporter endpoint?</summary>
+              <div class="faq-answer">
+                <p>
+                  No. Set <code>endpoint</code> to your base duckparq URL (for
+                  example <code>https://your-duckparq.example.com</code> or
+                  <code>http://duckparq:8080</code>). The
+                  <code>otlphttp</code> exporter automatically appends
+                  <code>/v1/traces</code>, <code>/v1/metrics</code>, and
+                  <code>/v1/logs</code> for each pipeline.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>Why should memory_limiter appear before batch in every pipeline?</summary>
+              <div class="faq-answer">
+                <p>
+                  Placing <code>memory_limiter</code> first prevents incoming
+                  bursts from exhausting container memory before batching runs.
+                  It drops or refuses excess spans cleanly when RAM approaches
+                  the configured <code>limit_mib</code> threshold.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>Does telemetry survive brief duckparq restarts when using the collector?</summary>
+              <div class="faq-answer">
+                <p>
+                  Yes. Configuring <code>retry_on_failure</code> (up to 5
+                  minutes with exponential backoff) alongside a bounded
+                  <code>sending_queue</code> buffers telemetry inside the
+                  collector while duckparq restarts or deploys.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item">
+              <summary>How do I protect an externally reachable OTel Collector with authentication?</summary>
+              <div class="faq-answer">
+                <p>
+                  Set <code>OTEL_COLLECTOR_BEARER_TOKEN</code> on the bundled
+                  collector container. <code>entrypoint.sh</code> automatically
+                  switches to <code>otel-collector-config.public.yaml</code>,
+                  which enables <code>bearertokenauth</code> on both OTLP gRPC
+                  (<code>4317</code>) and OTLP HTTP (<code>4318</code>).
+                </p>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/guide/send-logs/" class="btn-outline">&larr; Send Logs</a>
+          <a href="/guide/datadog-dogstatsd/" class="btn-primary">Next: Datadog &amp; DogStatsD &rarr;</a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="https://demo.duckparq.com" target="_blank" rel="noopener noreferrer">Live Demo</a>
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/guide/">Guides</a>
+          <a href="/mcp/">MCP</a>
+          <a href="/compare/">Compare</a>
+          <a href="https://github.com/championswimmer/duckparq/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+          <a href="https://github.com/championswimmer/duckparq" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

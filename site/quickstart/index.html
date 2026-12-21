@@ -70,7 +70,7 @@
             "name": "Quick Start: Send OTel & Datadog Telemetry — duckparq",
             "description": "Set your admin password, mint a dpq_ ingest key, and send OpenTelemetry, Datadog, or cURL traces, metrics, and logs to duckparq in 3 steps.",
             "url": "https://duckparq.com/quickstart/",
-            "dateModified": "2026-12-20",
+            "dateModified": "2026-12-21",
             "step": [
               {
                 "@type": "HowToStep",
@@ -148,6 +148,7 @@
         <nav class="site-nav" aria-label="Primary navigation">
           <a href="/install/">Install</a>
           <a href="/quickstart/" aria-current="page">Quick Start</a>
+          <a href="/guide/">Guides</a>
           <a href="/mcp/">MCP</a>
           <a href="/compare/">Compare</a>
         </nav>
@@ -411,7 +412,8 @@ DD_DOGSTATSD_URL=udp://&lt;collector-host&gt;:8125</code></pre>
                 The collector's <code>datadog</code> and <code>statsd</code> receivers handle APM
                 traces and DogStatsD metrics while forwarding to <code>duckparq</code> using
                 <code>DUCKPARQ_INGEST_TOKEN</code>. For Datadog HTTP logs, use direct HTTPS via
-                <code>DD_LOGS_CONFIG_LOGS_DD_URL</code>.
+                <code>DD_LOGS_CONFIG_LOGS_DD_URL</code>. See the full
+                <a href="/guide/datadog-dogstatsd/">Datadog &amp; DogStatsD setup guide</a>.
               </p>
             </div>
 
@@ -470,6 +472,12 @@ OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer &lt;YOUR_DPQ_TOKEN&gt;</code></p
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 # Or OTLP gRPC: http://&lt;collector-host&gt;:4317</code></pre>
               </div>
+              <p>
+                Need framework-specific code? Follow the
+                <a href="/guide/send-traces/">Send Traces</a>,
+                <a href="/guide/send-logs/">Send Logs</a>, or
+                <a href="/guide/otel-collector/">OTel Collector</a> guides.
+              </p>
             </div>
 
             <div
@@ -643,6 +651,7 @@ curl -fsS -X POST "${DUCKPARQ_URL}/v1/metrics" \
           <a href="https://demo.duckparq.com" target="_blank" rel="noopener noreferrer">Live Demo</a>
           <a href="/install/">Install</a>
           <a href="/quickstart/">Quick Start</a>
+          <a href="/guide/">Guides</a>
           <a href="/mcp/">MCP</a>
           <a href="/compare/">Compare</a>
           <a href="https://github.com/championswimmer/duckparq/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>

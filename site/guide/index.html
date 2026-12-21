@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Integration Guides: Traces, Logs, OTel &amp; Datadog — duckparq</title>
+    <meta
+      name="description"
+      content="Step-by-step guides to send traces, structured logs, OpenTelemetry Collector pipelines, Datadog Agent telemetry, and DogStatsD metrics to duckparq."
+    />
+    <meta name="theme-color" content="" />
+    <link rel="canonical" href="https://duckparq.com/guide/" />
+    <meta property="og:site_name" content="duckparq" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://duckparq.com/guide/" />
+    <meta property="og:title" content="Integration Guides: Traces, Logs, OTel &amp; Datadog — duckparq" />
+    <meta
+      property="og:description"
+      content="Step-by-step guides to send traces, structured logs, OpenTelemetry Collector pipelines, Datadog Agent telemetry, and DogStatsD metrics to duckparq."
+    />
+    <meta property="og:image" content="https://duckparq.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="duckparq integration guides for traces, logs, OpenTelemetry Collector, Datadog Agent, and DogStatsD"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Integration Guides: Traces, Logs, OTel &amp; Datadog — duckparq" />
+    <meta
+      name="twitter:description"
+      content="Step-by-step guides to send traces, structured logs, OpenTelemetry Collector pipelines, Datadog Agent telemetry, and DogStatsD metrics to duckparq."
+    />
+    <meta name="twitter:image" content="https://duckparq.com/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="duckparq integration guides for traces, logs, OpenTelemetry Collector, Datadog Agent, and DogStatsD"
+    />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "CollectionPage",
+            "@id": "https://duckparq.com/guide/#webpage",
+            "url": "https://duckparq.com/guide/",
+            "name": "Integration Guides: Traces, Logs, OTel & Datadog — duckparq",
+            "description": "Step-by-step guides to send traces, structured logs, OpenTelemetry Collector pipelines, Datadog Agent telemetry, and DogStatsD metrics to duckparq.",
+            "dateModified": "2026-12-21",
+            "inLanguage": "en-US",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "duckparq",
+              "url": "https://duckparq.com/"
+            },
+            "mainEntity": {
+              "@id": "https://duckparq.com/guide/#guides-list"
+            },
+            "breadcrumb": {
+              "@id": "https://duckparq.com/guide/#breadcrumb"
+            }
+          },
+          {
+            "@type": "ItemList",
+            "@id": "https://duckparq.com/guide/#guides-list",
+            "name": "duckparq Integration Guides",
+            "numberOfItems": 4,
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Send Traces to duckparq",
+                "url": "https://duckparq.com/guide/send-traces/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Send Logs to duckparq",
+                "url": "https://duckparq.com/guide/send-logs/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 3,
+                "name": "Connect OpenTelemetry Collector to duckparq",
+                "url": "https://duckparq.com/guide/otel-collector/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 4,
+                "name": "Connect Datadog Agent & DogStatsD to duckparq",
+                "url": "https://duckparq.com/guide/datadog-dogstatsd/"
+              }
+            ]
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://duckparq.com/guide/#breadcrumb",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Home",
+                "item": "https://duckparq.com/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Guides",
+                "item": "https://duckparq.com/guide/"
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("duckparq-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          } else if (
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            theme = "light";
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bg = getComputedStyle(document.documentElement).getPropertyValue("--dp-bg-landing").trim();
+        if (meta && bg) {
+          meta.setAttribute("content", bg);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <div class="page">
+      <header class="site-header">
+        <a href="/" class="brand-lockup" aria-label="duckparq home">
+          <img
+            src="/duckparq-icon.svg"
+            alt=""
+            class="brand-icon"
+            width="36"
+            height="36"
+          />
+          <span class="brand-wordmark"
+            ><span class="duck">duck</span><span class="parq">parq</span></span
+          >
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/guide/" aria-current="page">Guides</a>
+          <a href="/mcp/">MCP</a>
+          <a href="/compare/">Compare</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch to light mode"
+            title="Switch theme"
+          >
+            <svg
+              class="icon-sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/championswimmer/duckparq"
+            class="btn-outline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main id="main-content">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">Guides</span>
+        </nav>
+
+        <nav class="subnav" aria-label="Integration guides">
+          <a href="/guide/" aria-current="page">Overview</a>
+          <a href="/guide/send-traces/">Send Traces</a>
+          <a href="/guide/send-logs/">Send Logs</a>
+          <a href="/guide/otel-collector/">OTel Collector</a>
+          <a href="/guide/datadog-dogstatsd/">Datadog &amp; DogStatsD</a>
+        </nav>
+
+        <section class="doc-hero">
+          <p class="eyebrow">Integration Guides</p>
+          <h1>Send traces, logs, and metrics to duckparq</h1>
+          <p class="doc-lead">
+            Copy-paste instrumentation guides for popular web frameworks,
+            <strong>OpenTelemetry Collector</strong> pipelines, and drop-in
+            <strong>Datadog Agent &amp; DogStatsD</strong> setups — all writing
+            into embedded DuckLake and Parquet on S3.
+          </p>
+        </section>
+
+        <section class="platform-grid" aria-label="Integration guides">
+          <a href="/guide/send-traces/" class="platform-link">
+            <span class="platform-kicker">OTLP/HTTP · Distributed Tracing</span>
+            <h2>Send Traces to duckparq</h2>
+            <p>
+              Instrument Express, Flask, Go (Gin, Echo, fasthttp), and Laravel
+              to export OpenTelemetry spans with custom child spans and error
+              recording.
+            </p>
+            <span class="platform-cta">Read tracing guide &rarr;</span>
+          </a>
+
+          <a href="/guide/send-logs/" class="platform-link">
+            <span class="platform-kicker">OTLP &amp; Datadog HTTP · Structured Logs</span>
+            <h2>Send Logs to duckparq</h2>
+            <p>
+              Ship trace-correlated JSON logs from Express (Pino), Flask
+              (logging), Go (slog + otelslog), fasthttp, and Laravel (Monolog).
+            </p>
+            <span class="platform-cta">Read logging guide &rarr;</span>
+          </a>
+
+          <a href="/guide/otel-collector/" class="platform-link">
+            <span class="platform-kicker">gRPC 4317 · HTTP 4318 · Retries</span>
+            <h2>Connect OTel Collector</h2>
+            <p>
+              Configure your own <code>otelcol-contrib</code> or the bundled
+              collector with batching, memory limits, retries, and optional
+              public bearer auth.
+            </p>
+            <span class="platform-cta">Read collector guide &rarr;</span>
+          </a>
+
+          <a href="/guide/datadog-dogstatsd/" class="platform-link">
+            <span class="platform-kicker">dd-trace · Agent · UDP 8125</span>
+            <h2>Connect Datadog &amp; DogStatsD</h2>
+            <p>
+              Point Datadog Agent, <code>dd-trace</code> SDKs, HTTP logs, and
+              DogStatsD clients at duckparq without paying per-host SaaS bills.
+            </p>
+            <span class="platform-cta">Read Datadog guide &rarr;</span>
+          </a>
+        </section>
+
+        <section class="doc-section" aria-labelledby="protocol-matrix">
+          <h2 id="protocol-matrix">Ingestion Protocols &amp; Endpoints</h2>
+          <p>
+            Send telemetry directly to <strong>duckparq</strong> over HTTPS on
+            port <code>8080</code>, or route through the bundled
+            <code>otel-collector</code> for gRPC, DogStatsD UDP, and buffered
+            retries across restarts.
+          </p>
+          <div class="table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th scope="col">Method</th>
+                  <th scope="col">Endpoints / Ports</th>
+                  <th scope="col">Auth Header</th>
+                  <th scope="col">Best For</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Direct OTLP/HTTP</td>
+                  <td class="mono">POST /v1/traces, /v1/metrics, /v1/logs</td>
+                  <td class="mono">Authorization: Bearer &lt;dpq_&gt; or X-API-Key</td>
+                  <td>
+                    Apps on Railway, Fly.io, or serverless talking straight to
+                    duckparq (protobuf or JSON, gzip/deflate/zstd)
+                  </td>
+                </tr>
+                <tr>
+                  <td>OTel Collector</td>
+                  <td class="mono">4317 (gRPC), 4318 (HTTP), 13133 (health)</td>
+                  <td class="mono">DUCKPARQ_INGEST_TOKEN on collector</td>
+                  <td>
+                    Clusters and Docker Compose needing gRPC, batching, queues,
+                    and centralized <code>dpq_</code> key management
+                  </td>
+                </tr>
+                <tr>
+                  <td>Direct Datadog HTTP</td>
+                  <td class="mono">/v0.4/traces, /api/v2/series, /api/v2/logs, /v1/input</td>
+                  <td class="mono">DD-API-KEY or dd-api-key query param</td>
+                  <td>
+                    Existing <code>dd-trace</code> SDKs, Datadog Agent, and
+                    Datadog HTTP log shippers over HTTPS
+                  </td>
+                </tr>
+                <tr>
+                  <td>DogStatsD &amp; DD APM (Collector)</td>
+                  <td class="mono">8125/udp (DogStatsD), 8126 (DD APM)</td>
+                  <td class="mono">Private network + collector dpq_ key</td>
+                  <td>
+                    Legacy StatsD/DogStatsD counters, gauges, timers, and
+                    private-network <code>dd-trace</code> emitters
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section" aria-label="Prerequisites">
+          <h2>Before You Instrument</h2>
+          <div class="callout callout-info">
+            <p class="callout-title">Shared Prerequisites</p>
+            <p>
+              <strong>1. Running instance:</strong> Deploy duckparq on
+              <a href="/install/railway/">Railway</a>,
+              <a href="/install/fly/">Fly.io</a>,
+              <a href="/install/kubernetes/">Kubernetes</a>, or
+              <a href="/install/docker-compose/">Docker Compose</a>.
+            </p>
+            <p>
+              <strong>2. Named ingest key:</strong> Ingest auth is always
+              enforced (unauthenticated requests return <code>401</code>). Open
+              <strong>Config &rarr; Connect &rarr; Ingestion</strong> and mint a
+              <code>dpq_...</code> key as shown in the
+              <a href="/quickstart/">Quick Start guide</a>.
+            </p>
+            <p>
+              <strong>3. Flush cadence:</strong> Accepted telemetry lands in a
+              non-blocking in-memory buffer (16&nbsp;MiB request cap) and
+              commits to DuckLake every <code>1m</code> by default or once
+              <code>5,000</code> records accumulate (configurable under
+              <strong>Config &rarr; Settings</strong>).
+            </p>
+          </div>
+        </section>
+
+        <nav class="page-next" aria-label="Page navigation">
+          <a href="/quickstart/" class="btn-outline">&larr; Quick Start</a>
+          <a href="/guide/send-traces/" class="btn-primary">Next: Send Traces &rarr;</a>
+        </nav>
+      </main>
+
+      <footer class="site-footer">
+        <span>Lightweight observability backed by DuckLake &amp; Parquet on S3.</span>
+        <div class="footer-links">
+          <a href="https://demo.duckparq.com" target="_blank" rel="noopener noreferrer">Live Demo</a>
+          <a href="/install/">Install</a>
+          <a href="/quickstart/">Quick Start</a>
+          <a href="/guide/">Guides</a>
+          <a href="/mcp/">MCP</a>
+          <a href="/compare/">Compare</a>
+          <a href="https://github.com/championswimmer/duckparq/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+          <a href="https://github.com/championswimmer/duckparq" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/site.js" defer></script>
+  </body>
+</html>

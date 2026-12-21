@@ -17,6 +17,11 @@
 - [Deploy on Kubernetes](https://duckparq.com/install/kubernetes/): Kustomize manifests (`deploy/k8s/`) with StatefulSet `replicas: 1`, PVC storage, ClusterIP collector ports, and external S3 or `local-s3` MinIO overlay.
 - [Deploy with Docker Compose](https://duckparq.com/install/docker-compose/): Provider-agnostic Compose stack (`deploy/compose/`) for any VPS, Coolify, Dokploy, or local dev with an optional MinIO `local-s3` profile.
 - [Quick Start](https://duckparq.com/quickstart/): 3-step onboarding from Trust-on-First-Use Argon2id admin setup to creating a `dpq_` ingest key and sending OpenTelemetry, Datadog, or cURL telemetry.
+- [Integration Guides Hub](https://duckparq.com/guide/): Protocol matrix and overview of framework, collector, and Datadog integration guides.
+- [Send Traces to duckparq](https://duckparq.com/guide/send-traces/): OTLP/HTTP tracing setup for Express, Flask, Go (Gin, Echo, fasthttp), and Laravel.
+- [Send Logs to duckparq](https://duckparq.com/guide/send-logs/): Trace-correlated structured logging via OTLP `/v1/logs` and Datadog `/api/v2/logs` for Express (Pino), Flask, Go (`slog` + `otelslog`), fasthttp, and Laravel (Monolog).
+- [Connect OpenTelemetry Collector to duckparq](https://duckparq.com/guide/otel-collector/): Full `otelcol-contrib` configuration, bundled collector addresses, retry queues, and optional `bearertokenauth` for public ingress.
+- [Connect Datadog Agent & DogStatsD to duckparq](https://duckparq.com/guide/datadog-dogstatsd/): Drop-in setup for Datadog Agent (`datadog.yaml`), `dd-trace` SDKs, DogStatsD (`8125/udp` with tag promotion), and Datadog HTTP logs (`/api/v2/logs`).
 - [MCP Server Guide](https://duckparq.com/mcp/): Connect Claude Code, Codex, OpenCode, or Antigravity via Streamable HTTP (`/mcp`) or `duckparq-mcp` stdio using read-only `dpqa_` keys.
 
 ## Comparisons
