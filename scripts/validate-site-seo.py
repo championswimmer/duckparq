@@ -114,7 +114,7 @@ def railway_redirects() -> dict[str, str]:
         parts = line.split()
         assert len(parts) == 3, f"invalid _redirects rule: {line}"
         source, target, status = parts
-        assert status == "308", f"_redirects rule must use 308: {line}"
+        assert status == "308!", f"_redirects rule must use forced 308!: {line}"
         assert source.startswith("/") and target.startswith("/"), (
             f"_redirects rule must use local paths: {line}"
         )
