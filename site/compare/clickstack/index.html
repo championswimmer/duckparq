@@ -4,45 +4,48 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <title>duckparq vs ClickStack (HyperDX) — S3 vs ClickHouse</title>
+    <title>duckparq vs ClickStack: S3 or ClickHouse?</title>
     <meta
       name="description"
-      content="Compare duckparq vs ClickStack (HyperDX + ClickHouse): zero-ops single binary on S3 vs ClickHouse speed and browser session replay."
+      content="Compare duckparq and ClickStack: zero-ops S3 Parquet for side projects versus ClickHouse search, session replay, and full-stack debugging."
     />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/compare/clickstack/" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta property="og:site_name" content="duckparq" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:type" content="article" />
     <meta property="og:url" content="https://duckparq.com/compare/clickstack/" />
+    <meta property="article:modified_time" content="2026-12-28" />
     <meta
       property="og:title"
-      content="duckparq vs ClickStack (HyperDX) — S3 vs ClickHouse"
+      content="duckparq vs ClickStack: S3 or ClickHouse?"
     />
     <meta
       property="og:description"
-      content="Compare duckparq vs ClickStack (HyperDX + ClickHouse): zero-ops single binary on S3 vs ClickHouse speed and browser session replay."
+      content="Compare duckparq and ClickStack: zero-ops S3 Parquet for side projects versus ClickHouse search, session replay, and full-stack debugging."
     />
     <meta property="og:image" content="https://duckparq.com/og-compare.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
     <meta
       property="og:image:alt"
-      content="Compare duckparq against Datadog, SigNoz, Prometheus + Grafana, OpenObserve, and ClickStack"
+      content="duckparq and ClickStack comparison covering S3 Parquet, ClickHouse, and session replay"
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
-      content="duckparq vs ClickStack (HyperDX) — S3 vs ClickHouse"
+      content="duckparq vs ClickStack: S3 or ClickHouse?"
     />
     <meta
       name="twitter:description"
-      content="Compare duckparq vs ClickStack (HyperDX + ClickHouse): zero-ops single binary on S3 vs ClickHouse speed and browser session replay."
+      content="Compare duckparq and ClickStack: zero-ops S3 Parquet for side projects versus ClickHouse search, session replay, and full-stack debugging."
     />
     <meta name="twitter:image" content="https://duckparq.com/og-compare.png" />
     <meta
       name="twitter:image:alt"
-      content="Compare duckparq against Datadog, SigNoz, Prometheus + Grafana, OpenObserve, and ClickStack"
+      content="duckparq and ClickStack comparison covering S3 Parquet, ClickHouse, and session replay"
     />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
@@ -58,10 +61,11 @@
             "@type": "TechArticle",
             "@id": "https://duckparq.com/compare/clickstack/#article",
             "url": "https://duckparq.com/compare/clickstack/",
-            "headline": "duckparq vs ClickStack (HyperDX) — S3 vs ClickHouse",
-            "description": "Compare duckparq vs ClickStack (HyperDX + ClickHouse): zero-ops single binary on S3 vs ClickHouse speed and browser session replay.",
+            "headline": "duckparq vs ClickStack: S3 or ClickHouse?",
+            "description": "Compare duckparq and ClickStack: zero-ops S3 Parquet for side projects versus ClickHouse search, session replay, and full-stack debugging.",
             "image": "https://duckparq.com/og-compare.png",
-            "dateModified": "2026-12-20",
+            "datePublished": "2026-12-20",
+            "dateModified": "2026-12-28",
             "inLanguage": "en-US",
             "author": {
               "@type": "Organization",
@@ -117,9 +121,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      rel="stylesheet"
+      rel="preload"
+      as="style"
       href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+      />
+    </noscript>
     <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
     <script>
@@ -254,7 +266,7 @@
         </section>
 
         <section class="doc-section" aria-labelledby="tldr">
-          <h2 id="tldr">TL;DR</h2>
+          <h2 id="tldr">Which observability tool should you choose?</h2>
           <div class="callout callout-info">
             <ul class="verdict-list">
               <li>
@@ -493,6 +505,22 @@
               replay tied to backend traces, fast Lucene search over
               high-cardinality telemetry, alerting webhooks, or a backend that
               scales horizontally with ClickHouse.
+            </li>
+          </ul>
+        </section>
+
+        <section class="doc-section" aria-labelledby="clickstack-next-steps">
+          <h2 id="clickstack-next-steps">Evaluate and get started</h2>
+          <ul>
+            <li>
+              Test backend telemetry with the
+              <a href="/guide/send-traces/">OpenTelemetry tracing guide</a> and
+              <a href="/guide/send-logs/">structured logging guide</a>.
+            </li>
+            <li>
+              Follow the <a href="/quickstart/">duckparq quickstart</a>, then use
+              the <a href="/install/">installation overview</a> to deploy on
+              Railway, Fly.io, Kubernetes, or Docker Compose.
             </li>
           </ul>
         </section>

@@ -4,34 +4,36 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <title>Integration Guides: Traces, Logs, OTel &amp; Datadog — duckparq</title>
+    <title>duckparq Integration Guides for Traces, Logs &amp; Metrics</title>
     <meta
       name="description"
-      content="Step-by-step guides to send traces, structured logs, OpenTelemetry Collector pipelines, Datadog Agent telemetry, and DogStatsD metrics to duckparq."
+      content="Set up duckparq ingestion with guides for OpenTelemetry traces, structured logs, OTel Collector pipelines, Datadog Agent, and DogStatsD."
     />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/guide/" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta property="og:site_name" content="duckparq" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://duckparq.com/guide/" />
-    <meta property="og:title" content="Integration Guides: Traces, Logs, OTel &amp; Datadog — duckparq" />
+    <meta property="og:title" content="duckparq Integration Guides for Traces, Logs &amp; Metrics" />
     <meta
       property="og:description"
-      content="Step-by-step guides to send traces, structured logs, OpenTelemetry Collector pipelines, Datadog Agent telemetry, and DogStatsD metrics to duckparq."
+      content="Set up duckparq ingestion with guides for OpenTelemetry traces, structured logs, OTel Collector pipelines, Datadog Agent, and DogStatsD."
     />
     <meta property="og:image" content="https://duckparq.com/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
     <meta
       property="og:image:alt"
       content="duckparq integration guides for traces, logs, OpenTelemetry Collector, Datadog Agent, and DogStatsD"
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Integration Guides: Traces, Logs, OTel &amp; Datadog — duckparq" />
+    <meta name="twitter:title" content="duckparq Integration Guides for Traces, Logs &amp; Metrics" />
     <meta
       name="twitter:description"
-      content="Step-by-step guides to send traces, structured logs, OpenTelemetry Collector pipelines, Datadog Agent telemetry, and DogStatsD metrics to duckparq."
+      content="Set up duckparq ingestion with guides for OpenTelemetry traces, structured logs, OTel Collector pipelines, Datadog Agent, and DogStatsD."
     />
     <meta name="twitter:image" content="https://duckparq.com/og-image.png" />
     <meta
@@ -52,9 +54,9 @@
             "@type": "CollectionPage",
             "@id": "https://duckparq.com/guide/#webpage",
             "url": "https://duckparq.com/guide/",
-            "name": "Integration Guides: Traces, Logs, OTel & Datadog — duckparq",
-            "description": "Step-by-step guides to send traces, structured logs, OpenTelemetry Collector pipelines, Datadog Agent telemetry, and DogStatsD metrics to duckparq.",
-            "dateModified": "2026-12-21",
+            "name": "duckparq Integration Guides for Traces, Logs & Metrics",
+            "description": "Set up duckparq ingestion with guides for OpenTelemetry traces, structured logs, OTel Collector pipelines, Datadog Agent, and DogStatsD.",
+            "dateModified": "2026-12-28",
             "inLanguage": "en-US",
             "isPartOf": {
               "@type": "WebSite",
@@ -124,9 +126,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      rel="stylesheet"
+      rel="preload"
+      as="style"
       href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+      />
+    </noscript>
     <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
     <script>

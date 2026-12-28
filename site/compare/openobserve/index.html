@@ -4,45 +4,48 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <title>duckparq vs OpenObserve — DuckLake vs Rust DataFusion</title>
+    <title>duckparq vs OpenObserve: DuckLake or DataFusion?</title>
     <meta
       name="description"
-      content="Compare duckparq vs OpenObserve: MIT-licensed Go + DuckLake with zero-LIST pruning and MCP access vs Rust + DataFusion scale and VRL pipelines."
+      content="Compare duckparq and OpenObserve: embedded DuckLake and zero-LIST S3 queries for small deployments versus Rust, DataFusion, and clustered scale."
     />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/compare/openobserve/" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta property="og:site_name" content="duckparq" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:type" content="article" />
     <meta property="og:url" content="https://duckparq.com/compare/openobserve/" />
+    <meta property="article:modified_time" content="2026-12-28" />
     <meta
       property="og:title"
-      content="duckparq vs OpenObserve — DuckLake vs Rust DataFusion"
+      content="duckparq vs OpenObserve: DuckLake or DataFusion?"
     />
     <meta
       property="og:description"
-      content="Compare duckparq vs OpenObserve: MIT-licensed Go + DuckLake with zero-LIST pruning and MCP access vs Rust + DataFusion scale and VRL pipelines."
+      content="Compare duckparq and OpenObserve: embedded DuckLake and zero-LIST S3 queries for small deployments versus Rust, DataFusion, and clustered scale."
     />
     <meta property="og:image" content="https://duckparq.com/og-compare.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
     <meta
       property="og:image:alt"
-      content="Compare duckparq against Datadog, SigNoz, Prometheus + Grafana, OpenObserve, and ClickStack"
+      content="duckparq and OpenObserve architecture comparison covering DuckLake, Rust, and DataFusion"
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
-      content="duckparq vs OpenObserve — DuckLake vs Rust DataFusion"
+      content="duckparq vs OpenObserve: DuckLake or DataFusion?"
     />
     <meta
       name="twitter:description"
-      content="Compare duckparq vs OpenObserve: MIT-licensed Go + DuckLake with zero-LIST pruning and MCP access vs Rust + DataFusion scale and VRL pipelines."
+      content="Compare duckparq and OpenObserve: embedded DuckLake and zero-LIST S3 queries for small deployments versus Rust, DataFusion, and clustered scale."
     />
     <meta name="twitter:image" content="https://duckparq.com/og-compare.png" />
     <meta
       name="twitter:image:alt"
-      content="Compare duckparq against Datadog, SigNoz, Prometheus + Grafana, OpenObserve, and ClickStack"
+      content="duckparq and OpenObserve architecture comparison covering DuckLake, Rust, and DataFusion"
     />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
@@ -58,10 +61,11 @@
             "@type": "TechArticle",
             "@id": "https://duckparq.com/compare/openobserve/#article",
             "url": "https://duckparq.com/compare/openobserve/",
-            "headline": "duckparq vs OpenObserve — DuckLake vs Rust DataFusion",
-            "description": "Compare duckparq vs OpenObserve: MIT-licensed Go + DuckLake with zero-LIST pruning and MCP access vs Rust + DataFusion scale and VRL pipelines.",
+            "headline": "duckparq vs OpenObserve: DuckLake or DataFusion?",
+            "description": "Compare duckparq and OpenObserve: embedded DuckLake and zero-LIST S3 queries for small deployments versus Rust, DataFusion, and clustered scale.",
             "image": "https://duckparq.com/og-compare.png",
-            "dateModified": "2026-12-20",
+            "datePublished": "2026-12-20",
+            "dateModified": "2026-12-28",
             "inLanguage": "en-US",
             "author": {
               "@type": "Organization",
@@ -117,9 +121,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      rel="stylesheet"
+      rel="preload"
+      as="style"
       href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+      />
+    </noscript>
     <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
     <script>
@@ -255,7 +267,7 @@
         </section>
 
         <section class="doc-section" aria-labelledby="tldr">
-          <h2 id="tldr">TL;DR</h2>
+          <h2 id="tldr">Which observability tool should you choose?</h2>
           <div class="callout callout-info">
             <ul class="verdict-list">
               <li>
@@ -511,6 +523,21 @@
               volumes, need VRL pipelines, built-in alerting, RUM/session
               replay, multi-org RBAC, or want a Rust engine that scales into an
               HA cluster.
+            </li>
+          </ul>
+        </section>
+
+        <section class="doc-section" aria-labelledby="openobserve-next-steps">
+          <h2 id="openobserve-next-steps">Evaluate and get started</h2>
+          <ul>
+            <li>
+              Review the
+              <a href="/guide/otel-collector/">OpenTelemetry Collector integration guide</a>
+              to evaluate duckparq with OTLP and existing telemetry pipelines.
+            </li>
+            <li>
+              Use the <a href="/quickstart/">duckparq quickstart</a> after reviewing
+              the <a href="/install/">supported installation paths</a>.
             </li>
           </ul>
         </section>
