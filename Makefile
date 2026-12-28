@@ -70,7 +70,7 @@ deploy\:railway:
 	env _=railway railway config apply --file deploy/railway/railway.ts $(RAILWAY_APPLY_FLAGS)
 
 deploy\:site:
-	railway up ./site --path-as-root --website --service duckparq-site --environment production
+	railway up --website --service duckparq-site --environment production
 
 site-check:
 	./scripts/validate-site-seo.py
