@@ -7,7 +7,7 @@ K8S_OVERLAY ?= external-s3
 	railway-plan railway-apply \
 	deploy\:compose deploy\:compose\:dev deploy\:compose\:down \
 	deploy\:k8s deploy\:k8s\:local \
-	deploy\:railway deploy\:railway\:plan deploy\:site \
+	deploy\:railway deploy\:railway\:plan deploy\:site site-check \
 	infra-check check
 
 build:
@@ -72,6 +72,9 @@ deploy\:railway:
 deploy\:site:
 	railway up ./site --path-as-root --website --service duckparq-site --environment production
 
+site-check:
+	./scripts/validate-site-seo.py
+
 # Legacy aliases
 compose-up: deploy\:compose
 compose-dev: deploy\:compose\:dev
@@ -84,6 +87,7 @@ railway-apply: deploy\:railway
 infra-check:
 	docker compose config --quiet
 	docker compose --profile local-s3 -f docker-compose.yml -f deploy/compose/docker-compose.local-s3.yml config --quiet
+	./scripts/validate-site-seo.py
 	cd deploy/railway && bun run check
 	@if command -v kubectl >/dev/null 2>&1; then \
 		kubectl kustomize deploy/k8s/overlays/external-s3 >/dev/null && \
