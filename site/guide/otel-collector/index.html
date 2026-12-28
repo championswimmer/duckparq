@@ -4,39 +4,42 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <title>Connect OpenTelemetry Collector to duckparq — OTLP Setup</title>
+    <title>OpenTelemetry Collector to duckparq: Setup Guide</title>
     <meta
       name="description"
-      content="Configure OpenTelemetry Collector (otelcol-contrib) to forward OTLP gRPC, OTLP HTTP, Datadog, and DogStatsD telemetry into duckparq with retries and auth."
+      content="Configure OpenTelemetry Collector to send OTLP, Datadog, and DogStatsD telemetry to duckparq with batching, retries, and bearer-token auth."
     />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/guide/otel-collector/" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta property="og:site_name" content="duckparq" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:type" content="article" />
     <meta property="og:url" content="https://duckparq.com/guide/otel-collector/" />
-    <meta property="og:title" content="Connect OpenTelemetry Collector to duckparq — OTLP Setup" />
+    <meta property="article:modified_time" content="2026-12-28" />
+    <meta property="og:title" content="OpenTelemetry Collector to duckparq: Setup Guide" />
     <meta
       property="og:description"
-      content="Configure OpenTelemetry Collector (otelcol-contrib) to forward OTLP gRPC, OTLP HTTP, Datadog, and DogStatsD telemetry into duckparq with retries and auth."
+      content="Configure OpenTelemetry Collector to send OTLP, Datadog, and DogStatsD telemetry to duckparq with batching, retries, and bearer-token auth."
     />
     <meta property="og:image" content="https://duckparq.com/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
     <meta
       property="og:image:alt"
-      content="Guide to connecting OpenTelemetry Collector (otelcol-contrib) to duckparq"
+      content="OpenTelemetry Collector setup guide for sending OTLP, Datadog, and DogStatsD telemetry to duckparq"
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Connect OpenTelemetry Collector to duckparq — OTLP Setup" />
+    <meta name="twitter:title" content="OpenTelemetry Collector to duckparq: Setup Guide" />
     <meta
       name="twitter:description"
-      content="Configure OpenTelemetry Collector (otelcol-contrib) to forward OTLP gRPC, OTLP HTTP, Datadog, and DogStatsD telemetry into duckparq with retries and auth."
+      content="Configure OpenTelemetry Collector to send OTLP, Datadog, and DogStatsD telemetry to duckparq with batching, retries, and bearer-token auth."
     />
     <meta name="twitter:image" content="https://duckparq.com/og-image.png" />
     <meta
       name="twitter:image:alt"
-      content="Guide to connecting OpenTelemetry Collector (otelcol-contrib) to duckparq"
+      content="OpenTelemetry Collector setup guide for sending OTLP, Datadog, and DogStatsD telemetry to duckparq"
     />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
@@ -52,10 +55,11 @@
             "@type": "TechArticle",
             "@id": "https://duckparq.com/guide/otel-collector/#article",
             "url": "https://duckparq.com/guide/otel-collector/",
-            "headline": "Connect OpenTelemetry Collector to duckparq — OTLP Setup",
-            "description": "Configure OpenTelemetry Collector (otelcol-contrib) to forward OTLP gRPC, OTLP HTTP, Datadog, and DogStatsD telemetry into duckparq with retries and auth.",
+            "headline": "OpenTelemetry Collector to duckparq: Setup Guide",
+            "description": "Configure OpenTelemetry Collector to send OTLP, Datadog, and DogStatsD telemetry to duckparq with batching, retries, and bearer-token auth.",
             "image": "https://duckparq.com/og-image.png",
-            "dateModified": "2026-12-21",
+            "datePublished": "2026-12-21",
+            "dateModified": "2026-12-28",
             "inLanguage": "en-US",
             "author": {
               "@type": "Organization",
@@ -102,6 +106,35 @@
                 "position": 3,
                 "name": "OTel Collector",
                 "item": "https://duckparq.com/guide/otel-collector/"
+              }
+            ]
+          },
+          {
+            "@type": "HowTo",
+            "@id": "https://duckparq.com/guide/otel-collector/#howto",
+            "name": "How to connect OpenTelemetry Collector to duckparq",
+            "description": "Configure a bundled or existing OpenTelemetry Collector to forward OTLP, Datadog, and DogStatsD telemetry to duckparq.",
+            "isPartOf": {
+              "@id": "https://duckparq.com/guide/otel-collector/#article"
+            },
+            "step": [
+              {
+                "@type": "HowToStep",
+                "position": 1,
+                "name": "Choose collector ports and deployment mode",
+                "text": "Select the OTLP gRPC, OTLP/HTTP, Datadog APM, and DogStatsD receiver ports, then decide whether to use the bundled collector or bring your own."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 2,
+                "name": "Configure exporters, processors, and authentication",
+                "text": "Set the OTLP/HTTP base endpoint, provide a dpq_ ingest key through the headers, and configure memory limiting, batching, queues, and retries."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 3,
+                "name": "Point services at the collector and verify",
+                "text": "Send application telemetry to the collector, inspect exporter and receiver health, and confirm traces, metrics, and logs arrive in duckparq."
               }
             ]
           },
@@ -284,6 +317,44 @@
             across deploys.
           </p>
         </section>
+
+        <figure class="arch-figure">
+          <picture class="arch-picture-dark">
+            <source
+              srcset="/images/duckparq-architecture-dark.webp"
+              type="image/webp"
+            />
+            <img
+              src="/images/duckparq-architecture-dark.png"
+              alt="duckparq telemetry architecture showing the OpenTelemetry Collector forwarding OTLP, Datadog, and DogStatsD signals into the Go server, embedded DuckLake, and S3 Parquet storage"
+              class="arch-img"
+              width="1600"
+              height="933"
+              loading="lazy"
+              decoding="async"
+            />
+          </picture>
+          <picture class="arch-picture-light">
+            <source
+              srcset="/images/duckparq-architecture-light.webp"
+              type="image/webp"
+            />
+            <img
+              src="/images/duckparq-architecture-light.png"
+              alt="duckparq telemetry architecture showing the OpenTelemetry Collector forwarding OTLP, Datadog, and DogStatsD signals into the Go server, embedded DuckLake, and S3 Parquet storage"
+              class="arch-img"
+              width="1600"
+              height="933"
+              loading="lazy"
+              decoding="async"
+            />
+          </picture>
+          <figcaption class="arch-caption">
+            The collector centralizes OTLP, Datadog, and DogStatsD intake, then
+            exports gzip-compressed OTLP/HTTP to duckparq for durable Parquet
+            storage.
+          </figcaption>
+        </figure>
 
         <section class="step-block" aria-labelledby="step-ports">
           <div class="step-header">
@@ -650,6 +721,25 @@ curl -fsS -X POST http://&lt;collector-host&gt;:4318/v1/traces \
             interval (default <code>1m</code>), filter for
             <code>collector-smoke</code> in <strong>Traces</strong>.
           </p>
+        </section>
+
+        <section class="doc-section" aria-labelledby="collector-resources">
+          <h2 id="collector-resources">Related setup resources</h2>
+          <ul>
+            <li>
+              Use the <a href="/quickstart/">duckparq quickstart</a> to create
+              the ingest key referenced by <code>DUCKPARQ_INGEST_TOKEN</code>.
+            </li>
+            <li>
+              Choose an <a href="/install/">installation path</a>; Railway,
+              Kubernetes, and Docker Compose can include the bundled collector.
+            </li>
+            <li>
+              Configure applications with the
+              <a href="/guide/send-traces/">trace instrumentation guide</a> and
+              <a href="/guide/send-logs/">structured logging guide</a>.
+            </li>
+          </ul>
         </section>
 
         <section class="doc-section" id="faq" aria-labelledby="faq-heading">

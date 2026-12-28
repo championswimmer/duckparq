@@ -4,39 +4,42 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <title>Send Traces to duckparq — Express, Flask, Go &amp; Laravel</title>
+    <title>Send Traces to duckparq: Express, Flask, Go &amp; Laravel</title>
     <meta
       name="description"
-      content="Send OpenTelemetry traces to duckparq over OTLP/HTTP from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel with copy-paste setup examples."
+      content="Send OpenTelemetry traces from Express, Flask, Go, and Laravel to duckparq over OTLP/HTTP, then verify spans and trace-log correlation."
     />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/guide/send-traces/" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta property="og:site_name" content="duckparq" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:type" content="article" />
     <meta property="og:url" content="https://duckparq.com/guide/send-traces/" />
-    <meta property="og:title" content="Send Traces to duckparq — Express, Flask, Go &amp; Laravel" />
+    <meta property="article:modified_time" content="2026-12-28" />
+    <meta property="og:title" content="Send Traces to duckparq: Express, Flask, Go &amp; Laravel" />
     <meta
       property="og:description"
-      content="Send OpenTelemetry traces to duckparq over OTLP/HTTP from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel with copy-paste setup examples."
+      content="Send OpenTelemetry traces from Express, Flask, Go, and Laravel to duckparq over OTLP/HTTP, then verify spans and trace-log correlation."
     />
     <meta property="og:image" content="https://duckparq.com/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
     <meta
       property="og:image:alt"
-      content="Guide to sending OpenTelemetry traces to duckparq from Express, Flask, Go, and Laravel"
+      content="Guide for sending OpenTelemetry traces from Express, Flask, Go, and Laravel to duckparq"
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Send Traces to duckparq — Express, Flask, Go &amp; Laravel" />
+    <meta name="twitter:title" content="Send Traces to duckparq: Express, Flask, Go &amp; Laravel" />
     <meta
       name="twitter:description"
-      content="Send OpenTelemetry traces to duckparq over OTLP/HTTP from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel with copy-paste setup examples."
+      content="Send OpenTelemetry traces from Express, Flask, Go, and Laravel to duckparq over OTLP/HTTP, then verify spans and trace-log correlation."
     />
     <meta name="twitter:image" content="https://duckparq.com/og-image.png" />
     <meta
       name="twitter:image:alt"
-      content="Guide to sending OpenTelemetry traces to duckparq from Express, Flask, Go, and Laravel"
+      content="Guide for sending OpenTelemetry traces from Express, Flask, Go, and Laravel to duckparq"
     />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
@@ -52,10 +55,11 @@
             "@type": "TechArticle",
             "@id": "https://duckparq.com/guide/send-traces/#article",
             "url": "https://duckparq.com/guide/send-traces/",
-            "headline": "Send Traces to duckparq — Express, Flask, Go & Laravel",
-            "description": "Send OpenTelemetry traces to duckparq over OTLP/HTTP from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel with copy-paste setup examples.",
+            "headline": "Send Traces to duckparq: Express, Flask, Go & Laravel",
+            "description": "Send OpenTelemetry traces from Express, Flask, Go, and Laravel to duckparq over OTLP/HTTP, then verify spans and trace-log correlation.",
             "image": "https://duckparq.com/og-image.png",
-            "dateModified": "2026-12-21",
+            "datePublished": "2026-12-21",
+            "dateModified": "2026-12-28",
             "inLanguage": "en-US",
             "author": {
               "@type": "Organization",
@@ -102,6 +106,41 @@
                 "position": 3,
                 "name": "Send Traces",
                 "item": "https://duckparq.com/guide/send-traces/"
+              }
+            ]
+          },
+          {
+            "@type": "HowTo",
+            "@id": "https://duckparq.com/guide/send-traces/#howto",
+            "name": "How to send OpenTelemetry traces to duckparq",
+            "description": "Instrument an Express, Flask, Go, or Laravel application and export OpenTelemetry spans to duckparq over OTLP/HTTP.",
+            "isPartOf": {
+              "@id": "https://duckparq.com/guide/send-traces/#article"
+            },
+            "step": [
+              {
+                "@type": "HowToStep",
+                "position": 1,
+                "name": "Deploy duckparq and create an ingest key",
+                "text": "Deploy duckparq, create a named dpq_ ingest key in Config > Connect > Ingestion, and set the OTLP/HTTP base endpoint."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 2,
+                "name": "Install and initialize OpenTelemetry",
+                "text": "Install the OpenTelemetry SDK and OTLP exporter for the application's framework and configure OTEL_EXPORTER_OTLP_ENDPOINT, headers, and service name."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 3,
+                "name": "Instrument requests and emit spans",
+                "text": "Enable framework instrumentation for Express, Flask, Go, or Laravel and optionally emit custom child spans for important operations."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 4,
+                "name": "Verify traces in duckparq",
+                "text": "Send test requests, wait for the configured flush interval, and inspect the service, spans, waterfall, attributes, and exceptions in Traces Explorer."
               }
             ]
           },
@@ -930,6 +969,25 @@ try {
             <li>Open <strong>Traces</strong> in the duckparq dashboard and filter by your <code>service.name</code> (for example <code>orders-api</code>, <code>billing-flask</code>, or <code>edge-fasthttp</code>).</li>
             <li>Click any trace ID to inspect the span waterfall, duration breakdown, attributes, and recorded exception events. If you also emit <a href="/guide/send-logs/">structured logs</a> with the same trace context, matching logs link directly from the trace view.</li>
           </ol>
+        </section>
+
+        <section class="doc-section" aria-labelledby="trace-resources">
+          <h2 id="trace-resources">Related setup resources</h2>
+          <ul>
+            <li>
+              Follow the <a href="/quickstart/">duckparq quickstart</a> to deploy
+              an instance and create a named ingest key before instrumenting.
+            </li>
+            <li>
+              Use the <a href="/guide/otel-collector/">OpenTelemetry Collector guide</a>
+              when applications should send OTLP through a shared collector.
+            </li>
+            <li>
+              Continue with the
+              <a href="/guide/send-logs/">structured logging guide</a> to
+              correlate logs with the trace IDs exported here.
+            </li>
+          </ul>
         </section>
 
         <section class="doc-section" id="faq" aria-labelledby="faq-heading">

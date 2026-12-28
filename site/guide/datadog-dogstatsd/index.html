@@ -4,39 +4,42 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <title>Connect Datadog Agent &amp; DogStatsD to duckparq — Drop-In Setup</title>
+    <title>Datadog Agent &amp; DogStatsD to duckparq: Setup Guide</title>
     <meta
       name="description"
-      content="Point Datadog Agent, dd-trace SDKs, HTTP logs, and DogStatsD (UDP 8125) directly at self-hosted duckparq with native intake and collector compatibility."
+      content="Connect Datadog Agent, dd-trace, HTTP logs, and DogStatsD to duckparq with direct HTTPS or the bundled OpenTelemetry Collector."
     />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/guide/datadog-dogstatsd/" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta property="og:site_name" content="duckparq" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:type" content="article" />
     <meta property="og:url" content="https://duckparq.com/guide/datadog-dogstatsd/" />
-    <meta property="og:title" content="Connect Datadog Agent &amp; DogStatsD to duckparq — Drop-In Setup" />
+    <meta property="article:modified_time" content="2026-12-28" />
+    <meta property="og:title" content="Datadog Agent &amp; DogStatsD to duckparq: Setup Guide" />
     <meta
       property="og:description"
-      content="Point Datadog Agent, dd-trace SDKs, HTTP logs, and DogStatsD (UDP 8125) directly at self-hosted duckparq with native intake and collector compatibility."
+      content="Connect Datadog Agent, dd-trace, HTTP logs, and DogStatsD to duckparq with direct HTTPS or the bundled OpenTelemetry Collector."
     />
     <meta property="og:image" content="https://duckparq.com/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
     <meta
       property="og:image:alt"
-      content="Guide to connecting Datadog Agent, dd-trace, HTTP logs, and DogStatsD to duckparq"
+      content="Setup guide for connecting Datadog Agent, dd-trace, HTTP logs, and DogStatsD to duckparq"
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Connect Datadog Agent &amp; DogStatsD to duckparq — Drop-In Setup" />
+    <meta name="twitter:title" content="Datadog Agent &amp; DogStatsD to duckparq: Setup Guide" />
     <meta
       name="twitter:description"
-      content="Point Datadog Agent, dd-trace SDKs, HTTP logs, and DogStatsD (UDP 8125) directly at self-hosted duckparq with native intake and collector compatibility."
+      content="Connect Datadog Agent, dd-trace, HTTP logs, and DogStatsD to duckparq with direct HTTPS or the bundled OpenTelemetry Collector."
     />
     <meta name="twitter:image" content="https://duckparq.com/og-image.png" />
     <meta
       name="twitter:image:alt"
-      content="Guide to connecting Datadog Agent, dd-trace, HTTP logs, and DogStatsD to duckparq"
+      content="Setup guide for connecting Datadog Agent, dd-trace, HTTP logs, and DogStatsD to duckparq"
     />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
@@ -52,10 +55,11 @@
             "@type": "TechArticle",
             "@id": "https://duckparq.com/guide/datadog-dogstatsd/#article",
             "url": "https://duckparq.com/guide/datadog-dogstatsd/",
-            "headline": "Connect Datadog Agent & DogStatsD to duckparq — Drop-In Setup",
-            "description": "Point Datadog Agent, dd-trace SDKs, HTTP logs, and DogStatsD (UDP 8125) directly at self-hosted duckparq with native intake and collector compatibility.",
+            "headline": "Datadog Agent & DogStatsD to duckparq: Setup Guide",
+            "description": "Connect Datadog Agent, dd-trace, HTTP logs, and DogStatsD to duckparq with direct HTTPS or the bundled OpenTelemetry Collector.",
             "image": "https://duckparq.com/og-image.png",
-            "dateModified": "2026-12-21",
+            "datePublished": "2026-12-21",
+            "dateModified": "2026-12-28",
             "inLanguage": "en-US",
             "author": {
               "@type": "Organization",
@@ -102,6 +106,35 @@
                 "position": 3,
                 "name": "Datadog & DogStatsD",
                 "item": "https://duckparq.com/guide/datadog-dogstatsd/"
+              }
+            ]
+          },
+          {
+            "@type": "HowTo",
+            "@id": "https://duckparq.com/guide/datadog-dogstatsd/#howto",
+            "name": "How to connect Datadog Agent and DogStatsD to duckparq",
+            "description": "Route Datadog Agent telemetry, dd-trace payloads, HTTP logs, and DogStatsD metrics to self-hosted duckparq.",
+            "isPartOf": {
+              "@id": "https://duckparq.com/guide/datadog-dogstatsd/#article"
+            },
+            "step": [
+              {
+                "@type": "HowToStep",
+                "position": 1,
+                "name": "Choose direct HTTPS or the bundled collector",
+                "text": "Use duckparq's native Datadog endpoints directly, or route Datadog APM and DogStatsD through the bundled OpenTelemetry Collector."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 2,
+                "name": "Configure Datadog endpoints and credentials",
+                "text": "Set the Datadog Agent or SDK endpoint and add the dpq_ ingest key using the DD-API-KEY header or expected collector environment variable."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 3,
+                "name": "Send and validate telemetry",
+                "text": "Validate the key, emit a trace, metric, DogStatsD sample, or HTTP log, and verify it appears under the expected service in duckparq."
               }
             ]
           },
@@ -690,6 +723,26 @@ printf 'smoke.latency:42|ms|#service:dogstatsd-smoke,env:prod\n' | nc -u -w1 &lt
               trade-offs.
             </p>
           </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="datadog-guide-resources">
+          <h2 id="datadog-guide-resources">Related setup resources</h2>
+          <ul>
+            <li>
+              Start with the <a href="/quickstart/">duckparq quickstart</a> to
+              deploy duckparq and mint the <code>dpq_</code> ingest key.
+            </li>
+            <li>
+              Review the
+              <a href="/guide/otel-collector/">OpenTelemetry Collector guide</a>
+              before routing DogStatsD or Datadog APM through the bundled collector.
+            </li>
+            <li>
+              Read the
+              <a href="/compare/datadog/">duckparq versus Datadog comparison</a>
+              for compatibility boundaries, costs, and operational trade-offs.
+            </li>
+          </ul>
         </section>
 
         <section class="doc-section" id="faq" aria-labelledby="faq-heading">

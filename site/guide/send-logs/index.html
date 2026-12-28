@@ -4,39 +4,42 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <title>Send Logs to duckparq — Express, Flask, Go &amp; Laravel</title>
+    <title>Send Logs to duckparq: Express, Flask, Go &amp; Laravel</title>
     <meta
       name="description"
-      content="Ship trace-correlated structured logs to duckparq over OTLP /v1/logs or Datadog /api/v2/logs from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel."
+      content="Send trace-correlated logs from Express, Flask, Go, and Laravel to duckparq over OTLP /v1/logs or Datadog HTTP endpoints."
     />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/guide/send-logs/" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta property="og:site_name" content="duckparq" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:type" content="article" />
     <meta property="og:url" content="https://duckparq.com/guide/send-logs/" />
-    <meta property="og:title" content="Send Logs to duckparq — Express, Flask, Go &amp; Laravel" />
+    <meta property="article:modified_time" content="2026-12-28" />
+    <meta property="og:title" content="Send Logs to duckparq: Express, Flask, Go &amp; Laravel" />
     <meta
       property="og:description"
-      content="Ship trace-correlated structured logs to duckparq over OTLP /v1/logs or Datadog /api/v2/logs from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel."
+      content="Send trace-correlated logs from Express, Flask, Go, and Laravel to duckparq over OTLP /v1/logs or Datadog HTTP endpoints."
     />
     <meta property="og:image" content="https://duckparq.com/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
     <meta
       property="og:image:alt"
-      content="Guide to sending structured logs to duckparq from Express, Flask, Go, and Laravel"
+      content="Guide for sending structured logs from Express, Flask, Go, and Laravel to duckparq"
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Send Logs to duckparq — Express, Flask, Go &amp; Laravel" />
+    <meta name="twitter:title" content="Send Logs to duckparq: Express, Flask, Go &amp; Laravel" />
     <meta
       name="twitter:description"
-      content="Ship trace-correlated structured logs to duckparq over OTLP /v1/logs or Datadog /api/v2/logs from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel."
+      content="Send trace-correlated logs from Express, Flask, Go, and Laravel to duckparq over OTLP /v1/logs or Datadog HTTP endpoints."
     />
     <meta name="twitter:image" content="https://duckparq.com/og-image.png" />
     <meta
       name="twitter:image:alt"
-      content="Guide to sending structured logs to duckparq from Express, Flask, Go, and Laravel"
+      content="Guide for sending structured logs from Express, Flask, Go, and Laravel to duckparq"
     />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
@@ -52,10 +55,11 @@
             "@type": "TechArticle",
             "@id": "https://duckparq.com/guide/send-logs/#article",
             "url": "https://duckparq.com/guide/send-logs/",
-            "headline": "Send Logs to duckparq — Express, Flask, Go & Laravel",
-            "description": "Ship trace-correlated structured logs to duckparq over OTLP /v1/logs or Datadog /api/v2/logs from Express, Flask, Go (Gin, Echo, fasthttp), and Laravel.",
+            "headline": "Send Logs to duckparq: Express, Flask, Go & Laravel",
+            "description": "Send trace-correlated logs from Express, Flask, Go, and Laravel to duckparq over OTLP /v1/logs or Datadog HTTP endpoints.",
             "image": "https://duckparq.com/og-image.png",
-            "dateModified": "2026-12-21",
+            "datePublished": "2026-12-21",
+            "dateModified": "2026-12-28",
             "inLanguage": "en-US",
             "author": {
               "@type": "Organization",
@@ -102,6 +106,41 @@
                 "position": 3,
                 "name": "Send Logs",
                 "item": "https://duckparq.com/guide/send-logs/"
+              }
+            ]
+          },
+          {
+            "@type": "HowTo",
+            "@id": "https://duckparq.com/guide/send-logs/#howto",
+            "name": "How to send structured logs to duckparq",
+            "description": "Configure Express, Flask, Go, or Laravel logging to send trace-correlated records to duckparq over OTLP or Datadog HTTP.",
+            "isPartOf": {
+              "@id": "https://duckparq.com/guide/send-logs/#article"
+            },
+            "step": [
+              {
+                "@type": "HowToStep",
+                "position": 1,
+                "name": "Choose an ingest protocol",
+                "text": "Use OTLP /v1/logs for OpenTelemetry applications or native Datadog HTTP log endpoints for Datadog-compatible shippers."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 2,
+                "name": "Configure framework logging",
+                "text": "Install and initialize the logging integration for Express, Flask, Go, or Laravel, preserving structured fields and active trace context."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 3,
+                "name": "Send authenticated test logs",
+                "text": "Send logs with a dpq_ ingest key, service.name, severity, and attributes, then emit a request while a trace span is active."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 4,
+                "name": "Search and correlate logs",
+                "text": "Open Logs Explorer, search by service or severity, and confirm matching trace_id and span_id fields link logs to traces."
               }
             ]
           },
@@ -818,6 +857,26 @@ Http::withHeaders([
             <li>Open <strong>Logs</strong> in the duckparq dashboard and filter by <code>service.name</code>, severity, or full-text search terms inside your message or JSON attributes.</li>
             <li>Click a log row's <code>trace_id</code> to jump straight to its span waterfall in <strong>Traces</strong>.</li>
           </ol>
+        </section>
+
+        <section class="doc-section" aria-labelledby="log-resources">
+          <h2 id="log-resources">Related setup resources</h2>
+          <ul>
+            <li>
+              Deploy duckparq with the <a href="/quickstart/">quickstart</a> or
+              choose a platform-specific
+              <a href="/install/">duckparq installation method</a>.
+            </li>
+            <li>
+              Add the <a href="/guide/send-traces/">OpenTelemetry tracing setup</a>
+              so emitted logs include matching trace and span IDs.
+            </li>
+            <li>
+              Route mixed telemetry through the
+              <a href="/guide/otel-collector/">OpenTelemetry Collector guide</a>
+              when a shared buffering and retry layer is useful.
+            </li>
+          </ul>
         </section>
 
         <section class="doc-section" id="faq" aria-labelledby="faq-heading">

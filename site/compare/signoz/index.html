@@ -4,45 +4,48 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <title>duckparq vs SigNoz — DuckLake &amp; S3 vs ClickHouse APM</title>
+    <title>duckparq vs SigNoz: APM for Side Projects</title>
     <meta
       name="description"
-      content="Compare duckparq vs SigNoz: single-binary embedded DuckLake + Parquet on S3 for side projects vs ClickHouse-backed APM for production teams."
+      content="Compare duckparq and SigNoz: single-binary DuckLake and S3 storage for side projects versus ClickHouse-backed APM, alerting, and team scale."
     />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/compare/signoz/" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta property="og:site_name" content="duckparq" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:type" content="article" />
     <meta property="og:url" content="https://duckparq.com/compare/signoz/" />
+    <meta property="article:modified_time" content="2026-12-28" />
     <meta
       property="og:title"
-      content="duckparq vs SigNoz — DuckLake &amp; S3 vs ClickHouse APM"
+      content="duckparq vs SigNoz: APM for Side Projects"
     />
     <meta
       property="og:description"
-      content="Compare duckparq vs SigNoz: single-binary embedded DuckLake + Parquet on S3 for side projects vs ClickHouse-backed APM for production teams."
+      content="Compare duckparq and SigNoz: single-binary DuckLake and S3 storage for side projects versus ClickHouse-backed APM, alerting, and team scale."
     />
     <meta property="og:image" content="https://duckparq.com/og-compare.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
     <meta
       property="og:image:alt"
-      content="Compare duckparq against Datadog, SigNoz, Prometheus + Grafana, OpenObserve, and ClickStack"
+      content="duckparq and SigNoz APM comparison covering DuckLake, S3, and ClickHouse"
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
-      content="duckparq vs SigNoz — DuckLake &amp; S3 vs ClickHouse APM"
+      content="duckparq vs SigNoz: APM for Side Projects"
     />
     <meta
       name="twitter:description"
-      content="Compare duckparq vs SigNoz: single-binary embedded DuckLake + Parquet on S3 for side projects vs ClickHouse-backed APM for production teams."
+      content="Compare duckparq and SigNoz: single-binary DuckLake and S3 storage for side projects versus ClickHouse-backed APM, alerting, and team scale."
     />
     <meta name="twitter:image" content="https://duckparq.com/og-compare.png" />
     <meta
       name="twitter:image:alt"
-      content="Compare duckparq against Datadog, SigNoz, Prometheus + Grafana, OpenObserve, and ClickStack"
+      content="duckparq and SigNoz APM comparison covering DuckLake, S3, and ClickHouse"
     />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
@@ -58,10 +61,11 @@
             "@type": "TechArticle",
             "@id": "https://duckparq.com/compare/signoz/#article",
             "url": "https://duckparq.com/compare/signoz/",
-            "headline": "duckparq vs SigNoz — DuckLake & S3 vs ClickHouse APM",
-            "description": "Compare duckparq vs SigNoz: single-binary embedded DuckLake + Parquet on S3 for side projects vs ClickHouse-backed APM for production teams.",
+            "headline": "duckparq vs SigNoz: APM for Side Projects",
+            "description": "Compare duckparq and SigNoz: single-binary DuckLake and S3 storage for side projects versus ClickHouse-backed APM, alerting, and team scale.",
             "image": "https://duckparq.com/og-compare.png",
-            "dateModified": "2026-12-20",
+            "datePublished": "2026-12-20",
+            "dateModified": "2026-12-28",
             "inLanguage": "en-US",
             "author": {
               "@type": "Organization",
@@ -254,7 +258,7 @@
         </section>
 
         <section class="doc-section" aria-labelledby="tldr">
-          <h2 id="tldr">TL;DR</h2>
+          <h2 id="tldr">Which observability tool should you choose?</h2>
           <div class="callout callout-info">
             <ul class="verdict-list">
               <li>
@@ -493,6 +497,21 @@
               <strong>Choose SigNoz if</strong> you are instrumenting production
               services with a team, need built-in alerts, service maps, and RBAC,
               or expect telemetry volume that outgrows a single embedded writer.
+            </li>
+          </ul>
+        </section>
+
+        <section class="doc-section" aria-labelledby="signoz-next-steps">
+          <h2 id="signoz-next-steps">Evaluate and get started</h2>
+          <ul>
+            <li>
+              Use the
+              <a href="/guide/otel-collector/">OpenTelemetry Collector setup guide</a>
+              to connect OTLP traces, metrics, and logs to duckparq.
+            </li>
+            <li>
+              Follow the <a href="/quickstart/">duckparq quickstart</a> after choosing
+              a <a href="/install/">deployment option for your side projects</a>.
             </li>
           </ul>
         </section>
