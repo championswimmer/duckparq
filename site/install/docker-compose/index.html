@@ -9,6 +9,7 @@
       name="description"
       content="Run duckparq and the OTel Collector with Docker Compose on any VPS, Coolify, Dokploy, or local machine using Tigris, R2, S3, B2, or MinIO."
     />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/install/docker-compose/" />
     <meta property="og:site_name" content="duckparq" />
@@ -20,18 +21,20 @@
       property="og:description"
       content="Run duckparq and the OTel Collector with Docker Compose on any VPS, Coolify, Dokploy, or local machine using Tigris, R2, S3, B2, or MinIO."
     />
-    <meta property="og:image" content="https://duckparq.com/og-install.png" />
+    <meta property="og:image" content="https://duckparq.com/install/docker-compose/og.png" />
+    <meta property="og:image:secure_url" content="https://duckparq.com/install/docker-compose/og.png" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose" />
+    <meta property="og:image:alt" content="Deploy duckparq and the OpenTelemetry Collector with Docker Compose on a VPS using S3, R2, or MinIO" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Deploy duckparq with Docker Compose (S3, R2, MinIO)" />
     <meta
       name="twitter:description"
       content="Run duckparq and the OTel Collector with Docker Compose on any VPS, Coolify, Dokploy, or local machine using Tigris, R2, S3, B2, or MinIO."
     />
-    <meta name="twitter:image" content="https://duckparq.com/og-install.png" />
-    <meta name="twitter:image:alt" content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose" />
+    <meta name="twitter:image" content="https://duckparq.com/install/docker-compose/og.png" />
+    <meta name="twitter:image:alt" content="Deploy duckparq and the OpenTelemetry Collector with Docker Compose on a VPS using S3, R2, or MinIO" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
     <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
@@ -52,16 +55,18 @@
             },
             "headline": "Deploy duckparq with Docker Compose (S3, R2, MinIO)",
             "description": "Run duckparq and the OTel Collector with Docker Compose on any VPS, Coolify, Dokploy, or local machine using Tigris, R2, S3, B2, or MinIO.",
-            "image": "https://duckparq.com/og-install.png",
-            "dateModified": "2026-12-20",
+            "image": "https://duckparq.com/install/docker-compose/og.png",
+            "dateModified": "2026-12-28",
             "inLanguage": "en-US",
             "author": {
               "@type": "Organization",
+              "@id": "https://duckparq.com/#organization",
               "name": "duckparq",
               "url": "https://duckparq.com/"
             },
             "publisher": {
               "@type": "Organization",
+              "@id": "https://duckparq.com/#organization",
               "name": "duckparq",
               "url": "https://duckparq.com/"
             },
@@ -99,9 +104,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+      rel="preload"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&amp;family=Schibsted+Grotesk:wght@400..900&amp;display=swap"
+      as="style"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&amp;family=Schibsted+Grotesk:wght@400..900&amp;display=swap"
+      />
+    </noscript>
     <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
     <script>
@@ -138,6 +151,8 @@
             class="brand-icon"
             width="36"
             height="36"
+            loading="eager"
+            decoding="async"
           />
           <span class="brand-wordmark"
             ><span class="duck">duck</span><span class="parq">parq</span></span
@@ -225,7 +240,7 @@
 
         <section class="doc-hero">
           <p class="eyebrow">Install &middot; Docker Compose</p>
-          <h1>Deploy with Docker Compose</h1>
+          <h1>Deploy duckparq with Docker Compose</h1>
           <p class="doc-lead">
             Run the provider-agnostic <code>docker-compose.yml</code> stack
             (<strong>duckparq</strong> + <strong>otel-collector</strong>, plus an
@@ -573,6 +588,17 @@ docker compose --profile local-s3 down</code></pre>
               </tbody>
             </table>
           </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="compose-related">
+          <h2 id="compose-related">Related Docker Compose setup guides</h2>
+          <p>
+            Compare the full <a href="/install/">duckparq installation matrix</a>,
+            review the <a href="/install/kubernetes/">Kubernetes deployment guide</a>
+            for clustered hosting, then follow the
+            <a href="/quickstart/">quick start</a> to create ingest credentials
+            and <a href="/guide/send-traces/">send OpenTelemetry traces</a>.
+          </p>
         </section>
 
         <nav class="page-next" aria-label="Page navigation">

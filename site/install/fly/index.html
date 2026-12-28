@@ -9,6 +9,7 @@
       name="description"
       content="Launch duckparq on Fly.io in one command with fly launch --from, a 5 GB Fly Volume for DuckLake metadata, and automatic Fly Tigris S3 storage."
     />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/install/fly/" />
     <meta property="og:site_name" content="duckparq" />
@@ -20,18 +21,20 @@
       property="og:description"
       content="Launch duckparq on Fly.io in one command with fly launch --from, a 5 GB Fly Volume for DuckLake metadata, and automatic Fly Tigris S3 storage."
     />
-    <meta property="og:image" content="https://duckparq.com/og-install.png" />
+    <meta property="og:image" content="https://duckparq.com/install/fly/og.png" />
+    <meta property="og:image:secure_url" content="https://duckparq.com/install/fly/og.png" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose" />
+    <meta property="og:image:alt" content="Deploy duckparq on a Fly.io Machine with persistent volume and Tigris object storage" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Deploy duckparq on Fly.io &amp; Tigris — 1-Command Setup" />
     <meta
       name="twitter:description"
       content="Launch duckparq on Fly.io in one command with fly launch --from, a 5 GB Fly Volume for DuckLake metadata, and automatic Fly Tigris S3 storage."
     />
-    <meta name="twitter:image" content="https://duckparq.com/og-install.png" />
-    <meta name="twitter:image:alt" content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose" />
+    <meta name="twitter:image" content="https://duckparq.com/install/fly/og.png" />
+    <meta name="twitter:image:alt" content="Deploy duckparq on a Fly.io Machine with persistent volume and Tigris object storage" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
     <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
@@ -52,16 +55,18 @@
             },
             "headline": "Deploy duckparq on Fly.io & Tigris — 1-Command Setup",
             "description": "Launch duckparq on Fly.io in one command with fly launch --from, a 5 GB Fly Volume for DuckLake metadata, and automatic Fly Tigris S3 storage.",
-            "image": "https://duckparq.com/og-install.png",
-            "dateModified": "2026-12-20",
+            "image": "https://duckparq.com/install/fly/og.png",
+            "dateModified": "2026-12-28",
             "inLanguage": "en-US",
             "author": {
               "@type": "Organization",
+              "@id": "https://duckparq.com/#organization",
               "name": "duckparq",
               "url": "https://duckparq.com/"
             },
             "publisher": {
               "@type": "Organization",
+              "@id": "https://duckparq.com/#organization",
               "name": "duckparq",
               "url": "https://duckparq.com/"
             },
@@ -99,9 +104,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+      rel="preload"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&amp;family=Schibsted+Grotesk:wght@400..900&amp;display=swap"
+      as="style"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&amp;family=Schibsted+Grotesk:wght@400..900&amp;display=swap"
+      />
+    </noscript>
     <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
     <script>
@@ -138,6 +151,8 @@
             class="brand-icon"
             width="36"
             height="36"
+            loading="eager"
+            decoding="async"
           />
           <span class="brand-wordmark"
             ><span class="duck">duck</span><span class="parq">parq</span></span
@@ -225,7 +240,7 @@
 
         <section class="doc-hero">
           <p class="eyebrow">Install · Fly.io</p>
-          <h1>Deploy to Fly.io</h1>
+          <h1>Deploy duckparq to Fly.io</h1>
           <p class="doc-lead">
             Launch <strong>duckparq</strong> on Fly.io in one command directly from
             GitHub with <code>fly launch --from</code> and the bundled
@@ -466,6 +481,17 @@ DD_LOGS_CONFIG_LOGS_DD_URL=https://my-duckparq.fly.dev</code></pre>
   DUCKPARQ_INGEST_TOKEN=dpq_your_ingest_key \
   --app my-duckparq-collector</code></pre>
           </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="fly-related">
+          <h2 id="fly-related">Related Fly.io deployment resources</h2>
+          <p>
+            Compare all <a href="/install/">duckparq installation targets</a>,
+            or follow the <a href="/install/railway/">Railway deployment guide</a>
+            if you prefer a managed private collector service. After deploying,
+            use the <a href="/quickstart/">quick-start guide</a> to create an
+            ingest key and verify traces, metrics, and logs.
+          </p>
         </section>
 
         <nav class="page-next" aria-label="Page navigation">

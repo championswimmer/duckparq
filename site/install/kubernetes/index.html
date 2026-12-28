@@ -9,6 +9,7 @@
       name="description"
       content="Deploy duckparq and its OpenTelemetry Collector to Kubernetes using Kustomize overlays for external S3 (Tigris, R2, AWS S3, B2) or local MinIO."
     />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/install/kubernetes/" />
     <meta property="og:site_name" content="duckparq" />
@@ -20,18 +21,20 @@
       property="og:description"
       content="Deploy duckparq and its OpenTelemetry Collector to Kubernetes using Kustomize overlays for external S3 (Tigris, R2, AWS S3, B2) or local MinIO."
     />
-    <meta property="og:image" content="https://duckparq.com/og-install.png" />
+    <meta property="og:image" content="https://duckparq.com/install/kubernetes/og.png" />
+    <meta property="og:image:secure_url" content="https://duckparq.com/install/kubernetes/og.png" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose" />
+    <meta property="og:image:alt" content="Deploy duckparq to Kubernetes with Kustomize, a StatefulSet, persistent storage, and S3 or MinIO" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Deploy duckparq on Kubernetes (Kustomize &amp; S3/MinIO)" />
     <meta
       name="twitter:description"
       content="Deploy duckparq and its OpenTelemetry Collector to Kubernetes using Kustomize overlays for external S3 (Tigris, R2, AWS S3, B2) or local MinIO."
     />
-    <meta name="twitter:image" content="https://duckparq.com/og-install.png" />
-    <meta name="twitter:image:alt" content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose" />
+    <meta name="twitter:image" content="https://duckparq.com/install/kubernetes/og.png" />
+    <meta name="twitter:image:alt" content="Deploy duckparq to Kubernetes with Kustomize, a StatefulSet, persistent storage, and S3 or MinIO" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
     <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
@@ -52,16 +55,18 @@
             },
             "headline": "Deploy duckparq on Kubernetes (Kustomize & S3/MinIO)",
             "description": "Deploy duckparq and its OpenTelemetry Collector to Kubernetes using Kustomize overlays for external S3 (Tigris, R2, AWS S3, B2) or local MinIO.",
-            "image": "https://duckparq.com/og-install.png",
-            "dateModified": "2026-12-20",
+            "image": "https://duckparq.com/install/kubernetes/og.png",
+            "dateModified": "2026-12-28",
             "inLanguage": "en-US",
             "author": {
               "@type": "Organization",
+              "@id": "https://duckparq.com/#organization",
               "name": "duckparq",
               "url": "https://duckparq.com/"
             },
             "publisher": {
               "@type": "Organization",
+              "@id": "https://duckparq.com/#organization",
               "name": "duckparq",
               "url": "https://duckparq.com/"
             },
@@ -99,9 +104,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+      rel="preload"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&amp;family=Schibsted+Grotesk:wght@400..900&amp;display=swap"
+      as="style"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&amp;family=Schibsted+Grotesk:wght@400..900&amp;display=swap"
+      />
+    </noscript>
     <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
     <script>
@@ -138,6 +151,8 @@
             class="brand-icon"
             width="36"
             height="36"
+            loading="eager"
+            decoding="async"
           />
           <span class="brand-wordmark"
             ><span class="duck">duck</span><span class="parq">parq</span></span
@@ -225,7 +240,7 @@
 
         <section class="doc-hero">
           <p class="eyebrow">Install · Kubernetes</p>
-          <h1>Deploy to Kubernetes Cluster</h1>
+          <h1>Deploy duckparq to a Kubernetes cluster</h1>
           <p class="doc-lead">
             The Kustomize manifests under <code>deploy/k8s/</code> deploy
             <strong>duckparq</strong> into the <code>duckparq</code> namespace as
@@ -556,6 +571,17 @@ kubectl -n duckparq rollout restart deployment/otel-collector</code></pre>
               <code>duckparq-data</code> PVC.
             </p>
           </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="kubernetes-related">
+          <h2 id="kubernetes-related">Related Kubernetes setup resources</h2>
+          <p>
+            Review all <a href="/install/">duckparq deployment targets</a>, use
+            the <a href="/install/docker-compose/">Docker Compose guide</a> for a
+            smaller single-host stack, and configure the
+            <a href="/guide/otel-collector/">OpenTelemetry Collector</a> after
+            completing the <a href="/quickstart/">telemetry quick start</a>.
+          </p>
         </section>
 
         <nav class="page-next" aria-label="Page navigation">
