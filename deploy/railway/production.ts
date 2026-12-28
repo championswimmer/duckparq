@@ -13,12 +13,25 @@ export default defineRailway((ctx) =>
           rootDirectory: "site",
         }),
         build: {
-          builder: "RAILPACK",
+          builder: "DOCKERFILE",
+          dockerfilePath: "Dockerfile",
         },
         networking: {
           customDomains: {
-            "duckparq.com": {},
+            "duckparq.com": {
+              port: 8080,
+            },
           },
+        },
+        env: {
+          PORT: "8080",
+        },
+        deploy: {
+          numReplicas: 1,
+          healthcheckPath: "/",
+          healthcheckTimeout: 30,
+          restartPolicyType: "ON_FAILURE",
+          restartPolicyMaxRetries: 3,
         },
         cdn: {
           enabled: true,
