@@ -9,6 +9,7 @@
       name="description"
       content="Set your admin password, mint a dpq_ ingest key, and send OpenTelemetry, Datadog, or cURL traces, metrics, and logs to duckparq in 3 steps."
     />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/quickstart/" />
     <meta property="og:type" content="article" />
@@ -21,6 +22,8 @@
       content="Set your admin password, mint a dpq_ ingest key, and send OpenTelemetry, Datadog, or cURL traces, metrics, and logs to duckparq in 3 steps."
     />
     <meta property="og:image" content="https://duckparq.com/og-quickstart.png" />
+    <meta property="og:image:secure_url" content="https://duckparq.com/og-quickstart.png" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
@@ -50,6 +53,7 @@
         "@graph": [
           {
             "@type": "BreadcrumbList",
+            "@id": "https://duckparq.com/quickstart/#breadcrumb",
             "itemListElement": [
               {
                 "@type": "ListItem",
@@ -67,10 +71,23 @@
           },
           {
             "@type": "HowTo",
+            "@id": "https://duckparq.com/quickstart/#howto",
             "name": "Quick Start: Send OTel & Datadog Telemetry — duckparq",
             "description": "Set your admin password, mint a dpq_ ingest key, and send OpenTelemetry, Datadog, or cURL traces, metrics, and logs to duckparq in 3 steps.",
             "url": "https://duckparq.com/quickstart/",
-            "dateModified": "2026-12-21",
+            "mainEntityOfPage": "https://duckparq.com/quickstart/",
+            "image": "https://duckparq.com/og-quickstart.png",
+            "inLanguage": "en-US",
+            "dateModified": "2026-12-28",
+            "author": {
+              "@type": "Organization",
+              "@id": "https://duckparq.com/#organization",
+              "name": "duckparq",
+              "url": "https://duckparq.com/"
+            },
+            "breadcrumb": {
+              "@id": "https://duckparq.com/quickstart/#breadcrumb"
+            },
             "step": [
               {
                 "@type": "HowToStep",
@@ -140,6 +157,8 @@
             class="brand-icon"
             width="36"
             height="36"
+            loading="eager"
+            decoding="async"
           />
           <span class="brand-wordmark"
             ><span class="duck">duck</span><span class="parq">parq</span></span
@@ -637,6 +656,18 @@ curl -fsS -X POST "${DUCKPARQ_URL}/v1/metrics" \
               </tbody>
             </table>
           </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="quickstart-related">
+          <h2 id="quickstart-related">Continue configuring duckparq</h2>
+          <p>
+            Ready for production traffic? Follow the
+            <a href="/guide/otel-collector/">OpenTelemetry Collector configuration guide</a>,
+            instrument your services with the
+            <a href="/guide/send-traces/">tracing setup guide</a>, or connect native
+            <a href="/guide/datadog-dogstatsd/">Datadog and DogStatsD clients</a>.
+            You can also <a href="/mcp/">connect read-only AI agents through MCP</a>.
+          </p>
         </section>
 
         <nav class="page-next" aria-label="Page navigation">

@@ -9,6 +9,7 @@
       name="description"
       content="Deploy duckparq, the OTel &amp; Datadog collector, a 5 GB volume, and a Tigris S3 bucket on Railway with one click or TypeScript IaC."
     />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/install/railway/" />
     <meta property="og:site_name" content="duckparq" />
@@ -20,18 +21,20 @@
       property="og:description"
       content="Deploy duckparq, the OTel &amp; Datadog collector, a 5 GB volume, and a Tigris S3 bucket on Railway with one click or TypeScript IaC."
     />
-    <meta property="og:image" content="https://duckparq.com/og-install.png" />
+    <meta property="og:image" content="https://duckparq.com/install/railway/og.png" />
+    <meta property="og:image:secure_url" content="https://duckparq.com/install/railway/og.png" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose" />
+    <meta property="og:image:alt" content="Deploy duckparq observability on Railway with Tigris storage and an OpenTelemetry Collector" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Deploy duckparq on Railway — Self-Hosted Observability" />
     <meta
       name="twitter:description"
       content="Deploy duckparq, the OTel &amp; Datadog collector, a 5 GB volume, and a Tigris S3 bucket on Railway with one click or TypeScript IaC."
     />
-    <meta name="twitter:image" content="https://duckparq.com/og-install.png" />
-    <meta name="twitter:image:alt" content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose" />
+    <meta name="twitter:image" content="https://duckparq.com/install/railway/og.png" />
+    <meta name="twitter:image:alt" content="Deploy duckparq observability on Railway with Tigris storage and an OpenTelemetry Collector" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
     <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
@@ -52,16 +55,18 @@
             },
             "headline": "Deploy duckparq on Railway — Self-Hosted Observability",
             "description": "Deploy duckparq, the OTel & Datadog collector, a 5 GB volume, and a Tigris S3 bucket on Railway with one click or TypeScript IaC.",
-            "image": "https://duckparq.com/og-install.png",
-            "dateModified": "2026-12-20",
+            "image": "https://duckparq.com/install/railway/og.png",
+            "dateModified": "2026-12-28",
             "inLanguage": "en-US",
             "author": {
               "@type": "Organization",
+              "@id": "https://duckparq.com/#organization",
               "name": "duckparq",
               "url": "https://duckparq.com/"
             },
             "publisher": {
               "@type": "Organization",
+              "@id": "https://duckparq.com/#organization",
               "name": "duckparq",
               "url": "https://duckparq.com/"
             },
@@ -138,6 +143,8 @@
             class="brand-icon"
             width="36"
             height="36"
+            loading="eager"
+            decoding="async"
           />
           <span class="brand-wordmark"
             ><span class="duck">duck</span><span class="parq">parq</span></span
@@ -225,7 +232,7 @@
 
         <section class="doc-hero">
           <p class="eyebrow">Install &middot; Railway</p>
-          <h1>Deploy to Railway</h1>
+          <h1>Deploy duckparq to Railway</h1>
           <p class="doc-lead">
             <strong>duckparq</strong> can be deployed in one click with the
             official Railway template or via the <code>railway/iac</code>
@@ -247,13 +254,14 @@
                 alt="Deploy on Railway"
                 width="183"
                 height="40"
+                loading="eager"
                 decoding="async"
               />
             </a>
             <p class="deploy-cta-note">
-              Provisions all four resources and an auto-generated
+              The button opens Railway with the official template that provisions all four resources and an auto-generated
               <code>*.up.railway.app</code> domain. After deploying, jump to
-              <a href="#wire-ingest-key">Wire the collector ingest key</a>.
+              <a href="#wire-ingest-key">the collector ingest-key configuration</a>.
             </p>
           </div>
         </section>
@@ -496,6 +504,16 @@ DUCKPARQ_S3_FORCE_PATH_STYLE=false
 
 # For AWS S3, leave DUCKPARQ_S3_ENDPOINT empty and set DUCKPARQ_S3_REGION (e.g. us-east-1)</code></pre>
           </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="railway-related">
+          <h2 id="railway-related">Related deployment and setup guides</h2>
+          <p>
+            Compare the <a href="/install/">duckparq deployment options</a>,
+            review the <a href="/install/kubernetes/">Kubernetes Kustomize guide</a>
+            or <a href="/install/docker-compose/">Docker Compose guide</a>, then
+            <a href="/quickstart/">send your first OpenTelemetry or Datadog telemetry</a>.
+          </p>
         </section>
 
         <nav class="page-next" aria-label="Page navigation">

@@ -9,6 +9,7 @@
       name="description"
       content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose with embedded DuckDB, DuckLake metadata, and Parquet files on S3 object storage."
     />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/install/" />
     <meta property="og:site_name" content="duckparq" />
@@ -21,6 +22,8 @@
       content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose with embedded DuckDB, DuckLake metadata, and Parquet files on S3 object storage."
     />
     <meta property="og:image" content="https://duckparq.com/og-install.png" />
+    <meta property="og:image:secure_url" content="https://duckparq.com/og-install.png" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose" />
@@ -42,57 +45,6 @@
       {
         "@context": "https://schema.org",
         "@graph": [
-          {
-            "@type": "CollectionPage",
-            "@id": "https://duckparq.com/install/#webpage",
-            "url": "https://duckparq.com/install/",
-            "name": "Install duckparq — Railway, Fly.io, Kubernetes & Docker",
-            "description": "Deploy duckparq on Railway, Fly.io, Kubernetes, or Docker Compose with embedded DuckDB, DuckLake metadata, and Parquet files on S3 object storage.",
-            "inLanguage": "en-US",
-            "isPartOf": {
-              "@type": "WebSite",
-              "name": "duckparq",
-              "url": "https://duckparq.com/"
-            },
-            "mainEntity": {
-              "@id": "https://duckparq.com/install/#targets"
-            },
-            "breadcrumb": {
-              "@id": "https://duckparq.com/install/#breadcrumb"
-            }
-          },
-          {
-            "@type": "ItemList",
-            "@id": "https://duckparq.com/install/#targets",
-            "name": "duckparq Deployment Targets",
-            "numberOfItems": 4,
-            "itemListElement": [
-              {
-                "@type": "ListItem",
-                "position": 1,
-                "name": "Deploy to Railway",
-                "url": "https://duckparq.com/install/railway/"
-              },
-              {
-                "@type": "ListItem",
-                "position": 2,
-                "name": "Deploy to Fly.io",
-                "url": "https://duckparq.com/install/fly/"
-              },
-              {
-                "@type": "ListItem",
-                "position": 3,
-                "name": "Deploy to Kubernetes Cluster",
-                "url": "https://duckparq.com/install/kubernetes/"
-              },
-              {
-                "@type": "ListItem",
-                "position": 4,
-                "name": "Deploy with Docker Compose",
-                "url": "https://duckparq.com/install/docker-compose/"
-              }
-            ]
-          },
           {
             "@type": "BreadcrumbList",
             "@id": "https://duckparq.com/install/#breadcrumb",
@@ -156,6 +108,8 @@
             class="brand-icon"
             width="36"
             height="36"
+            loading="eager"
+            decoding="async"
           />
           <span class="brand-wordmark"
             ><span class="duck">duck</span><span class="parq">parq</span></span
@@ -252,7 +206,10 @@
           </p>
         </section>
 
-        <section class="platform-grid" aria-label="Deployment targets">
+        <section
+          class="platform-grid"
+          aria-label="Choose a duckparq installation guide"
+        >
           <a href="/install/railway/" class="platform-link">
             <span class="platform-kicker">Managed PaaS · Template &amp; IaC</span>
             <h2>Deploy to Railway</h2>
@@ -261,7 +218,7 @@
               Tigris storage bucket, a 5 GB persistent volume, and a private
               OTel Collector service.
             </p>
-            <span class="platform-cta">Read Railway guide →</span>
+            <span class="platform-cta">Read the Railway deployment guide →</span>
           </a>
 
           <a href="/install/fly/" class="platform-link">
@@ -272,7 +229,7 @@
               <code>fly.toml</code>: single Fly Machine, 5&nbsp;GB Fly Volume,
               and automatic Tigris S3 wiring.
             </p>
-            <span class="platform-cta">Read Fly.io guide →</span>
+            <span class="platform-cta">Read the Fly.io deployment guide →</span>
           </a>
 
           <a href="/install/kubernetes/" class="platform-link">
@@ -282,7 +239,7 @@
               1-replica StatefulSet with a PVC, separate TCP/UDP collector
               Services, and external S3 or local MinIO overlays.
             </p>
-            <span class="platform-cta">Read Kubernetes guide →</span>
+            <span class="platform-cta">Read the Kubernetes deployment guide →</span>
           </a>
 
           <a href="/install/docker-compose/" class="platform-link">
@@ -292,12 +249,12 @@
               Provider-agnostic Compose stack for any S3 bucket via
               environment presets or an optional local MinIO profile.
             </p>
-            <span class="platform-cta">Read Compose guide →</span>
+            <span class="platform-cta">Read the Docker Compose deployment guide →</span>
           </a>
         </section>
 
-        <section class="doc-section">
-          <h2>Compare Targets</h2>
+        <section class="doc-section" aria-labelledby="compare-install-targets">
+          <h2 id="compare-install-targets">Compare installation targets</h2>
           <p>
             Every target runs the same container image and storage engine,
             differing only in volume provisioning, S3 wiring, and collector
@@ -315,7 +272,7 @@
               </thead>
               <tbody>
                 <tr>
-                  <td><a href="/install/railway/">Railway</a></td>
+                  <td><a href="/install/railway/">Railway deployment guide</a></td>
                   <td>One-click Railway template or TypeScript IaC</td>
                   <td>Native Railway bucket (Tigris) or external R2/S3</td>
                   <td>
@@ -325,7 +282,7 @@
                   </td>
                 </tr>
                 <tr>
-                  <td><a href="/install/fly/">Fly.io</a></td>
+                  <td><a href="/install/fly/">Fly.io deployment guide</a></td>
                   <td>1-command <code>fly launch --from</code> with bundled <code>fly.toml</code></td>
                   <td>Native Fly Tigris (auto-wired) or external R2/S3</td>
                   <td>
@@ -334,7 +291,7 @@
                   </td>
                 </tr>
                 <tr>
-                  <td><a href="/install/kubernetes/">Kubernetes</a></td>
+                  <td><a href="/install/kubernetes/">Kubernetes deployment guide</a></td>
                   <td>k3s, EKS, GKE, AKS, and homelab clusters</td>
                   <td>
                     <code>external-s3</code> overlay or in-cluster
@@ -346,7 +303,7 @@
                   </td>
                 </tr>
                 <tr>
-                  <td><a href="/install/docker-compose/">Docker Compose</a></td>
+                  <td><a href="/install/docker-compose/">Docker Compose deployment guide</a></td>
                   <td>Any VPS, VM, Coolify, Dokploy, or local dev</td>
                   <td>
                     Any S3 bucket via <code>.env</code> or
@@ -364,8 +321,8 @@
           </div>
         </section>
 
-        <section class="doc-section">
-          <h2>Shared Deployment Invariants</h2>
+        <section class="doc-section" aria-labelledby="shared-deployment-invariants">
+          <h2 id="shared-deployment-invariants">Shared deployment invariants</h2>
           <div class="callout callout-info">
             <p class="callout-title">Key invariants across all targets</p>
             <p>
@@ -381,6 +338,17 @@
               <strong>Config → Connect</strong> after first boot.
             </p>
           </div>
+        </section>
+
+        <section class="doc-section" aria-labelledby="install-next-steps">
+          <h2 id="install-next-steps">What to configure after deployment</h2>
+          <p>
+            After your target is running, follow the
+            <a href="/quickstart/">duckparq quick-start guide</a> to set the admin
+            password and create an ingest key. Then configure an
+            <a href="/guide/otel-collector/">OpenTelemetry Collector</a> or
+            <a href="/guide/datadog-dogstatsd/">Datadog and DogStatsD clients</a>.
+          </p>
         </section>
 
         <nav class="page-next" aria-label="Page navigation">

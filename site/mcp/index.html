@@ -9,6 +9,7 @@
       name="description"
       content="Connect Claude Code, Codex, OpenCode, or Antigravity to duckparq's read-only MCP server using revocable dpqa_ agent keys to query traces, metrics, and logs."
     />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/mcp/" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
@@ -30,6 +31,8 @@
       content="Connect Claude Code, Codex, OpenCode, or Antigravity to duckparq's read-only MCP server using revocable dpqa_ agent keys to query traces, metrics, and logs."
     />
     <meta property="og:image" content="https://duckparq.com/og-mcp.png" />
+    <meta property="og:image:secure_url" content="https://duckparq.com/og-mcp.png" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
@@ -56,6 +59,7 @@
         "@graph": [
           {
             "@type": "BreadcrumbList",
+            "@id": "https://duckparq.com/mcp/#breadcrumb",
             "itemListElement": [
               {
                 "@type": "ListItem",
@@ -73,20 +77,31 @@
           },
           {
             "@type": "TechArticle",
+            "@id": "https://duckparq.com/mcp/#article",
             "headline": "MCP Server for AI Agents (Claude Code, Codex) — duckparq",
             "description": "Connect Claude Code, Codex, OpenCode, or Antigravity to duckparq's read-only MCP server using revocable dpqa_ agent keys to query traces, metrics, and logs.",
             "url": "https://duckparq.com/mcp/",
+            "mainEntityOfPage": {
+              "@type": "WebPage",
+              "@id": "https://duckparq.com/mcp/"
+            },
             "image": "https://duckparq.com/og-mcp.png",
-            "dateModified": "2026-12-20",
+            "dateModified": "2026-12-28",
+            "inLanguage": "en-US",
             "author": {
               "@type": "Organization",
+              "@id": "https://duckparq.com/#organization",
               "name": "duckparq",
               "url": "https://duckparq.com/"
             },
             "publisher": {
               "@type": "Organization",
+              "@id": "https://duckparq.com/#organization",
               "name": "duckparq",
               "url": "https://duckparq.com/"
+            },
+            "breadcrumb": {
+              "@id": "https://duckparq.com/mcp/#breadcrumb"
             }
           }
         ]
@@ -134,6 +149,8 @@
             class="brand-icon"
             width="36"
             height="36"
+            loading="eager"
+            decoding="async"
           />
           <span class="brand-wordmark"
             ><span class="duck">duck</span><span class="parq">parq</span></span
@@ -207,7 +224,7 @@
 
         <section class="doc-hero">
           <p class="eyebrow">Model Context Protocol</p>
-          <h1>Query your telemetry from AI coding agents</h1>
+          <h1>Read-only MCP server for AI coding agents</h1>
           <p class="doc-lead">
             <strong>duckparq</strong> ships a read-only Model Context Protocol server over
             <strong>Streamable HTTP</strong> (<code>/mcp</code>) and a CGO-free
@@ -686,6 +703,18 @@ bearer_token_env_var = "DUCKPARQ_AGENT_KEY"</code></pre>
               are unaffected).
             </li>
           </ul>
+        </section>
+
+        <section class="doc-section" aria-labelledby="mcp-related">
+          <h2 id="mcp-related">Connect telemetry before connecting agents</h2>
+          <p>
+            If your telemetry is not flowing yet, follow the
+            <a href="/install/">duckparq installation guides</a> and the
+            <a href="/quickstart/">OpenTelemetry and Datadog quick start</a>.
+            Then use the <a href="/guide/otel-collector/">OTel Collector guide</a>
+            to centralize ingest and verify the
+            <a href="/compare/">trade-offs against other observability tools</a>.
+          </p>
         </section>
 
         <nav class="page-next" aria-label="Page navigation">

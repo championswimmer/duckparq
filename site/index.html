@@ -9,6 +9,7 @@
       name="description"
       content="Lightweight self-hosted observability for side projects. Ingest OTel &amp; Datadog traces, metrics, and logs into embedded DuckDB, DuckLake, and Parquet on S3."
     />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="" />
     <link rel="canonical" href="https://duckparq.com/" />
     <meta property="og:type" content="website" />
@@ -21,6 +22,8 @@
       content="Lightweight self-hosted observability for side projects. Ingest OTel &amp; Datadog traces, metrics, and logs into embedded DuckDB, DuckLake, and Parquet on S3."
     />
     <meta property="og:image" content="https://duckparq.com/og-image.png" />
+    <meta property="og:image:secure_url" content="https://duckparq.com/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
@@ -50,15 +53,28 @@
         "@context": "https://schema.org",
         "@graph": [
           {
+            "@type": "Organization",
+            "@id": "https://duckparq.com/#organization",
+            "name": "duckparq",
+            "url": "https://duckparq.com/",
+            "logo": "https://duckparq.com/icon-512.png",
+            "description": "Open-source self-hosted observability for individual developers and small teams.",
+            "sameAs": ["https://github.com/championswimmer/duckparq"]
+          },
+          {
             "@type": "WebSite",
+            "@id": "https://duckparq.com/#website",
             "name": "duckparq",
             "url": "https://duckparq.com/",
             "description": "Lightweight self-hosted observability for side projects. Ingest OTel & Datadog traces, metrics, and logs into embedded DuckDB, DuckLake, and Parquet on S3.",
-            "inLanguage": "en",
-            "dateModified": "2026-12-21"
+            "inLanguage": "en-US",
+            "publisher": {
+              "@id": "https://duckparq.com/#organization"
+            }
           },
           {
             "@type": "SoftwareApplication",
+            "@id": "https://duckparq.com/#software",
             "name": "duckparq",
             "url": "https://duckparq.com/",
             "description": "Lightweight self-hosted observability for side projects. Ingest OTel & Datadog traces, metrics, and logs into embedded DuckDB, DuckLake, and Parquet on S3.",
@@ -67,7 +83,7 @@
             "operatingSystem": "Linux, macOS, Docker, Kubernetes",
             "license": "https://opensource.org/licenses/MIT",
             "isAccessibleForFree": true,
-            "dateModified": "2026-12-21",
+            "dateModified": "2026-12-28",
             "offers": {
               "@type": "Offer",
               "price": "0",
@@ -80,51 +96,6 @@
               "Embedded DuckDB and DuckLake catalog with zero-LIST S3 Parquet partitioning",
               "React and uPlot traces, metrics, logs, and RailQL dashboards",
               "Read-only Model Context Protocol (MCP) server for AI coding agents"
-            ]
-          },
-          {
-            "@type": "FAQPage",
-            "mainEntity": [
-              {
-                "@type": "Question",
-                "name": "How is duckparq different from Datadog, SigNoz, or Grafana?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "duckparq replaces multi-service observability clusters and per-host SaaS billing with a single Go binary, an embedded DuckLake metadata catalog, and Parquet files on S3-compatible object storage. You get traces, metrics, logs, dashboards, and a read-only MCP server sized for 2–3 side projects on Railway, Fly.io, or a single VPS."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "Does duckparq require ClickHouse, Kafka, ZooKeeper, or Postgres?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "No. duckparq has zero external database dependencies. Ingested telemetry lands in a non-blocking in-memory buffer, flushes on a configurable interval into an embedded DuckDB + DuckLake catalog, and writes daily Hive-partitioned Parquet files directly to object storage or local disk."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "Which S3 object storage providers and deployment platforms are supported?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "duckparq works with Tigris, Cloudflare R2, AWS S3, MinIO, or local disk using DUCKPARQ_S3_*, AWS_*, or Railway bucket environment variables. Official deployment guides cover Railway, Fly.io, Kubernetes, and Docker Compose."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "Can AI coding agents like Claude Code or Codex query duckparq telemetry?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Yes. duckparq ships a built-in read-only Model Context Protocol (MCP) server at /mcp and a stdio proxy (duckparq-mcp). Mint a revocable dpqa_ agent key to connect Claude Code, Codex, OpenCode, or Antigravity so agents can search logs, inspect traces, and query metrics without access to ingest or admin routes."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "When is duckparq NOT the right tool?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "duckparq is intentionally single-node and single-admin. If you need multi-tenant RBAC, SAML SSO, high-availability clustering across dozens of engineers, or sub-second ingestion at millions of spans per second, a distributed stack like SigNoz, ClickStack, or managed Datadog is a better fit."
-                }
-              }
             ]
           }
         ]
@@ -172,6 +143,8 @@
             class="brand-icon"
             width="36"
             height="36"
+            loading="eager"
+            decoding="async"
           />
           <span class="brand-wordmark"
             ><span class="duck">duck</span><span class="parq">parq</span></span
@@ -243,7 +216,7 @@
       <main id="main-content">
         <section class="hero">
           <p class="eyebrow">Observability for side projects</p>
-          <h1>Datadog-style observability, without the ClickHouse hassle.</h1>
+          <h1>Self-hosted observability without the cluster.</h1>
           <p class="hero-subtitle">
             <strong>duckparq</strong> is a small, self-contained telemetry tool
             built for individual developers running 2–3 side projects on
@@ -483,7 +456,7 @@
                 One-click template or TypeScript IaC provisioning a Tigris bucket, persistent
                 volume, and private OTel Collector service.
               </p>
-              <span class="platform-cta">Railway guide &rarr;</span>
+              <span class="platform-cta">Read the Railway installation guide &rarr;</span>
             </a>
             <a href="/install/fly/" class="platform-link">
               <span class="platform-kicker">Edge VMs · Tigris Native</span>
@@ -492,7 +465,7 @@
                 Launch a single machine with an attached Fly Volume for DuckLake metadata and
                 Tigris object storage for Parquet retention.
               </p>
-              <span class="platform-cta">Fly.io guide &rarr;</span>
+              <span class="platform-cta">Read the Fly.io installation guide &rarr;</span>
             </a>
             <a href="/install/kubernetes/" class="platform-link">
               <span class="platform-kicker">Clusters · Kustomize</span>
@@ -501,7 +474,7 @@
                 Production Kustomize manifests with a StatefulSet, PVC for the local catalog, and a
                 clustered OTel Collector Deployment.
               </p>
-              <span class="platform-cta">Kubernetes guide &rarr;</span>
+              <span class="platform-cta">Read the Kubernetes installation guide &rarr;</span>
             </a>
             <a href="/install/docker-compose/" class="platform-link">
               <span class="platform-kicker">VPS &amp; Local · Compose</span>
@@ -510,7 +483,7 @@
                 Run the full stack on a single VPS or laptop with MinIO or local Parquet storage in
                 one command.
               </p>
-              <span class="platform-cta">Docker Compose guide &rarr;</span>
+              <span class="platform-cta">Read the Docker Compose installation guide &rarr;</span>
             </a>
           </div>
         </section>
