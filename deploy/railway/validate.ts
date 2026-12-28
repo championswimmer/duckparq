@@ -146,17 +146,8 @@ const siteDomains = siteService?.networking?.customDomains;
 assert(
   siteDomains &&
     "duckparq.com" in siteDomains &&
-    siteDomains["duckparq.com"]?.port === 8080,
-  "Production service.duckparq-site must declare custom domain duckparq.com on port 8080",
-);
-assert(
-  siteService?.build?.builder === "DOCKERFILE" &&
-    siteService.build.dockerfilePath === "Dockerfile",
-  "Production service.duckparq-site must build the site Dockerfile",
-);
-assert(
-  siteService.deploy?.healthcheckPath === "/",
-  "Production service.duckparq-site must configure healthcheckPath /",
+    siteDomains["duckparq.com"]?.port == null,
+  "Production service.duckparq-site must declare custom domain duckparq.com without a target port",
 );
 
 const demoService = prod.servicesByAddress.get("service.demo.duckparq.com");

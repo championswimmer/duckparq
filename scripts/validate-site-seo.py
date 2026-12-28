@@ -8,7 +8,7 @@ from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from xml.etree import ElementTree
 
@@ -17,6 +17,13 @@ ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 CANONICAL_ORIGIN = "https://duckparq.com"
 SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
+SECURITY_HEADERS = {
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -69,17 +76,83 @@ def sitemap_pages() -> list[str]:
             parsed_date = date.fromisoformat(modified.text or "")
             assert parsed_date <= date.today(), f"future sitemap lastmod: {modified.text}"
 
-    assert not entry_tags_outside_schema(root), "sitemap contains foreign elements"
-    return pages
-
-
-def entry_tags_outside_schema(root: ElementTree.Element) -> bool:
     allowed = {
         f"{{{SITEMAP_NS}}}url",
         f"{{{SITEMAP_NS}}}loc",
         f"{{{SITEMAP_NS}}}lastmod",
     }
-    return any(element.tag not in allowed and element is not root for element in root.iter())
+    assert not any(
+        element.tag not in allowed and element is not root for element in root.iter()
+    ), "sitemap contains foreign elements"
+    return pages
+
+
+def expected_redirects(pages: set[str]) -> dict[str, str]:
+    rules = {}
+    for page in sorted(pages):
+        if page == "/":
+            variants = ["/index.html", "/INDEX.HTML"]
+        else:
+            variants = [
+                page.rstrip("/"),
+                f"{page}index.html",
+                page.rstrip("/").upper(),
+                page.upper(),
+                f"{page.upper()}INDEX.HTML",
+            ]
+        for source in variants:
+            rules[source] = page
+    return rules
+
+
+def railway_redirects() -> dict[str, str]:
+    rules = {}
+    for line in (SITE / "_redirects").read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        assert len(parts) == 3, f"invalid _redirects rule: {line}"
+        source, target, status = parts
+        assert status == "308", f"_redirects rule must use 308: {line}"
+        assert source.startswith("/") and target.startswith("/"), (
+            f"_redirects rule must use local paths: {line}"
+        )
+        assert source not in rules, f"duplicate _redirects source: {source}"
+        rules[source] = target
+    return rules
+
+
+def railway_headers() -> dict[str, str]:
+    lines = (SITE / "_headers").read_text().splitlines()
+    assert lines and lines[0].strip() == "/*", "_headers must apply to all paths"
+    headers = {}
+    for raw in lines[1:]:
+        line = raw.strip()
+        if not line:
+            continue
+        name, separator, value = line.partition(": ")
+        assert separator, f"invalid _headers line: {raw}"
+        assert name not in headers, f"duplicate _headers entry: {name}"
+        headers[name] = value
+    return headers
+
+
+def assert_railway_website() -> None:
+    production = (ROOT / "deploy/railway/production.ts").read_text()
+    site_config = production.split('service("duckparq-site"', 1)[1].split(
+        "// Standalone demo service", 1
+    )[0]
+    assert 'builder: "RAILPACK"' in site_config, "marketing site must use RAILPACK"
+    assert '"duckparq.com": {}' in site_config, (
+        "marketing site must retain Railway Website custom-domain configuration"
+    )
+
+    makefile = (ROOT / "Makefile").read_text()
+    assert (
+        "railway up ./site --path-as-root --website --service duckparq-site "
+        "--environment production"
+    ) in makefile, "deploy:site must retain Railway Websites mode"
 
 
 def assert_globals() -> set[str]:
@@ -89,6 +162,14 @@ def assert_globals() -> set[str]:
         f"sitemap mismatch; missing={sorted(pages - set(locations))}, "
         f"extra={sorted(set(locations) - pages)}"
     )
+
+    redirects = railway_redirects()
+    assert redirects == expected_redirects(pages), (
+        f"_redirects mismatch; missing={sorted(expected_redirects(pages).keys() - redirects.keys())}, "
+        f"extra={sorted(redirects.keys() - expected_redirects(pages).keys())}"
+    )
+    assert railway_headers() == SECURITY_HEADERS, "_headers security headers mismatch"
+    assert_railway_website()
 
     robots = (SITE / "robots.txt").read_text()
     sitemap_lines = [
@@ -134,11 +215,8 @@ def assert_globals() -> set[str]:
 
 
 def request(opener, url: str):
-    request_obj = url if isinstance(url, Request) else Request(
-        url, headers={"User-Agent": "duckparq-seo-check"}
-    )
     try:
-        return opener.open(request_obj)
+        return opener.open(Request(url, headers={"User-Agent": "duckparq-seo-check"}))
     except HTTPError as error:
         return error
 
@@ -153,70 +231,30 @@ def assert_runtime(base_url: str, pages: set[str]) -> None:
         assert response.headers.get_content_type() == "text/html", (
             f"{path} returned {response.headers.get_content_type()}, want text/html"
         )
-        if path != "/":
-            slashless = path.rstrip("/")
-            redirected = request(opener, f"{base_url}{slashless}")
-            assert redirected.status in {301, 308}, (
-                f"{slashless} returned {redirected.status}, want one canonical redirect"
-            )
-            assert redirected.headers["Location"] == f"{CANONICAL_ORIGIN}{path}", (
-                f"{slashless} redirected to {redirected.headers.get('Location')}, want {path}"
-            )
-            uppercase = request(opener, f"{base_url}{path.upper()}")
-            assert uppercase.status in {301, 308}, (
-                f"{path.upper()} returned {uppercase.status}, want canonical redirect"
-            )
-            assert uppercase.headers["Location"] == f"{CANONICAL_ORIGIN}{path}", (
-                f"{path.upper()} redirected to {uppercase.headers.get('Location')}, "
-                f"want {CANONICAL_ORIGIN}{path}"
-            )
 
-    index_page = request(opener, f"{base_url}/compare/index.html")
-    assert index_page.status in {301, 308}, (
-        f"/compare/index.html returned {index_page.status}, want one canonical redirect"
-    )
-    assert index_page.headers["Location"] == f"{CANONICAL_ORIGIN}/compare/"
-
-    uppercase_index = request(opener, f"{base_url}/COMPARE/INDEX.HTML")
-    assert uppercase_index.status in {301, 308}
-    assert uppercase_index.headers["Location"] == f"{CANONICAL_ORIGIN}/compare/"
-    uppercase_root_index = request(opener, f"{base_url}/INDEX.HTML")
-    assert uppercase_root_index.status in {301, 308}
-    assert uppercase_root_index.headers["Location"] == f"{CANONICAL_ORIGIN}/"
-
-    for host in ("www.duckparq.com", "DUCKPARQ-SITE.UP.RAILWAY.APP"):
-        alternate = request(
-            opener,
-            Request(
-                f"{base_url}/compare",
-                headers={"Host": host, "User-Agent": "duckparq-seo-check"},
-            ),
+    for source, target in expected_redirects(pages).items():
+        redirected = request(opener, f"{base_url}{source}")
+        assert redirected.status == 308, (
+            f"{source} returned {redirected.status}, want 308"
         )
-        assert alternate.status in {301, 308}
-        assert alternate.headers["Location"] == "https://duckparq.com/compare/", (
-            f"{host} redirect had a chain or wrong target: "
-            f"{alternate.headers.get('Location')}"
+        location = redirected.headers.get("Location")
+        assert location, f"{source} redirect is missing Location"
+        destination = urlparse(urljoin(f"{base_url}{source}", location))
+        assert destination.path == target and not destination.query and not destination.fragment, (
+            f"{source} redirected to {location}, want one hop to {target}"
         )
-
-    uppercase_host = request(
-        opener,
-        Request(
-            f"{base_url}/compare/",
-            headers={"Host": "DUCKPARQ.COM", "User-Agent": "duckparq-seo-check"},
-        ),
-    )
-    assert uppercase_host.status == 200, (
-        f"uppercase canonical host returned {uppercase_host.status}, want 200"
-    )
 
     missing = request(opener, f"{base_url}/definitely-missing/")
     assert missing.status == 404, f"missing page returned {missing.status}, want 404"
-    assert "noindex" in (missing.headers.get("X-Robots-Tag") or "").lower()
-    assert "Page not found".encode().lower() in missing.read().lower()
-
-    for path in ("/404.html", "/Caddyfile", "/Dockerfile", "/.dockerignore"):
-        hidden = request(opener, f"{base_url}{path}")
-        assert hidden.status == 404, f"non-public file {path} returned {hidden.status}, want 404"
+    assert missing.headers.get_content_type() == "text/html", (
+        f"404 returned {missing.headers.get_content_type()}, want text/html"
+    )
+    parser = MetaParser()
+    missing_body = missing.read().decode("utf-8", errors="replace")
+    parser.feed(missing_body)
+    robots_meta = {value.strip().lower() for value in parser.meta.get("robots", "").split(",")}
+    assert "noindex" in robots_meta, "runtime 404 body must retain noindex metadata"
+    assert "Page not found" in missing_body
 
     expected_types = {
         "/robots.txt": "text/plain",
@@ -233,43 +271,36 @@ def assert_runtime(base_url: str, pages: set[str]) -> None:
             f"{path} returned {response.headers.get_content_type()}, want {content_type}"
         )
 
-    css = request(
-        opener,
-        Request(
-            f"{base_url}/styles.css",
-            headers={
-                "Accept-Encoding": "gzip",
-                "User-Agent": "duckparq-seo-check",
-            },
-        ),
-    )
-    assert css.headers.get("Content-Encoding") in {None, "gzip", "zstd"}
-    for header in (
-        "Cache-Control",
-        "Referrer-Policy",
-        "Strict-Transport-Security",
-        "X-Content-Type-Options",
-        "X-Frame-Options",
-        "Permissions-Policy",
-    ):
-        assert css.headers.get(header), f"missing response header {header}"
+    response = request(opener, f"{base_url}/styles.css")
+    for header, value in SECURITY_HEADERS.items():
+        assert response.headers.get(header) == value, (
+            f"response header {header} = {response.headers.get(header)!r}, want {value!r}"
+        )
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Validate duckparq public-site SEO configuration")
-    parser.add_argument("--base-url", help="Also validate a running site server")
+    parser = argparse.ArgumentParser(
+        description="Validate duckparq Railway Website SEO configuration"
+    )
+    parser.add_argument("--base-url", help="Also validate a deployed Railway Website")
     args = parser.parse_args()
 
     pages = assert_globals()
     if args.base_url:
         assert_runtime(args.base_url, pages)
-    print(f"Site SEO validation passed ({len(pages)} canonical public pages)")
+    print(f"Railway Website SEO validation passed ({len(pages)} canonical public pages)")
     return 0
 
 
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (AssertionError, json.JSONDecodeError, ElementTree.ParseError, ValueError) as error:
+    except (
+        AssertionError,
+        IndexError,
+        json.JSONDecodeError,
+        ElementTree.ParseError,
+        ValueError,
+    ) as error:
         print(f"Site SEO validation failed: {error}", file=sys.stderr)
         raise SystemExit(1)
