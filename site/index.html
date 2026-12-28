@@ -104,9 +104,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap"
+      rel="preload"
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&amp;family=Schibsted+Grotesk:wght@400..900&amp;display=swap"
+      as="style"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400..700&amp;family=Schibsted+Grotesk:wght@400..900&amp;display=swap"
+      />
+    </noscript>
     <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
     <script>
@@ -329,7 +337,11 @@
             <div class="tab-panel" role="tabpanel" id="panel-arch-system" aria-labelledby="tab-arch-system">
               <figure class="arch-figure">
                 <picture class="arch-picture-dark">
-                  <source srcset="/images/duckparq-architecture-dark.webp" type="image/webp" />
+                  <source
+                    srcset="/images/duckparq-architecture-dark-800.webp 800w, /images/duckparq-architecture-dark.webp 1600w"
+                    sizes="(max-width: 640px) calc(100vw - 36px), (max-width: 900px) calc(100vw - 48px), 852px"
+                    type="image/webp"
+                  />
                   <img
                     src="/images/duckparq-architecture-dark.png"
                     alt="duckparq architecture diagram showing OpenTelemetry Collector and Datadog ingest flowing into the Go server in-memory buffer, embedded DuckDB and DuckLake catalog, and partitioned Parquet files on S3 object storage queried by the React uPlot UI and MCP server"
@@ -341,7 +353,11 @@
                   />
                 </picture>
                 <picture class="arch-picture-light">
-                  <source srcset="/images/duckparq-architecture-light.webp" type="image/webp" />
+                  <source
+                    srcset="/images/duckparq-architecture-light-800.webp 800w, /images/duckparq-architecture-light.webp 1600w"
+                    sizes="(max-width: 640px) calc(100vw - 36px), (max-width: 900px) calc(100vw - 48px), 852px"
+                    type="image/webp"
+                  />
                   <img
                     src="/images/duckparq-architecture-light.png"
                     alt="duckparq architecture diagram showing OpenTelemetry Collector and Datadog ingest flowing into the Go server in-memory buffer, embedded DuckDB and DuckLake catalog, and partitioned Parquet files on S3 object storage queried by the React uPlot UI and MCP server"
@@ -381,7 +397,11 @@
             <div class="tab-panel" role="tabpanel" id="panel-arch-storage" aria-labelledby="tab-arch-storage" hidden>
               <figure class="arch-figure">
                 <picture class="arch-picture-dark">
-                  <source srcset="/images/duckparq-storage-architecture-dark.webp" type="image/webp" />
+                  <source
+                    srcset="/images/duckparq-storage-architecture-dark-800.webp 800w, /images/duckparq-storage-architecture-dark.webp 1600w"
+                    sizes="(max-width: 640px) calc(100vw - 36px), (max-width: 900px) calc(100vw - 48px), 852px"
+                    type="image/webp"
+                  />
                   <img
                     src="/images/duckparq-storage-architecture-dark.png"
                     alt="duckparq storage and data architecture diagram showing typed DuckDB tables (lake.metrics, lake.spans, lake.logs), columnar ZSTD Parquet row groups and footer min/max statistics, UTC Hive partition layout tracked by catalog.ducklake, and hourly/daily compaction merging small flush files into consolidated Parquet files"
@@ -393,7 +413,11 @@
                   />
                 </picture>
                 <picture class="arch-picture-light">
-                  <source srcset="/images/duckparq-storage-architecture-light.webp" type="image/webp" />
+                  <source
+                    srcset="/images/duckparq-storage-architecture-light-800.webp 800w, /images/duckparq-storage-architecture-light.webp 1600w"
+                    sizes="(max-width: 640px) calc(100vw - 36px), (max-width: 900px) calc(100vw - 48px), 852px"
+                    type="image/webp"
+                  />
                   <img
                     src="/images/duckparq-storage-architecture-light.png"
                     alt="duckparq storage and data architecture diagram showing typed DuckDB tables (lake.metrics, lake.spans, lake.logs), columnar ZSTD Parquet row groups and footer min/max statistics, UTC Hive partition layout tracked by catalog.ducklake, and hourly/daily compaction merging small flush files into consolidated Parquet files"
