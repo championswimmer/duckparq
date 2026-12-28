@@ -150,8 +150,7 @@ def assert_railway_website() -> None:
 
     makefile = (ROOT / "Makefile").read_text()
     assert (
-        "railway up ./site --path-as-root --website --service duckparq-site "
-        "--environment production"
+        "railway up --website --service duckparq-site --environment production"
     ) in makefile, "deploy:site must retain Railway Websites mode"
 
 
