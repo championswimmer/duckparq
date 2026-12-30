@@ -77,6 +77,20 @@ type MaintenanceReport struct {
 	FilesCleaned     int64
 	CatalogBackedUp  bool
 	CatalogBackupKey string
+	Stages           []MaintenanceStageReport
+}
+
+type MaintenanceStageReport struct {
+	Name            string
+	Outcome         string
+	Elapsed         time.Duration
+	RowsProcessed   int64
+	FilesConsidered int64
+	FilesProcessed  int64
+	FilesCreated    int64
+	BytesConsidered int64
+	BytesProcessed  int64
+	BytesCreated    int64
 }
 
 type CompactionReport struct {
@@ -1892,17 +1906,30 @@ func (e *DuckLakeEngine) RunCompaction(ctx context.Context) (report CompactionRe
 		report.Elapsed = time.Since(totalStart)
 	}()
 
-	e.tuningMu.RLock()
-	maxFileSize, minFiles, maxFiles := e.compactionMaxFileSize, e.compactionMinFiles, e.compactionMaxFiles
-	e.tuningMu.RUnlock()
-
 	conn, err := e.databaseMust().Conn(ctx)
 	if err != nil {
 		return report, fmt.Errorf("acquire duckdb conn for compaction: %w", contextOrError(ctx, err))
 	}
 	defer func() { _ = conn.Close() }()
 
+	compaction, err := e.runCompactionOnConn(ctx, conn)
+	compaction.AdmissionWait = report.AdmissionWait
+	report = compaction
+	return report, err
+}
+
+func (e *DuckLakeEngine) runCompactionOnConn(ctx context.Context, conn *sql.Conn) (report CompactionReport, retErr error) {
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
+	e.tuningMu.RLock()
+	maxFileSize, minFiles, maxFiles := e.compactionMaxFileSize, e.compactionMinFiles, e.compactionMaxFiles
+	e.tuningMu.RUnlock()
+
 	for _, sig := range allSignals {
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
 		spec := signalSpecs[sig]
 		report.TablesChecked++
 
@@ -1923,10 +1950,7 @@ func (e *DuckLakeEngine) RunCompaction(ctx context.Context) (report CompactionRe
 			continue
 		}
 
-		callSQL := fmt.Sprintf(
-			"CALL ducklake_merge_adjacent_files('lake', '%s', max_file_size => %d, max_compacted_files => %d)",
-			spec.table, maxFileSize, maxFiles,
-		)
+		callSQL := buildDuckLakeCompactionSQL(spec.table, maxFileSize, maxFiles)
 		merged, err := e.callFileMaintenanceProc(ctx, conn, callSQL)
 		if err != nil {
 			return report, fmt.Errorf("ducklake compact lake.%s: %w", spec.table, err)
@@ -1934,19 +1958,26 @@ func (e *DuckLakeEngine) RunCompaction(ctx context.Context) (report CompactionRe
 		if merged.processed == 0 {
 			continue
 		}
+		report.TablesCompacted++
+		report.FilesMerged += merged.processed
+		report.FilesCreated += merged.created
 
 		after, err := e.listDuckLakeFiles(ctx, conn, spec.table)
 		if err != nil {
 			return report, fmt.Errorf("list lake.%s files after compaction: %w", spec.table, err)
 		}
 		removedBytes, createdBytes := changedDuckLakeFileBytes(before, after)
-		report.TablesCompacted++
-		report.FilesMerged += merged.processed
-		report.FilesCreated += merged.created
 		report.BytesMerged += removedBytes
 		report.BytesCreated += createdBytes
 	}
 	return report, nil
+}
+
+func buildDuckLakeCompactionSQL(table string, maxFileSize int64, maxFiles int) string {
+	return fmt.Sprintf(
+		"CALL ducklake_merge_adjacent_files('lake', '%s', max_file_size => %d, max_compacted_files => %d)",
+		table, maxFileSize, maxFiles,
+	)
 }
 
 func (e *DuckLakeEngine) acquireOperationForCompaction(ctx context.Context) (*operationLease, error) {
@@ -2029,12 +2060,22 @@ func (e *DuckLakeEngine) RunMaintenance(ctx context.Context, now time.Time) (Mai
 	}
 
 	if backupTmpPath != "" && e.catalogBackupStore != nil {
-		if err := e.uploadCatalogBackup(ctx, backupTmpPath); err != nil {
-			e.diagnostics.recordOutcome("maintenance", err)
-			return report, err
+		uploadErr := e.runMaintenanceStage(&report, "catalog_backup_upload", func(stage *MaintenanceStageReport) error {
+			if err := e.uploadCatalogBackup(ctx, backupTmpPath); err != nil {
+				return err
+			}
+			stage.FilesProcessed = 1
+			stage.BytesProcessed = fileSize(backupTmpPath)
+			return nil
+		})
+		if uploadErr != nil {
+			e.diagnostics.recordOutcome("maintenance", uploadErr)
+			return report, uploadErr
 		}
 		report.CatalogBackedUp = true
 		report.CatalogBackupKey = e.catalogBackupKey
+	} else {
+		e.recordSkippedMaintenanceStage(&report, "catalog_backup_upload")
 	}
 	return report, nil
 }
@@ -2061,22 +2102,25 @@ func (e *DuckLakeEngine) runMaintenanceExclusive(ctx context.Context, nowUTC tim
 	defer func() { _ = conn.Close() }()
 
 	retention := e.Retention()
-	if retention > 0 {
+	if retention <= 0 {
+		e.recordSkippedMaintenanceStage(&report, "retention")
+	} else if err := e.runMaintenanceStage(&report, "retention", func(stage *MaintenanceStageReport) error {
 		if err := e.invalidateServiceIndexLocked(ctx); err != nil {
-			return report, "", fmt.Errorf("invalidate service last-seen index: %w", err)
+			return fmt.Errorf("invalidate service last-seen index: %w", err)
 		}
 		cutoff := nowUTC.Add(-retention).Truncate(time.Microsecond)
 		for _, sig := range allSignals {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			spec := signalSpecs[sig]
 			delSQL := fmt.Sprintf("DELETE FROM lake.%s WHERE %s < ?", spec.table, spec.tsCol)
 			res, err := conn.ExecContext(ctx, delSQL, cutoff)
 			if err != nil {
-				if ctxErr := ctx.Err(); ctxErr != nil {
-					return report, "", ctxErr
-				}
-				return report, "", fmt.Errorf("delete expired lake.%s: %w", spec.table, err)
+				return contextOrError(ctx, fmt.Errorf("delete expired lake.%s: %w", spec.table, err))
 			}
 			affected, _ := res.RowsAffected()
+			stage.RowsProcessed += affected
 			switch sig {
 			case ingest.SignalTraces:
 				report.SpansDeleted = affected
@@ -2086,48 +2130,118 @@ func (e *DuckLakeEngine) runMaintenanceExclusive(ctx context.Context, nowUTC tim
 				report.LogsDeleted = affected
 			}
 		}
+		return nil
+	}); err != nil {
+		return report, "", err
 	}
 
-	rewritten, err := e.callFileMaintenanceProc(ctx, conn, "CALL ducklake_rewrite_data_files('lake', delete_threshold => 0.0)")
-	if err != nil {
-		return report, "", fmt.Errorf("ducklake rewrite data files: %w", err)
+	if err := e.runMaintenanceStage(&report, "rewrite", func(stage *MaintenanceStageReport) error {
+		rewritten, err := e.callFileMaintenanceProc(ctx, conn, "CALL ducklake_rewrite_data_files('lake', delete_threshold => 0.0)")
+		if err != nil {
+			return fmt.Errorf("ducklake rewrite data files: %w", err)
+		}
+		report.FilesRewritten = rewritten.processed
+		stage.FilesProcessed = rewritten.processed
+		stage.FilesCreated = rewritten.created
+		return nil
+	}); err != nil {
+		return report, "", err
 	}
-	report.FilesRewritten = rewritten.processed
 
-	merged, err := e.callFileMaintenanceProc(ctx, conn, "CALL ducklake_merge_adjacent_files('lake')")
-	if err != nil {
-		return report, "", fmt.Errorf("ducklake merge adjacent files: %w", err)
+	if err := e.runMaintenanceStage(&report, "merge", func(stage *MaintenanceStageReport) error {
+		compacted, err := e.runCompactionOnConn(ctx, conn)
+		report.FilesMerged = compacted.FilesMerged
+		stage.FilesConsidered = compacted.FilesConsidered
+		stage.FilesProcessed = compacted.FilesMerged
+		stage.FilesCreated = compacted.FilesCreated
+		stage.BytesConsidered = compacted.BytesConsidered
+		stage.BytesProcessed = compacted.BytesMerged
+		stage.BytesCreated = compacted.BytesCreated
+		return err
+	}); err != nil {
+		return report, "", fmt.Errorf("ducklake bounded compaction: %w", err)
 	}
-	report.FilesMerged = merged.processed
 
 	expireCutoff := nowUTC.Add(-e.snapshotExpireAge).Truncate(time.Microsecond)
-	expireSQL := fmt.Sprintf("CALL ducklake_expire_snapshots('lake', older_than => %s)", formatTimestampLiteral(expireCutoff))
-	expired, err := countQueryRows(ctx, conn, expireSQL)
-	if err != nil {
-		return report, "", fmt.Errorf("ducklake expire snapshots: %w", err)
-	}
-	report.SnapshotsExpired = expired
-
-	cleaned, err := countQueryRows(ctx, conn, "CALL ducklake_cleanup_old_files('lake', cleanup_all => true)")
-	if err != nil {
-		return report, "", fmt.Errorf("ducklake cleanup old files: %w", err)
-	}
-	report.FilesCleaned = cleaned
-	if retention > 0 {
-		if err := e.rebuildServiceIndexOn(ctx, conn); err != nil {
-			return report, "", fmt.Errorf("rebuild service last-seen index: %w", err)
+	if err := e.runMaintenanceStage(&report, "snapshot_expiration", func(stage *MaintenanceStageReport) error {
+		expireSQL := fmt.Sprintf("CALL ducklake_expire_snapshots('lake', older_than => %s)", formatTimestampLiteral(expireCutoff))
+		expired, err := countQueryRows(ctx, conn, expireSQL)
+		if err != nil {
+			return fmt.Errorf("ducklake expire snapshots: %w", err)
 		}
-	} else if err := e.refreshServiceIndexGeneration(ctx, conn); err != nil {
-		return report, "", fmt.Errorf("refresh service last-seen index: %w", err)
+		report.SnapshotsExpired = expired
+		stage.RowsProcessed = expired
+		return nil
+	}); err != nil {
+		return report, "", err
+	}
+
+	if err := e.runMaintenanceStage(&report, "cleanup", func(stage *MaintenanceStageReport) error {
+		cleaned, err := countQueryRows(ctx, conn, "CALL ducklake_cleanup_old_files('lake', cleanup_all => true)")
+		if err != nil {
+			return fmt.Errorf("ducklake cleanup old files: %w", err)
+		}
+		report.FilesCleaned = cleaned
+		stage.FilesProcessed = cleaned
+		return nil
+	}); err != nil {
+		return report, "", err
+	}
+
+	if err := e.runMaintenanceStage(&report, "service_index", func(*MaintenanceStageReport) error {
+		if retention > 0 {
+			return e.rebuildServiceIndexOn(ctx, conn)
+		}
+		return e.refreshServiceIndexGeneration(ctx, conn)
+	}); err != nil {
+		return report, "", fmt.Errorf("update service last-seen index: %w", err)
 	}
 
 	if e.catalogBackupStore != nil && !e.isMemory {
-		backupTmpPath, err = e.snapshotCatalog(ctx, conn)
-		if err != nil {
+		if err := e.runMaintenanceStage(&report, "catalog_snapshot", func(stage *MaintenanceStageReport) error {
+			backupTmpPath, err = e.snapshotCatalog(ctx, conn)
+			if err != nil {
+				return err
+			}
+			stage.FilesProcessed = 1
+			stage.BytesProcessed = fileSize(backupTmpPath)
+			return nil
+		}); err != nil {
 			return report, "", err
 		}
+	} else {
+		e.recordSkippedMaintenanceStage(&report, "catalog_snapshot")
 	}
 	return report, backupTmpPath, nil
+}
+
+func (e *DuckLakeEngine) runMaintenanceStage(report *MaintenanceReport, name string, work func(*MaintenanceStageReport) error) error {
+	stage := MaintenanceStageReport{Name: name}
+	start := time.Now()
+	err := work(&stage)
+	stage.Elapsed = time.Since(start)
+	switch {
+	case err == nil:
+		stage.Outcome = "success"
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		stage.Outcome = "canceled"
+	default:
+		stage.Outcome = "failed"
+	}
+	report.Stages = append(report.Stages, stage)
+	return err
+}
+
+func (e *DuckLakeEngine) recordSkippedMaintenanceStage(report *MaintenanceReport, name string) {
+	report.Stages = append(report.Stages, MaintenanceStageReport{Name: name, Outcome: "skipped"})
+}
+
+func fileSize(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return info.Size()
 }
 
 type fileMaintenanceResult struct {

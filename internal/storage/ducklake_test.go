@@ -337,6 +337,170 @@ func TestDuckLakeRunCompactionThresholdAndReport(t *testing.T) {
 	}
 }
 
+func TestDailyMaintenanceUsesBoundedPerTableCompaction(t *testing.T) {
+	ctx := t.Context()
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:           filepath.Join(t.TempDir(), "catalog.ducklake"),
+		DataPath:              filepath.Join(t.TempDir(), "data"),
+		CompactionMinFiles:    20,
+		CompactionMaxFileSize: 1 << 20,
+		CompactionMaxFiles:    2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	ts := time.Now().UTC().Truncate(time.Minute)
+	for i := range 6 {
+		at := ts.Add(time.Duration(i) * time.Second)
+		if err := engine.FlushBatch(ctx, ingest.Batch{
+			Spans: []ingest.Span{{
+				TraceID:     fmt.Sprintf("trace-%d", i),
+				SpanID:      fmt.Sprintf("span-%d", i),
+				ServiceName: "api",
+				Name:        "request",
+				Kind:        "SERVER",
+				StartTime:   at,
+				EndTime:     at.Add(time.Millisecond),
+				DurationMs:  1,
+				StatusCode:  "OK",
+			}},
+			Metrics: []ingest.MetricPoint{{
+				Name:        "requests",
+				ServiceName: "api",
+				Type:        "gauge",
+				Timestamp:   at,
+				Value:       float64(i),
+			}},
+			Logs: []ingest.LogRecord{{
+				Timestamp:   at,
+				ServiceName: "api",
+				Severity:    "INFO",
+				Body:        fmt.Sprintf("request %d", i),
+			}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	report, err := engine.RunMaintenance(ctx, ts.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	merge := maintenanceStage(t, report, "merge")
+	if report.FilesMerged != 0 || merge.Outcome != "success" || merge.FilesConsidered != 18 {
+		t.Fatalf("below-threshold maintenance merge = %+v, report=%+v", merge, report)
+	}
+	for _, table := range []string{"spans", "metrics", "logs"} {
+		if got := countLakeFiles(t, engine, table); got != 6 {
+			t.Fatalf("lake.%s files after skipped merge = %d, want 6", table, got)
+		}
+	}
+
+	engine.SetCompactionLimits(2, 1<<20, 2)
+	report, err = engine.RunMaintenance(ctx, ts.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	merge = maintenanceStage(t, report, "merge")
+	if report.FilesMerged == 0 {
+		t.Fatal("daily merge processed no eligible files")
+	}
+	if merge.FilesProcessed != report.FilesMerged ||
+		merge.FilesCreated == 0 ||
+		merge.BytesConsidered == 0 ||
+		merge.BytesProcessed == 0 ||
+		merge.BytesCreated == 0 {
+		t.Fatalf("bounded merge stage = %+v, report=%+v", merge, report)
+	}
+	for _, table := range []string{"spans", "metrics", "logs"} {
+		wantSQL := buildDuckLakeCompactionSQL(table, 1<<20, 2)
+		if wantSQL != fmt.Sprintf(
+			"CALL ducklake_merge_adjacent_files('lake', '%s', max_file_size => 1048576, max_compacted_files => 2)",
+			table,
+		) {
+			t.Fatalf("bounded compaction SQL = %q", wantSQL)
+		}
+	}
+
+	merge = maintenanceStage(t, report, "merge")
+	if merge.FilesConsidered != 18 {
+		t.Fatalf("multi-table merge considered %d files, want 18", merge.FilesConsidered)
+	}
+}
+
+func TestDailyMaintenanceReportsStagesAndCanceledCompaction(t *testing.T) {
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath: ":memory:",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	report, err := engine.RunMaintenance(t.Context(), time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStages := []string{
+		"retention", "rewrite", "merge", "snapshot_expiration",
+		"cleanup", "service_index", "catalog_snapshot", "catalog_backup_upload",
+	}
+	if len(report.Stages) != len(wantStages) {
+		t.Fatalf("maintenance stages = %+v, want %v", report.Stages, wantStages)
+	}
+	for i, name := range wantStages {
+		stage := report.Stages[i]
+		if stage.Name != name {
+			t.Fatalf("maintenance stage %d = %+v, want %q", i, stage, name)
+		}
+		if stage.Outcome == "failed" || stage.Outcome == "canceled" {
+			t.Fatalf("successful maintenance stage failed: %+v", stage)
+		}
+		if stage.Outcome == "success" && stage.Elapsed <= 0 {
+			t.Fatalf("successful stage has no timing: %+v", stage)
+		}
+	}
+
+	conn, err := engine.databaseMust().Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	compaction, err := engine.runCompactionOnConn(canceled, conn)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled connection-scoped compaction = %v, want context canceled", err)
+	}
+	if compaction.TablesChecked != 0 || compaction.FilesConsidered != 0 {
+		t.Fatalf("canceled compaction started work: %+v", compaction)
+	}
+}
+
+func TestBuildDuckLakeCompactionSQLUsesConfiguredBounds(t *testing.T) {
+	got := buildDuckLakeCompactionSQL("spans", 64<<20, 64)
+	want := "CALL ducklake_merge_adjacent_files('lake', 'spans', max_file_size => 67108864, max_compacted_files => 64)"
+	if got != want {
+		t.Fatalf("compaction SQL = %q, want %q", got, want)
+	}
+	if got := buildDuckLakeCompactionSQL("logs", 1<<20, 3); strings.Contains(got, "'lake')") {
+		t.Fatalf("compaction SQL used an unbounded lake-wide call: %s", got)
+	}
+}
+
+func maintenanceStage(t *testing.T, report MaintenanceReport, name string) MaintenanceStageReport {
+	t.Helper()
+	for _, stage := range report.Stages {
+		if stage.Name == name {
+			return stage
+		}
+	}
+	t.Fatalf("maintenance report has no %q stage: %+v", name, report.Stages)
+	return MaintenanceStageReport{}
+}
+
 func TestBuildS3SecretSQL(t *testing.T) {
 	sqlStr, err := BuildS3SecretSQL(config.S3Config{
 		Endpoint:        "http://127.0.0.1:9000/",
@@ -962,10 +1126,11 @@ func TestDuckLakeRetentionCompactionExpireCleanup(t *testing.T) {
 
 	now := time.Now().UTC().Truncate(time.Second)
 	engine, err := NewDuckLakeEngine(DuckLakeOptions{
-		CatalogPath:       catPath,
-		DataPath:          dataPath,
-		Retention:         30 * 24 * time.Hour,
-		SnapshotExpireAge: time.Second,
+		CatalogPath:        catPath,
+		DataPath:           dataPath,
+		Retention:          30 * 24 * time.Hour,
+		SnapshotExpireAge:  time.Second,
+		CompactionMinFiles: 4,
 	})
 	if err != nil {
 		t.Fatalf("NewDuckLakeEngine: %v", err)
