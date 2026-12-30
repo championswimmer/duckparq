@@ -10,6 +10,9 @@ export type SettingKey =
   | "compaction_max_file_size"
   | "compaction_max_files"
   | "session_ttl"
+  | "duckdb_memory_limit"
+  | "duckdb_threads"
+  | "duckdb_max_temp_directory_size"
   | "dashboard_refresh_interval"
   | "logs_follow_interval";
 

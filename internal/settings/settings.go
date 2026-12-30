@@ -32,6 +32,9 @@ type Settings struct {
 	CompactionMaxFileSize int64
 	CompactionMaxFiles    int
 	SessionTTL            time.Duration
+	DuckDBMemoryLimit     int64
+	DuckDBThreads         int
+	DuckDBMaxTempSize     int64
 	// UI refresh cadence, read by the web app.
 	DashboardRefresh  time.Duration // 0 disables dashboard auto-refresh
 	LogsFollowRefresh time.Duration
@@ -49,6 +52,9 @@ func Defaults() Settings {
 		CompactionMaxFileSize: 64 << 20,
 		CompactionMaxFiles:    64,
 		SessionTTL:            7 * 24 * time.Hour,
+		DuckDBMemoryLimit:     512 << 20,
+		DuckDBThreads:         2,
+		DuckDBMaxTempSize:     2 << 30,
 		DashboardRefresh:      time.Minute,
 		LogsFollowRefresh:     5 * time.Second,
 	}
@@ -110,6 +116,21 @@ func intDef(key, env string, field func(*Settings) *int) definition {
 	}
 }
 
+func int64Def(key string, field func(*Settings) *int64) definition {
+	return definition{
+		key: key, kind: kindInt,
+		get: func(s Settings) string { return strconv.FormatInt(*field(&s), 10) },
+		set: func(s *Settings, raw string) error {
+			n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+			if err != nil || n <= 0 {
+				return fmt.Errorf("must be a positive integer")
+			}
+			*field(s) = n
+			return nil
+		},
+	}
+}
+
 var definitions = []definition{
 	durationDef("flush_interval", "DUCKPARQ_FLUSH_INTERVAL", kindDuration, func(s *Settings) *time.Duration { return &s.FlushInterval }),
 	intDef("flush_max_batch", "DUCKPARQ_FLUSH_MAX_BATCH", func(s *Settings) *int { return &s.FlushMaxBatch }),
@@ -139,6 +160,9 @@ var definitions = []definition{
 	},
 	intDef("compaction_max_files", "DUCKPARQ_COMPACTION_MAX_FILES", func(s *Settings) *int { return &s.CompactionMaxFiles }),
 	durationDef("session_ttl", "DUCKPARQ_SESSION_TTL", kindDuration, func(s *Settings) *time.Duration { return &s.SessionTTL }),
+	int64Def("duckdb_memory_limit", func(s *Settings) *int64 { return &s.DuckDBMemoryLimit }),
+	intDef("duckdb_threads", "", func(s *Settings) *int { return &s.DuckDBThreads }),
+	int64Def("duckdb_max_temp_directory_size", func(s *Settings) *int64 { return &s.DuckDBMaxTempSize }),
 	durationDef("dashboard_refresh_interval", "", kindDurationZeroOff, func(s *Settings) *time.Duration { return &s.DashboardRefresh }),
 	durationDef("logs_follow_interval", "", kindDuration, func(s *Settings) *time.Duration { return &s.LogsFollowRefresh }),
 }
@@ -316,6 +340,14 @@ func (s *Store) Update(ctx context.Context, values map[string]string) (Settings,
 	}
 	if next.FlushMaxBatch > next.BufferMaxRecords {
 		return Settings{}, &ValidationError{Key: "flush_max_batch", Reason: "must not exceed buffer_max_records"}
+	}
+	minMemoryPerThread := int64(128 << 20)
+	if int64(next.DuckDBThreads) > int64(^uint64(0)>>1)/minMemoryPerThread ||
+		next.DuckDBMemoryLimit < int64(next.DuckDBThreads)*minMemoryPerThread {
+		return Settings{}, &ValidationError{
+			Key:    "duckdb_memory_limit",
+			Reason: "must provide at least 134217728 bytes per DuckDB thread",
+		}
 	}
 
 	now := s.now()

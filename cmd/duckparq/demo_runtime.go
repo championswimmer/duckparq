@@ -156,6 +156,9 @@ func newDemoGeneration(
 		CompactionMinFiles:    runtimeSettings.CompactionMinFiles,
 		CompactionMaxFileSize: runtimeSettings.CompactionMaxFileSize,
 		CompactionMaxFiles:    runtimeSettings.CompactionMaxFiles,
+		DuckDBMemoryLimit:     runtimeSettings.DuckDBMemoryLimit,
+		DuckDBThreads:         runtimeSettings.DuckDBThreads,
+		DuckDBMaxTempSize:     runtimeSettings.DuckDBMaxTempSize,
 	})
 	if err != nil {
 		return nil, demo.SeedReport{}, fmt.Errorf("open demo ducklake engine: %w", err)
@@ -219,6 +222,11 @@ func newDemoGeneration(
 		buffer.SetLimits(next.FlushMaxBatch, next.BufferMaxRecords)
 		engine.SetRetention(next.Retention)
 		engine.SetCompactionLimits(next.CompactionMinFiles, next.CompactionMaxFileSize, next.CompactionMaxFiles)
+		resourceCtx, cancel := context.WithTimeout(context.Background(), storage.QueryTimeout)
+		if err := engine.SetDuckDBResourceLimits(resourceCtx, next.DuckDBMemoryLimit, next.DuckDBThreads, next.DuckDBMaxTempSize); err != nil {
+			log.Printf("failed to apply demo DuckDB resource settings; current limits were restored: %v", err)
+		}
+		cancel()
 		authService.SetSessionTTL(next.SessionTTL)
 	})
 
@@ -278,6 +286,9 @@ func runSeedDemo(ctx context.Context, cfg config.Config, window time.Duration) e
 		CompactionMinFiles:    runtimeSettings.CompactionMinFiles,
 		CompactionMaxFileSize: runtimeSettings.CompactionMaxFileSize,
 		CompactionMaxFiles:    runtimeSettings.CompactionMaxFiles,
+		DuckDBMemoryLimit:     runtimeSettings.DuckDBMemoryLimit,
+		DuckDBThreads:         runtimeSettings.DuckDBThreads,
+		DuckDBMaxTempSize:     runtimeSettings.DuckDBMaxTempSize,
 	})
 	if err != nil {
 		return fmt.Errorf("initialize ducklake engine (%s): %w", cfg.DuckLakeCatalogPath, err)

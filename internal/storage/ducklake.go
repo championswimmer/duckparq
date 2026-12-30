@@ -26,10 +26,22 @@ const (
 	defaultSnapshotExpireAge     = 24 * time.Hour
 	DefaultDuckDBReadConcurrency = 2
 	maxDuckDBReadConcurrency     = 8
+	DefaultDuckDBMemoryLimit     = 512 << 20
+	DefaultDuckDBThreads         = 2
+	DefaultDuckDBMaxTempSize     = 2 << 30
+	minDuckDBMemoryPerThread     = 128 << 20
 	defaultCompactionMinFiles    = 8
 	defaultCompactionMaxFileSize = 64 << 20
 	defaultCompactionMaxFiles    = 64
 )
+
+// DuckDBResourceLimits bounds native DuckDB memory and spill usage.
+type DuckDBResourceLimits struct {
+	MemoryLimit          int64
+	Threads              int
+	TempDirectory        string
+	MaxTempDirectorySize int64
+}
 
 // DuckLakeOptions configures a DuckLakeEngine backed by a local DuckLake catalog
 // and day-partitioned Parquet data files on local disk or S3-compatible storage.
@@ -46,6 +58,9 @@ type DuckLakeOptions struct {
 	CompactionMinFiles    int
 	CompactionMaxFileSize int64
 	CompactionMaxFiles    int
+	DuckDBMemoryLimit     int64
+	DuckDBThreads         int
+	DuckDBMaxTempSize     int64
 	// MaxConcurrentReads bounds simultaneous DuckDB reads. Non-positive values
 	// use DefaultDuckDBReadConcurrency and values above the hard cap are clamped.
 	MaxConcurrentReads int
@@ -97,6 +112,7 @@ type DuckLakeEngine struct {
 	dataPath              string
 	tempDataDir           string
 	tempCatalogDir        string
+	duckDBTempDir         string
 	isMemory              bool
 	attachSQL             string
 	s3Ready               bool
@@ -191,6 +207,13 @@ func NewDuckLakeEngine(opts DuckLakeOptions) (*DuckLakeEngine, error) {
 		if err := os.MkdirAll(filepath.Dir(actualCatalogPath), 0o755); err != nil {
 			return nil, fmt.Errorf("create ducklake catalog directory: %w", err)
 		}
+	}
+	duckDBTempDir := filepath.Join(filepath.Dir(actualCatalogPath), "duckdb-tmp")
+	if err := os.MkdirAll(duckDBTempDir, 0o755); err != nil {
+		if tempCatalogDir != "" {
+			_ = os.RemoveAll(tempCatalogDir)
+		}
+		return nil, fmt.Errorf("create duckdb temporary directory: %w", err)
 	}
 
 	cleanupTempDirs := func(tempDataDir string) {
@@ -288,6 +311,16 @@ func NewDuckLakeEngine(opts DuckLakeOptions) (*DuckLakeEngine, error) {
 		secretSQL:       secretSQL,
 		s3Ready:         s3Ready,
 	}
+	connectionSetup.resources, err = normalizeDuckDBResourceLimits(
+		opts.DuckDBMemoryLimit,
+		opts.DuckDBThreads,
+		opts.DuckDBMaxTempSize,
+		duckDBTempDir,
+	)
+	if err != nil {
+		cleanupTempDirs(tempDataDir)
+		return nil, err
+	}
 	db, connector, err := openDuckDBPool(connectionSetup, readConcurrency)
 	if err != nil {
 		cleanupTempDirs(tempDataDir)
@@ -330,6 +363,7 @@ func NewDuckLakeEngine(opts DuckLakeOptions) (*DuckLakeEngine, error) {
 		dataPath:              dataPath,
 		tempDataDir:           tempDataDir,
 		tempCatalogDir:        tempCatalogDir,
+		duckDBTempDir:         duckDBTempDir,
 		isMemory:              isMemory,
 		attachSQL:             attachSQL,
 		s3Ready:               s3Ready,
@@ -1756,6 +1790,89 @@ func (e *DuckLakeEngine) SetCompactionLimits(minFiles int, maxFileSize int64, ma
 	if maxFiles > 0 {
 		e.compactionMaxFiles = maxFiles
 	}
+}
+
+// SetDuckDBResourceLimits applies DuckDB's global resource limits and records
+// them for future connection pool opens.
+func (e *DuckLakeEngine) SetDuckDBResourceLimits(ctx context.Context, memoryLimit int64, threads int, maxTempDirectorySize int64) error {
+	release, err := e.beginExclusive(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	e.poolMu.RLock()
+	tempDirectory := e.connectionSetup.resources.TempDirectory
+	e.poolMu.RUnlock()
+	resources, err := normalizeDuckDBResourceLimits(memoryLimit, threads, maxTempDirectorySize, tempDirectory)
+	if err != nil {
+		return err
+	}
+
+	conn, err := e.databaseMust().Conn(ctx)
+	if err != nil {
+		return err
+	}
+	applyErr := applyDuckDBResourceLimits(ctx, conn, resources)
+	closeErr := conn.Close()
+	if applyErr != nil {
+		resetErr := e.resetConnectionPool()
+		return errors.Join(fmt.Errorf("apply duckdb resource limits: %w", applyErr), closeErr, resetErr)
+	}
+	if closeErr != nil {
+		resetErr := e.resetConnectionPool()
+		return errors.Join(closeErr, resetErr)
+	}
+
+	e.poolMu.Lock()
+	e.connectionSetup.resources = resources
+	e.poolMu.Unlock()
+	return nil
+}
+
+func normalizeDuckDBResourceLimits(memoryLimit int64, threads int, maxTempDirectorySize int64, tempDirectory string) (DuckDBResourceLimits, error) {
+	if memoryLimit <= 0 {
+		memoryLimit = DefaultDuckDBMemoryLimit
+	}
+	if threads <= 0 {
+		threads = DefaultDuckDBThreads
+	}
+	if maxTempDirectorySize <= 0 {
+		maxTempDirectorySize = DefaultDuckDBMaxTempSize
+	}
+	maxInt64 := int64(^uint64(0) >> 1)
+	if int64(threads) > maxInt64/minDuckDBMemoryPerThread ||
+		memoryLimit < int64(threads)*minDuckDBMemoryPerThread {
+		return DuckDBResourceLimits{}, fmt.Errorf(
+			"duckdb memory limit must provide at least %d bytes per thread",
+			minDuckDBMemoryPerThread,
+		)
+	}
+	return DuckDBResourceLimits{
+		MemoryLimit:          memoryLimit,
+		Threads:              threads,
+		TempDirectory:        filepath.ToSlash(tempDirectory),
+		MaxTempDirectorySize: maxTempDirectorySize,
+	}, nil
+}
+
+func applyDuckDBResourceLimits(ctx context.Context, conn *sql.Conn, limits DuckDBResourceLimits) error {
+	escapedTempDirectory, err := escapeDuckDBString(limits.TempDirectory)
+	if err != nil {
+		return fmt.Errorf("invalid temporary directory: %w", err)
+	}
+	statements := []string{
+		fmt.Sprintf("SET GLOBAL memory_limit = '%dB'", limits.MemoryLimit),
+		fmt.Sprintf("SET GLOBAL threads = %d", limits.Threads),
+		fmt.Sprintf("SET GLOBAL temp_directory = '%s'", escapedTempDirectory),
+		fmt.Sprintf("SET GLOBAL max_temp_directory_size = '%dB'", limits.MaxTempDirectorySize),
+	}
+	for _, statement := range statements {
+		if _, err := conn.ExecContext(ctx, statement); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RunCompaction merges small DuckLake data files without retention pruning,

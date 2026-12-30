@@ -82,6 +82,31 @@ const SECTIONS: SectionSpec[] = [
     ],
   },
   {
+    title: "DuckDB resources",
+    description:
+      "Bound native memory, worker threads, and disk spilling for DuckDB queries and maintenance.",
+    fields: [
+      {
+        key: "duckdb_memory_limit",
+        label: "Memory limit (bytes)",
+        help: "Global DuckDB buffer-manager limit. Provide at least 128 MiB for each configured thread.",
+        kind: "int",
+      },
+      {
+        key: "duckdb_threads",
+        label: "Worker threads",
+        help: "Maximum DuckDB worker threads shared by query and maintenance connections.",
+        kind: "int",
+      },
+      {
+        key: "duckdb_max_temp_directory_size",
+        label: "Temporary storage limit (bytes)",
+        help: "Maximum spill storage in the dedicated duckdb-tmp directory beside the catalog.",
+        kind: "int",
+      },
+    ],
+  },
+  {
     title: "Web app",
     description: "Refresh cadence and session lifetime for the dashboard UI.",
     fields: [

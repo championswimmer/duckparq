@@ -113,6 +113,9 @@ func main() {
 		CompactionMinFiles:    runtime.CompactionMinFiles,
 		CompactionMaxFileSize: runtime.CompactionMaxFileSize,
 		CompactionMaxFiles:    runtime.CompactionMaxFiles,
+		DuckDBMemoryLimit:     runtime.DuckDBMemoryLimit,
+		DuckDBThreads:         runtime.DuckDBThreads,
+		DuckDBMaxTempSize:     runtime.DuckDBMaxTempSize,
 	})
 	if err != nil {
 		log.Fatalf("error initializing ducklake engine (%s): %v", cfg.DuckLakeCatalogPath, err)
@@ -179,6 +182,13 @@ func main() {
 		buffer.SetLimits(next.FlushMaxBatch, next.BufferMaxRecords)
 		engine.SetRetention(next.Retention)
 		engine.SetCompactionLimits(next.CompactionMinFiles, next.CompactionMaxFileSize, next.CompactionMaxFiles)
+		resourceCtx, cancel := context.WithTimeout(context.Background(), storage.QueryTimeout)
+		if err := engine.SetDuckDBResourceLimits(resourceCtx, next.DuckDBMemoryLimit, next.DuckDBThreads, next.DuckDBMaxTempSize); err != nil {
+			cancel()
+			log.Printf("failed to apply DuckDB resource settings; current limits were restored: %v", err)
+		} else {
+			cancel()
+		}
 		compactionInterval.Set(next.CompactionInterval)
 		authService.SetSessionTTL(next.SessionTTL)
 		log.Printf("runtime settings updated: %v", next.Map())
