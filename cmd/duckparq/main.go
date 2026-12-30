@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -127,6 +128,16 @@ func main() {
 	var bgWG sync.WaitGroup
 
 	buffer := ingest.NewBufferWithMaxRecords(runtime.FlushMaxBatch, runtime.BufferMaxRecords, runtime.FlushInterval, engine)
+	memoryLogger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	observeMemory := func(ctx context.Context, reason string) {
+		logMemorySnapshot(ctx, memoryLogger, engine, buffer, reason)
+	}
+	bgWG.Add(1)
+	go func() {
+		defer bgWG.Done()
+		runMemoryTelemetryLoop(bgCtx, observeMemory)
+	}()
+
 	bgWG.Add(1)
 	go func() {
 		defer bgWG.Done()
@@ -146,7 +157,9 @@ func main() {
 			case <-bgCtx.Done():
 				return
 			case now := <-maintTimer.C:
+				observeMemory(bgCtx, "maintenance_before")
 				report, err := engine.RunMaintenance(bgCtx, now)
+				observeMemory(context.WithoutCancel(bgCtx), "maintenance_after")
 				if err != nil {
 					if !errors.Is(err, context.Canceled) {
 						log.Printf("ducklake maintenance error: %v", err)
@@ -168,7 +181,7 @@ func main() {
 	bgWG.Add(1)
 	go func() {
 		defer bgWG.Done()
-		runCompactionLoop(bgCtx, engine, compactionInterval)
+		runCompactionLoop(bgCtx, engine, compactionInterval, observeMemory)
 	}()
 
 	authService := auth.NewService(authStore, runtime.SessionTTL)
@@ -329,7 +342,7 @@ func (v *durationVar) Set(d time.Duration) {
 
 // runCompactionLoop runs DuckLake compaction on the interval's schedule. An
 // interval of 0 disables compaction until the admin sets a positive value.
-func runCompactionLoop(ctx context.Context, engine *storage.DuckLakeEngine, interval *durationVar) {
+func runCompactionLoop(ctx context.Context, engine *storage.DuckLakeEngine, interval *durationVar, observeMemory func(context.Context, string)) {
 	retryWait := storage.DefaultCompactionRetryWait
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
@@ -363,9 +376,11 @@ func runCompactionLoop(ctx context.Context, engine *storage.DuckLakeEngine, inte
 			retryWait = storage.DefaultCompactionRetryWait
 			scheduleNext()
 		case <-timer.C:
+			observeMemory(ctx, "compaction_before")
 			compactionCtx, cancel := context.WithTimeout(ctx, storage.DefaultCompactionTimeout)
 			report, err := engine.RunCompaction(compactionCtx)
 			cancel()
+			observeMemory(context.WithoutCancel(ctx), "compaction_after")
 			if err != nil {
 				if !errors.Is(err, context.Canceled) {
 					log.Printf("ducklake compaction error (retry_in=%s): %v", retryWait, err)

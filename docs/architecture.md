@@ -138,6 +138,27 @@ counts and in-progress state. Pool counters remain point-in-time/cumulative diag
 they are not request duration estimates. The unauthenticated health endpoint
 does not expose these diagnostics.
 
+### Memory telemetry
+
+The server emits a single-line JSON `memory_snapshot` event to stdout at startup,
+once per minute, and before and after compaction and daily maintenance. Each event
+includes Go heap, stack, GC and goroutine statistics; ingest buffer counters; and
+DuckDB memory by tag, external file cache, temporary files, memory limit and thread
+count. DuckDB metadata reads have a three-second timeout and failures are logged
+without interrupting the server.
+
+On Railway, RailQL can read the JSON fields directly and chart numeric values:
+
+```sh
+railway observability query 'logs{service=duckparq @event=memory_snapshot}' \
+  -p duckparq -e production --since 1h --limit 20 \
+  --columns timestamp,message,attributes --json
+
+railway observability query \
+  'logs{service=duckparq @event=memory_snapshot} rollup last(@duckdb_memory_bytes)' \
+  -p duckparq -e production --since 1h --step 1m --json
+```
+
 The reproducible mock-S3 benchmark uses 100 alternating-service, one-minute
 batches in one UTC day (300 Parquet objects), simulated network latency and a
 larger-history variant. Valid-index reopen and warm discovery perform zero
