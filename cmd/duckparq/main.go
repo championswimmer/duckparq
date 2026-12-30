@@ -152,14 +152,14 @@ func main() {
 				report, err := engine.RunMaintenance(bgCtx, now)
 				if err != nil {
 					if !errors.Is(err, context.Canceled) {
-						log.Printf("ducklake maintenance error: %v", err)
+						log.Printf("ducklake maintenance error: %v (merged=%d, stages=%+v)", err, report.FilesMerged, report.Stages)
 					}
 				} else {
 					log.Printf(
-						"ducklake maintenance completed (deleted_spans=%d, deleted_metrics=%d, deleted_logs=%d, rewritten=%d, merged=%d, expired_snapshots=%d, cleaned_files=%d, catalog_backed_up=%v)",
+						"ducklake maintenance completed (deleted_spans=%d, deleted_metrics=%d, deleted_logs=%d, rewritten=%d, merged=%d, expired_snapshots=%d, cleaned_files=%d, catalog_backed_up=%v, stages=%+v)",
 						report.SpansDeleted, report.MetricsDeleted, report.LogsDeleted,
 						report.FilesRewritten, report.FilesMerged, report.SnapshotsExpired,
-						report.FilesCleaned, report.CatalogBackedUp,
+						report.FilesCleaned, report.CatalogBackedUp, report.Stages,
 					)
 				}
 				maintTimer.Reset(time.Until(storage.NextDailyMaintenanceTime(time.Now(), storage.DefaultMaintenanceOffset)))
