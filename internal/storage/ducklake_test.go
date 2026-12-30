@@ -42,6 +42,111 @@ func (m *memObjectStore) PutObject(_ context.Context, key string, body io.Reader
 	return nil
 }
 
+func TestDuckDBResourceLimitsApplyAcrossConnectionsAndPoolResets(t *testing.T) {
+	dir := t.TempDir()
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        filepath.Join(dir, "catalog.ducklake"),
+		DataPath:           filepath.Join(dir, "data"),
+		MaxConcurrentReads: 2,
+		DuckDBMemoryLimit:  384 << 20,
+		DuckDBThreads:      3,
+		DuckDBMaxTempSize:  3 << 30,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+
+	tempDir := filepath.Join(dir, "duckdb-tmp")
+	if info, err := os.Stat(tempDir); err != nil || !info.IsDir() {
+		t.Fatalf("temporary directory = %v, %v", info, err)
+	}
+	assertDuckDBResourceLimits(t, engine, "384.0 MiB", "3", "3.0 GiB", filepath.ToSlash(tempDir))
+
+	invalid := engine.SetDuckDBResourceLimits(t.Context(), 128<<20, 2, 1<<30)
+	if invalid == nil {
+		t.Fatal("SetDuckDBResourceLimits accepted less than 128 MiB per thread")
+	}
+	assertDuckDBResourceLimits(t, engine, "384.0 MiB", "3", "3.0 GiB", filepath.ToSlash(tempDir))
+
+	if err := engine.SetDuckDBResourceLimits(t.Context(), 256<<20, 2, 1<<30); err != nil {
+		t.Fatal(err)
+	}
+	assertDuckDBResourceLimits(t, engine, "256.0 MiB", "2", "1.0 GiB", filepath.ToSlash(tempDir))
+
+	if err := engine.resetConnectionPool(); err != nil {
+		t.Fatal(err)
+	}
+	assertDuckDBResourceLimits(t, engine, "256.0 MiB", "2", "1.0 GiB", filepath.ToSlash(tempDir))
+}
+
+func TestDuckDBResourceDefaultsAndEphemeralDirectoryCleanup(t *testing.T) {
+	engine, err := NewDuckLakeEngine(DuckLakeOptions{
+		CatalogPath:        ":memory:",
+		MaxConcurrentReads: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tempDir := engine.duckDBTempDir
+	assertDuckDBResourceLimits(t, engine, "512.0 MiB", "2", "2.0 GiB", filepath.ToSlash(tempDir))
+	if err := engine.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(tempDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ephemeral DuckDB temporary directory still exists: %v", err)
+	}
+}
+
+func assertDuckDBResourceLimits(t *testing.T, engine *DuckLakeEngine, memory, threads, maxTemp, tempDir string) {
+	t.Helper()
+	db := engine.databaseMust()
+	conns := make([]*sql.Conn, 0, 2)
+	for range 2 {
+		conn, err := db.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns = append(conns, conn)
+	}
+	defer func() {
+		for _, conn := range conns {
+			_ = conn.Close()
+		}
+	}()
+
+	for i, conn := range conns {
+		rows, err := conn.QueryContext(t.Context(), `
+				SELECT name, value
+				FROM duckdb_settings()
+				WHERE name IN ('memory_limit', 'threads', 'temp_directory', 'max_temp_directory_size')`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make(map[string]string)
+		for rows.Next() {
+			var name, value string
+			if err := rows.Scan(&name, &value); err != nil {
+				_ = rows.Close()
+				t.Fatal(err)
+			}
+			got[name] = value
+		}
+		if err := rows.Close(); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{
+			"memory_limit":            memory,
+			"threads":                 threads,
+			"max_temp_directory_size": maxTemp,
+			"temp_directory":          tempDir,
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("connection %d settings = %v, want %v", i, got, want)
+		}
+	}
+}
+
 func (m *memObjectStore) GetObject(_ context.Context, key string) (io.ReadCloser, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

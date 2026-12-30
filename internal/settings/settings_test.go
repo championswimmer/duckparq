@@ -75,6 +75,10 @@ func TestUpdateValidatesAndNotifies(t *testing.T) {
 		{"retention": "-1h"},
 		{"compaction_min_files": "0"},
 		{"flush_max_batch": "200000"}, // exceeds buffer_max_records
+		{"duckdb_threads": "4", "duckdb_memory_limit": "268435456"},
+		{"duckdb_memory_limit": "0"},
+		{"duckdb_threads": "0"},
+		{"duckdb_max_temp_directory_size": "-1"},
 	}
 	for _, values := range cases {
 		var verr *ValidationError
@@ -90,7 +94,13 @@ func TestUpdateValidatesAndNotifies(t *testing.T) {
 	}
 
 	got, err := s.Update(context.Background(), map[string]string{
-		"flush_interval": "30s", "retention": "0", "compaction_interval": "90m", "session_ttl": "24h",
+		"flush_interval":                 "30s",
+		"retention":                      "0",
+		"compaction_interval":            "90m",
+		"session_ttl":                    "24h",
+		"duckdb_memory_limit":            "805306368",
+		"duckdb_threads":                 "3",
+		"duckdb_max_temp_directory_size": "3221225472",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -98,10 +108,13 @@ func TestUpdateValidatesAndNotifies(t *testing.T) {
 	if got.FlushInterval != 30*time.Second || got.Retention != 0 || got.CompactionInterval != 90*time.Minute || got.SessionTTL != 24*time.Hour {
 		t.Fatalf("Update result = %+v", got)
 	}
+	if got.DuckDBMemoryLimit != 768<<20 || got.DuckDBThreads != 3 || got.DuckDBMaxTempSize != 3<<30 {
+		t.Fatalf("DuckDB resource update = %+v", got)
+	}
 	if len(notified) != 1 || notified[0] != got || s.Get() != got {
 		t.Fatalf("subscribers/current not updated: %+v", notified)
 	}
-	if m := got.Map(); m["compaction_interval"] != "90m" || m["retention"] != "0" {
+	if m := got.Map(); m["compaction_interval"] != "90m" || m["retention"] != "0" || m["duckdb_threads"] != "3" {
 		t.Fatalf("Map() = %v", m)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -18,6 +20,7 @@ type duckDBConnectionSetup struct {
 	attachSQL       string
 	secretSQL       string
 	s3Ready         bool
+	resources       DuckDBResourceLimits
 }
 
 func (e *DuckLakeEngine) beginRead(ctx context.Context) (context.Context, func(), error) {
@@ -117,13 +120,31 @@ type initializingDuckDBConnector struct {
 }
 
 func newInitializingDuckDBConnector(setup duckDBConnectionSetup) (*initializingDuckDBConnector, error) {
-	base, err := duckdb.NewConnector(":memory:", nil)
+	base, err := duckdb.NewConnector(setup.dsn(), nil)
 	if err != nil {
 		return nil, err
 	}
 	initSem := make(chan struct{}, 1)
 	initSem <- struct{}{}
 	return &initializingDuckDBConnector{base: base, setup: setup, initSem: initSem}, nil
+}
+
+func (s duckDBConnectionSetup) dsn() string {
+	values := url.Values{}
+	if s.resources.MemoryLimit > 0 {
+		values.Set("memory_limit", strconv.FormatInt(s.resources.MemoryLimit, 10)+"B")
+	}
+	if s.resources.Threads > 0 {
+		values.Set("threads", strconv.Itoa(s.resources.Threads))
+	}
+	if s.resources.TempDirectory != "" {
+		values.Set("temp_directory", s.resources.TempDirectory)
+	}
+	if s.resources.MaxTempDirectorySize > 0 {
+		values.Set("max_temp_directory_size", strconv.FormatInt(s.resources.MaxTempDirectorySize, 10)+"B")
+	}
+	values.Set("enable_external_file_cache", "true")
+	return ":memory:?" + values.Encode()
 }
 
 func (c *initializingDuckDBConnector) Connect(ctx context.Context) (driver.Conn, error) {

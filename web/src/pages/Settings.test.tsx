@@ -14,6 +14,9 @@ const defaults = {
   compaction_max_file_size: "67108864",
   compaction_max_files: "64",
   session_ttl: "168h",
+  duckdb_memory_limit: "536870912",
+  duckdb_threads: "2",
+  duckdb_max_temp_directory_size: "2147483648",
   dashboard_refresh_interval: "1m",
   logs_follow_interval: "5s",
 };
